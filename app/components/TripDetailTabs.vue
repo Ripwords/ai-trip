@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { IonSegment, IonSegmentButton, IonLabel } from "@ionic/vue"
+
 defineProps<{
   modelValue: string
 }>()
@@ -20,20 +22,15 @@ const tabs = [
 </script>
 
 <template>
-  <div class="flex gap-1.5 overflow-x-auto scrollbar-thin sm:gap-2">
-    <button
-      v-for="tab in tabs"
-      :key="tab.value"
-      class="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-4 sm:py-2 sm:text-sm"
-      :class="
-        modelValue === tab.value
-          ? 'bg-terra-500 text-white'
-          : 'bg-sand-200 text-sand-700 hover:bg-sand-300'
-      "
-      @click="emit('update:modelValue', tab.value)"
-    >
-      <Icon :name="tab.icon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-      {{ tab.label }}
-    </button>
-  </div>
+  <ion-segment
+    :value="modelValue"
+    scrollable
+    mode="ios"
+    @ion-change="(e: CustomEvent) => emit('update:modelValue', e.detail.value as string)"
+  >
+    <ion-segment-button v-for="tab in tabs" :key="tab.value" :value="tab.value">
+      <Icon :name="tab.icon" class="h-4 w-4" />
+      <ion-label>{{ tab.label }}</ion-label>
+    </ion-segment-button>
+  </ion-segment>
 </template>
