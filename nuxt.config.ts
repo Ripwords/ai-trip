@@ -2,6 +2,8 @@ import tailwindcss from "@tailwindcss/vite"
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
+  ssr: !process.env.CAPACITOR,
+
   site: {
     url: process.env.NUXT_PUBLIC_BETTER_AUTH_URL || "",
     name: "AI Trip",
@@ -52,6 +54,8 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
     optimizeDeps: {
       include: [
+        "@ionic/vue",
+        "@capacitor/core",
         "better-auth/vue",
         "@vue/devtools-core",
         "@vue/devtools-kit",
