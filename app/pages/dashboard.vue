@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { IonRefresher, IonRefresherContent } from "@ionic/vue"
+
 definePageMeta({ layout: "app" })
 useSeoMeta({
   title: "Dashboard",
   description: "Your travel overview — trips, stats, and upcoming adventures.",
 })
 
-const { data: trips, status, refresh } = await useFetch("/api/trips")
-const { data: stats } = await useFetch("/api/stats")
-const { data: upcomingFlights } = await useFetch("/api/flights")
+const { data: trips, status, refresh: refreshTrips } = await useFetch("/api/trips")
+const { data: stats, refresh: refreshStats } = await useFetch("/api/stats")
+const { data: upcomingFlights, refresh: refreshFlights } = await useFetch("/api/flights")
 
 const { confirm } = useConfirm()
 
@@ -22,7 +24,7 @@ async function handleDelete(tripId: string, destination: string) {
 
   try {
     await $fetch(`/api/trips/${tripId}`, { method: "DELETE" })
-    await refresh()
+    await refreshTrips()
   } catch (e: unknown) {
     console.error("Failed to delete trip:", e)
   }
@@ -87,10 +89,19 @@ function formatFlightTime(isoStr: string | null): string {
     minute: "2-digit",
   })
 }
+
+async function handleRefresh(ev: CustomEvent) {
+  await Promise.all([refreshTrips(), refreshStats(), refreshFlights()])
+  ;(ev.target as HTMLIonRefresherElement).complete()
+}
 </script>
 
 <template>
   <div class="space-y-8">
+    <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
+      <ion-refresher-content />
+    </ion-refresher>
+
     <!-- Stats strip -->
     <div v-if="stats" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       <div class="rounded-2xl border border-sand-200 bg-white p-4">

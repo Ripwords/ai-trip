@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { IonRefresher, IonRefresherContent } from "@ionic/vue"
+
 definePageMeta({ layout: "app" })
 useSeoMeta({
   title: "My Flights",
@@ -100,6 +102,11 @@ const pastFlights = computed(() =>
 
 const showPast = ref(false)
 
+async function handleRefresh(ev: CustomEvent) {
+  await refresh()
+  ;(ev.target as HTMLIonRefresherElement).complete()
+}
+
 // Pagination for upcoming
 const upcomingPage = ref(1)
 const perPage = 5
@@ -120,6 +127,10 @@ const paginatedPast = computed(() => {
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6">
+    <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
+      <ion-refresher-content />
+    </ion-refresher>
+
     <h1 class="font-display text-2xl text-sand-900">My Flights</h1>
 
     <!-- Add flight form -->
