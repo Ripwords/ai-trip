@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IonModal } from "@ionic/vue"
 interface Activity {
   id: string
   name: string
@@ -122,139 +123,139 @@ function handleSave() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
-      <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
-      <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl mx-4">
-        <h2 class="text-lg font-display text-sand-900">Edit Activity</h2>
+  <ion-modal
+    :is-open="open"
+    :initial-breakpoint="0.75"
+    :breakpoints="[0, 0.75, 1]"
+    @did-dismiss="emit('close')"
+  >
+    <div class="rounded-t-2xl bg-white p-6 overflow-y-auto" style="max-height: 90vh">
+      <h2 class="text-lg font-display text-sand-900">Edit Activity</h2>
 
-        <!-- Photos strip (lazy-loaded from Google Maps) -->
-        <div v-if="resolvedPhotos.length" class="mt-3 flex gap-2 overflow-x-auto scrollbar-thin">
-          <img
-            v-for="(photo, i) in resolvedPhotos.slice(0, 3)"
-            :key="i"
-            :src="`https://places.googleapis.com/v1/${photo}/media?maxWidthPx=200&key=${mapsApiKey}`"
-            :alt="activity?.name"
-            class="h-20 w-28 shrink-0 rounded-xl object-cover"
-            loading="lazy"
+      <!-- Photos strip (lazy-loaded from Google Maps) -->
+      <div v-if="resolvedPhotos.length" class="mt-3 flex gap-2 overflow-x-auto scrollbar-thin">
+        <img
+          v-for="(photo, i) in resolvedPhotos.slice(0, 3)"
+          :key="i"
+          :src="`https://places.googleapis.com/v1/${photo}/media?maxWidthPx=200&key=${mapsApiKey}`"
+          :alt="activity?.name"
+          class="h-20 w-28 shrink-0 rounded-xl object-cover"
+          loading="lazy"
+        />
+      </div>
+      <div v-else-if="detailsLoading" class="mt-3 flex items-center gap-2 text-xs text-sand-400">
+        <Icon name="lucide:loader" class="h-3 w-3 animate-spin" />
+        Loading place details...
+      </div>
+
+      <form class="mt-4 space-y-4" @submit.prevent="handleSave">
+        <div>
+          <label class="block text-sm font-medium text-sand-700">Name</label>
+          <input
+            v-model="name"
+            type="text"
+            required
+            class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
           />
         </div>
-        <div v-else-if="detailsLoading" class="mt-3 flex items-center gap-2 text-xs text-sand-400">
-          <Icon name="lucide:loader" class="h-3 w-3 animate-spin" />
-          Loading place details...
+
+        <div>
+          <label class="block text-sm font-medium text-sand-700">Description</label>
+          <textarea
+            v-model="description"
+            rows="3"
+            class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+          />
         </div>
 
-        <form class="mt-4 space-y-4" @submit.prevent="handleSave">
+        <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="block text-sm font-medium text-sand-700">Name</label>
+            <label class="block text-sm font-medium text-sand-700">Suggested Time</label>
             <input
-              v-model="name"
+              v-model="suggestedTime"
+              type="time"
+              class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+            />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-sand-700">Duration (min)</label>
+            <input
+              v-model.number="estimatedDurationMinutes"
+              type="number"
+              min="0"
+              class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+            />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-sand-700">Cost Estimate</label>
+            <input
+              v-model="costEstimate"
               type="text"
-              required
+              placeholder="e.g. 25.00"
               class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             />
           </div>
-
           <div>
-            <label class="block text-sm font-medium text-sand-700">Description</label>
-            <textarea
-              v-model="description"
-              rows="3"
+            <label class="block text-sm font-medium text-sand-700">Actual Cost</label>
+            <input
+              v-model="actualCost"
+              type="text"
+              placeholder="e.g. 30.00"
               class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             />
           </div>
+        </div>
 
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-medium text-sand-700">Suggested Time</label>
-              <input
-                v-model="suggestedTime"
-                type="time"
-                class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-              />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-sand-700">Duration (min)</label>
-              <input
-                v-model.number="estimatedDurationMinutes"
-                type="number"
-                min="0"
-                class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-              />
-            </div>
-          </div>
+        <div>
+          <label class="block text-sm font-medium text-sand-700">Notes</label>
+          <textarea
+            v-model="notes"
+            rows="2"
+            placeholder="Any notes about this activity..."
+            class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+          />
+        </div>
 
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-medium text-sand-700">Cost Estimate</label>
-              <input
-                v-model="costEstimate"
-                type="text"
-                placeholder="e.g. 25.00"
-                class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-              />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-sand-700">Actual Cost</label>
-              <input
-                v-model="actualCost"
-                type="text"
-                placeholder="e.g. 30.00"
-                class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-sand-700">Notes</label>
-            <textarea
-              v-model="notes"
-              rows="2"
-              placeholder="Any notes about this activity..."
-              class="mt-1 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+        <!-- Opening hours (lazy-loaded from Google Maps) -->
+        <details v-if="resolvedOpeningHours.length" class="group">
+          <summary class="flex cursor-pointer items-center gap-1 text-sm font-medium text-sand-700">
+            <Icon name="lucide:clock" class="h-3.5 w-3.5" />
+            Opening Hours
+            <span
+              v-if="resolvedPriceLevel != null && resolvedPriceLevel > 0"
+              class="ml-2 text-xs font-medium text-forest-600"
+            >
+              {{ formatPriceLevel(resolvedPriceLevel) }}
+            </span>
+            <Icon
+              name="lucide:chevron-down"
+              class="ml-auto h-3.5 w-3.5 transition group-open:rotate-180"
             />
-          </div>
+          </summary>
+          <ul class="mt-2 space-y-0.5 text-sm text-sand-600">
+            <li v-for="(hour, i) in resolvedOpeningHours" :key="i">{{ hour }}</li>
+          </ul>
+        </details>
 
-          <!-- Opening hours (lazy-loaded from Google Maps) -->
-          <details v-if="resolvedOpeningHours.length" class="group">
-            <summary
-              class="flex cursor-pointer items-center gap-1 text-sm font-medium text-sand-700"
-            >
-              <Icon name="lucide:clock" class="h-3.5 w-3.5" />
-              Opening Hours
-              <span
-                v-if="resolvedPriceLevel != null && resolvedPriceLevel > 0"
-                class="ml-2 text-xs font-medium text-forest-600"
-              >
-                {{ formatPriceLevel(resolvedPriceLevel) }}
-              </span>
-              <Icon
-                name="lucide:chevron-down"
-                class="ml-auto h-3.5 w-3.5 transition group-open:rotate-180"
-              />
-            </summary>
-            <ul class="mt-2 space-y-0.5 text-sm text-sand-600">
-              <li v-for="(hour, i) in resolvedOpeningHours" :key="i">{{ hour }}</li>
-            </ul>
-          </details>
-
-          <div class="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              class="rounded-lg border border-sand-300 px-4 py-2 text-sm font-medium text-sand-700 hover:bg-sand-50"
-              @click="emit('close')"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              class="rounded-lg bg-terra-500 px-4 py-2 text-sm font-medium text-white hover:bg-terra-600"
-            >
-              Save
-            </button>
-          </div>
-        </form>
-      </div>
+        <div class="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            class="rounded-lg border border-sand-300 px-4 py-2 text-sm font-medium text-sand-700 hover:bg-sand-50"
+            @click="emit('close')"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-terra-500 px-4 py-2 text-sm font-medium text-white hover:bg-terra-600"
+          >
+            Save
+          </button>
+        </div>
+      </form>
     </div>
-  </Teleport>
+  </ion-modal>
 </template>
