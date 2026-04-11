@@ -1,5 +1,3 @@
-import { toastController } from "@ionic/vue"
-
 export function useToast() {
   async function showToast(
     message: string,
@@ -9,6 +7,9 @@ export function useToast() {
       position?: "top" | "bottom" | "middle"
     } = {},
   ) {
+    // Dynamic import to avoid SSR issues
+    const { toastController } = await import("@ionic/vue")
+
     const toast = await toastController.create({
       message,
       duration: opts.duration ?? 2000,

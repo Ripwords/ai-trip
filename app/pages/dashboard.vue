@@ -98,9 +98,11 @@ async function handleRefresh(ev: CustomEvent) {
 
 <template>
   <div class="space-y-8">
-    <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
-      <ion-refresher-content />
-    </ion-refresher>
+    <ClientOnly>
+      <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
+        <ion-refresher-content />
+      </ion-refresher>
+    </ClientOnly>
 
     <!-- Stats strip -->
     <div v-if="stats" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -276,10 +278,12 @@ async function handleRefresh(ev: CustomEvent) {
       </template>
     </div>
     <!-- Mobile FAB -->
-    <ion-fab vertical="bottom" horizontal="end" slot="fixed" class="sm:hidden">
-      <ion-fab-button router-link="/trips/new" color="primary">
-        <Icon name="lucide:plus" class="h-6 w-6" />
-      </ion-fab-button>
-    </ion-fab>
+    <ClientOnly>
+      <ion-fab vertical="bottom" horizontal="end" slot="fixed" class="sm:hidden">
+        <ion-fab-button router-link="/trips/new" color="primary">
+          <Icon name="lucide:plus" class="h-6 w-6" />
+        </ion-fab-button>
+      </ion-fab>
+    </ClientOnly>
   </div>
 </template>

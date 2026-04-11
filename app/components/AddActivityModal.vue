@@ -96,13 +96,14 @@ function resetForm() {
 </script>
 
 <template>
-  <ion-modal
-    :is-open="open"
-    :initial-breakpoint="0.75"
-    :breakpoints="[0, 0.75, 1]"
-    @did-dismiss="emit('close')"
-  >
-    <div class="rounded-t-2xl bg-white p-6">
+  <ClientOnly>
+    <ion-modal
+      :is-open="open"
+      :initial-breakpoint="0.75"
+      :breakpoints="[0, 0.75, 1]"
+      @did-dismiss="emit('close')"
+    >
+      <div class="rounded-t-2xl bg-white p-6">
         <h2 class="text-lg font-display text-sand-900">Add Activity to Day {{ dayNumber }}</h2>
 
         <!-- Mode toggle -->
@@ -214,6 +215,7 @@ function resetForm() {
             </button>
           </div>
         </form>
-    </div>
-  </ion-modal>
+      </div>
+    </ion-modal>
+  </ClientOnly>
 </template>

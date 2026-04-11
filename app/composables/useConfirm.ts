@@ -1,5 +1,3 @@
-import { actionSheetController } from "@ionic/vue"
-
 export function useConfirm() {
   async function confirm(opts: {
     title: string
@@ -8,6 +6,9 @@ export function useConfirm() {
     cancelText?: string
     destructive?: boolean
   }): Promise<boolean> {
+    // Dynamic import to avoid SSR issues
+    const { actionSheetController } = await import("@ionic/vue")
+
     const actionSheet = await actionSheetController.create({
       header: opts.title,
       subHeader: opts.message,

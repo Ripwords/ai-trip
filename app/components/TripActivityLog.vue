@@ -83,7 +83,9 @@ const actionIcons: Record<string, string> = {
   <div class="rounded-2xl border border-sand-200 bg-white p-6">
     <div class="flex items-center justify-between">
       <h3 class="text-sm font-semibold text-sand-900">Activity Log</h3>
-      <span v-if="allLogs.length > 0" class="text-xs text-sand-400">{{ allLogs.length }} events</span>
+      <span v-if="allLogs.length > 0" class="text-xs text-sand-400"
+        >{{ allLogs.length }} events</span
+      >
     </div>
 
     <div v-if="allLogs.length" class="mt-4 space-y-3">
@@ -119,8 +121,10 @@ const actionIcons: Record<string, string> = {
 
     <p v-else class="mt-4 text-center text-xs text-sand-400">No activity yet</p>
 
-    <ion-infinite-scroll :disabled="!hasMore" @ion-infinite="loadMore">
-      <ion-infinite-scroll-content loading-text="Loading more..." />
-    </ion-infinite-scroll>
+    <ClientOnly>
+      <ion-infinite-scroll :disabled="!hasMore" @ion-infinite="loadMore">
+        <ion-infinite-scroll-content loading-text="Loading more..." />
+      </ion-infinite-scroll>
+    </ClientOnly>
   </div>
 </template>

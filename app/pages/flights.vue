@@ -127,9 +127,11 @@ const paginatedPast = computed(() => {
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6">
-    <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
-      <ion-refresher-content />
-    </ion-refresher>
+    <ClientOnly>
+      <ion-refresher slot="fixed" @ion-refresh="handleRefresh">
+        <ion-refresher-content />
+      </ion-refresher>
+    </ClientOnly>
 
     <h1 class="font-display text-2xl text-sand-900">My Flights</h1>
 

@@ -15,7 +15,6 @@ const { data: aiUsage } = await useFetch<{
 }>("/api/ai/usage")
 
 const { mode, setMode } = useDarkMode()
-
 </script>
 
 <template>
@@ -81,24 +80,42 @@ const { mode, setMode } = useDarkMode()
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">Theme</h2>
       <div class="mt-4">
-        <ion-segment
-          :value="mode"
-          mode="ios"
-          @ion-change="(e: CustomEvent) => setMode(e.detail.value as 'light' | 'dark' | 'system')"
-        >
-          <ion-segment-button value="light">
-            <Icon name="lucide:sun" class="h-4 w-4" />
-            <ion-label>Light</ion-label>
-          </ion-segment-button>
-          <ion-segment-button value="dark">
-            <Icon name="lucide:moon" class="h-4 w-4" />
-            <ion-label>Dark</ion-label>
-          </ion-segment-button>
-          <ion-segment-button value="system">
-            <Icon name="lucide:monitor" class="h-4 w-4" />
-            <ion-label>System</ion-label>
-          </ion-segment-button>
-        </ion-segment>
+        <ClientOnly>
+          <ion-segment
+            :value="mode"
+            mode="ios"
+            @ion-change="(e: CustomEvent) => setMode(e.detail.value as 'light' | 'dark' | 'system')"
+          >
+            <ion-segment-button value="light">
+              <Icon name="lucide:sun" class="h-4 w-4" />
+              <ion-label>Light</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="dark">
+              <Icon name="lucide:moon" class="h-4 w-4" />
+              <ion-label>Dark</ion-label>
+            </ion-segment-button>
+            <ion-segment-button value="system">
+              <Icon name="lucide:monitor" class="h-4 w-4" />
+              <ion-label>System</ion-label>
+            </ion-segment-button>
+          </ion-segment>
+          <template #fallback>
+            <div class="flex gap-1.5 overflow-x-auto">
+              <div class="flex shrink-0 items-center gap-1.5 rounded-full border border-sand-200 px-3 py-1.5 text-sm text-sand-500">
+                <Icon name="lucide:sun" class="h-4 w-4" />
+                Light
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5 rounded-full border border-sand-200 px-3 py-1.5 text-sm text-sand-500">
+                <Icon name="lucide:moon" class="h-4 w-4" />
+                Dark
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5 rounded-full border border-sand-200 px-3 py-1.5 text-sm text-sand-500">
+                <Icon name="lucide:monitor" class="h-4 w-4" />
+                System
+              </div>
+            </div>
+          </template>
+        </ClientOnly>
       </div>
     </div>
   </div>

@@ -66,13 +66,14 @@ watch(
 </script>
 
 <template>
-  <ion-modal
-    :is-open="open"
-    :initial-breakpoint="0.5"
-    :breakpoints="[0, 0.5, 0.75]"
-    @did-dismiss="close"
-  >
-    <div class="rounded-t-2xl bg-white">
+  <ClientOnly>
+    <ion-modal
+      :is-open="open"
+      :initial-breakpoint="0.5"
+      :breakpoints="[0, 0.5, 0.75]"
+      @did-dismiss="close"
+    >
+      <div class="rounded-t-2xl bg-white">
       <!-- Header -->
       <div class="flex items-center justify-between border-b border-sand-200 px-5 py-4">
         <h3 class="font-display text-base text-sand-900">Link to trip</h3>
@@ -112,6 +113,7 @@ watch(
           {{ search ? "No trips match your search" : "No trips yet" }}
         </p>
       </div>
-    </div>
-  </ion-modal>
+      </div>
+    </ion-modal>
+  </ClientOnly>
 </template>

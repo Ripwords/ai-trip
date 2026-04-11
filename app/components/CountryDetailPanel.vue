@@ -180,14 +180,15 @@ function handleSetType(type: VisitType) {
   </Transition>
 
   <!-- Mobile: ion-modal bottom sheet -->
-  <ion-modal
-    :is-open="!!country"
-    :initial-breakpoint="0.45"
-    :breakpoints="[0, 0.45, 0.75]"
-    css-class="sm:hidden"
-    @did-dismiss="emit('close')"
-  >
-    <div class="rounded-t-2xl bg-white px-5 pb-5 pt-3">
+  <ClientOnly>
+    <ion-modal
+      :is-open="!!country"
+      :initial-breakpoint="0.45"
+      :breakpoints="[0, 0.45, 0.75]"
+      css-class="sm:hidden"
+      @did-dismiss="emit('close')"
+    >
+      <div class="rounded-t-2xl bg-white px-5 pb-5 pt-3">
       <!-- Header -->
       <div class="flex items-center justify-between pb-3">
         <div>
@@ -274,7 +275,8 @@ function handleSetType(type: VisitType) {
           <Icon name="lucide:sparkles" class="h-4 w-4 text-ocean-500" />
           Get visa details
         </button>
+        </div>
       </div>
-    </div>
-  </ion-modal>
+    </ion-modal>
+  </ClientOnly>
 </template>

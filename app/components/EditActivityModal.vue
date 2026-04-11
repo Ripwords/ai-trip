@@ -123,14 +123,15 @@ function handleSave() {
 </script>
 
 <template>
-  <ion-modal
-    :is-open="open"
-    :initial-breakpoint="0.75"
-    :breakpoints="[0, 0.75, 1]"
-    @did-dismiss="emit('close')"
-  >
-    <div class="rounded-t-2xl bg-white p-6 overflow-y-auto" style="max-height: 90vh">
-      <h2 class="text-lg font-display text-sand-900">Edit Activity</h2>
+  <ClientOnly>
+    <ion-modal
+      :is-open="open"
+      :initial-breakpoint="0.75"
+      :breakpoints="[0, 0.75, 1]"
+      @did-dismiss="emit('close')"
+    >
+      <div class="rounded-t-2xl bg-white p-6 overflow-y-auto" style="max-height: 90vh">
+        <h2 class="text-lg font-display text-sand-900">Edit Activity</h2>
 
       <!-- Photos strip (lazy-loaded from Google Maps) -->
       <div v-if="resolvedPhotos.length" class="mt-3 flex gap-2 overflow-x-auto scrollbar-thin">
@@ -255,7 +256,8 @@ function handleSave() {
             Save
           </button>
         </div>
-      </form>
-    </div>
-  </ion-modal>
+        </form>
+      </div>
+    </ion-modal>
+  </ClientOnly>
 </template>

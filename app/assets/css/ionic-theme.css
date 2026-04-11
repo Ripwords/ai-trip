@@ -1,6 +1,8 @@
 /* Ionic CSS variable mapping to sand/terra design tokens */
-/* Import Ionic core CSS — required for ion-* components to render */
-@import "@ionic/vue/css/core.css";
+
+/* NOTE: Do NOT import core.css — it sets body { background; color; font-family }
+   which conflicts with the existing Tailwind + sand/terra design system.
+   Ionic components use Shadow DOM and include their own internal styles. */
 
 /* NOTE: Do NOT import normalize.css or structure.css — they set
    overflow:hidden on html/body which breaks scrolling since we're
@@ -56,6 +58,24 @@
   --ion-card-background: #23201b;
 
   --ion-overlay-background-color: #1a1714;
+}
+
+/* Ionic color utilities (needed for color prop on overlays) */
+.ion-color-primary {
+  --ion-color-base: var(--ion-color-primary) !important;
+  --ion-color-contrast: var(--ion-color-primary-contrast) !important;
+}
+.ion-color-danger {
+  --ion-color-base: var(--ion-color-danger) !important;
+  --ion-color-contrast: var(--ion-color-danger-contrast) !important;
+}
+.ion-color-success {
+  --ion-color-base: var(--ion-color-success, #2dd55b) !important;
+  --ion-color-contrast: var(--ion-color-success-contrast, #000) !important;
+}
+.ion-color-warning {
+  --ion-color-base: var(--ion-color-warning, #ffc409) !important;
+  --ion-color-contrast: var(--ion-color-warning-contrast, #000) !important;
 }
 
 .safe-area-pb {
