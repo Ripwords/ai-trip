@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { IonInfiniteScroll, IonInfiniteScrollContent } from "@ionic/vue"
+
 interface LogEntry {
   id: string
   action: string
@@ -19,24 +21,45 @@ const props = defineProps<{
   tripId: string
 }>()
 
+const allLogs = ref<LogEntry[]>([])
 const page = ref(1)
-const limit = 5
+const limit = 10
+const hasMore = ref(true)
 
 const { data, refresh } = await useFetch<LogResponse>(
   () => `/api/trips/${props.tripId}/logs?page=${page.value}&limit=${limit}`,
 )
 
-const logs = computed(() => data.value?.logs ?? [])
-const totalPages = computed(() => data.value?.totalPages ?? 1)
-const total = computed(() => data.value?.total ?? 0)
+// Initialize with first page
+watch(
+  data,
+  (newData) => {
+    if (!newData) return
+    if (page.value === 1) {
+      allLogs.value = newData.logs
+    } else {
+      allLogs.value.push(...newData.logs)
+    }
+    hasMore.value = page.value < newData.totalPages
+  },
+  { immediate: true },
+)
 
-function goToPage(p: number) {
-  if (p < 1 || p > totalPages.value) return
-  page.value = p
-  refresh()
+async function loadMore(ev: CustomEvent) {
+  if (!hasMore.value) return
+  page.value++
+  await refresh()
+  ;(ev.target as HTMLIonInfiniteScrollElement).complete()
 }
 
-defineExpose({ refresh })
+defineExpose({
+  refresh: async () => {
+    page.value = 1
+    allLogs.value = []
+    hasMore.value = true
+    await refresh()
+  },
+})
 
 const dayjs = useDayjs()
 
@@ -54,32 +77,17 @@ const actionIcons: Record<string, string> = {
   member_joined: "lucide:user-check",
   trip_updated: "lucide:edit",
 }
-
-// Visible page numbers (max 5)
-const visiblePages = computed(() => {
-  const pages: number[] = []
-  const tp = totalPages.value
-  if (tp <= 5) {
-    for (let i = 1; i <= tp; i++) pages.push(i)
-  } else {
-    let start = Math.max(1, page.value - 2)
-    const end = Math.min(tp, start + 4)
-    start = Math.max(1, end - 4)
-    for (let i = start; i <= end; i++) pages.push(i)
-  }
-  return pages
-})
 </script>
 
 <template>
   <div class="rounded-2xl border border-sand-200 bg-white p-6">
     <div class="flex items-center justify-between">
       <h3 class="text-sm font-semibold text-sand-900">Activity Log</h3>
-      <span v-if="total > 0" class="text-xs text-sand-400">{{ total }} events</span>
+      <span v-if="allLogs.length > 0" class="text-xs text-sand-400">{{ allLogs.length }} events</span>
     </div>
 
-    <div v-if="logs.length" class="mt-4 space-y-3">
-      <div v-for="log in logs" :key="log.id" class="flex items-start gap-3">
+    <div v-if="allLogs.length" class="mt-4 space-y-3">
+      <div v-for="log in allLogs" :key="log.id" class="flex items-start gap-3">
         <img
           v-if="log.user.image"
           :src="log.user.image"
@@ -111,36 +119,8 @@ const visiblePages = computed(() => {
 
     <p v-else class="mt-4 text-center text-xs text-sand-400">No activity yet</p>
 
-    <!-- Pagination -->
-    <div
-      v-if="totalPages > 1"
-      class="mt-4 flex items-center justify-center gap-1 border-t border-sand-100 pt-4"
-    >
-      <button
-        :disabled="page <= 1"
-        class="rounded-lg p-1.5 text-sand-400 transition hover:bg-sand-100 hover:text-sand-700 disabled:opacity-30"
-        @click="goToPage(page - 1)"
-      >
-        <Icon name="lucide:chevron-left" class="h-4 w-4" />
-      </button>
-
-      <button
-        v-for="p in visiblePages"
-        :key="p"
-        class="h-8 w-8 rounded-lg text-xs font-medium transition"
-        :class="p === page ? 'bg-terra-500 text-white' : 'text-sand-600 hover:bg-sand-100'"
-        @click="goToPage(p)"
-      >
-        {{ p }}
-      </button>
-
-      <button
-        :disabled="page >= totalPages"
-        class="rounded-lg p-1.5 text-sand-400 transition hover:bg-sand-100 hover:text-sand-700 disabled:opacity-30"
-        @click="goToPage(page + 1)"
-      >
-        <Icon name="lucide:chevron-right" class="h-4 w-4" />
-      </button>
-    </div>
+    <ion-infinite-scroll :disabled="!hasMore" @ion-infinite="loadMore">
+      <ion-infinite-scroll-content loading-text="Loading more..." />
+    </ion-infinite-scroll>
   </div>
 </template>
