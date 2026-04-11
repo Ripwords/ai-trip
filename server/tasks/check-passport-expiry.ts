@@ -2,6 +2,7 @@ import { db } from "../db"
 import { userPassports, user } from "../db/schema"
 import { and, isNotNull, eq, lte, gt } from "drizzle-orm"
 import { sendPassportExpiryEmail } from "../lib/email"
+import { sendPushNotification } from "../lib/push"
 import { countries } from "../../app/data/countries"
 
 const MILESTONES = [
@@ -84,6 +85,13 @@ export default defineTask({
           countryName: countryName(passport.countryCode),
           expiryDate: passport.expiryDate,
           settingsUrl,
+        })
+
+        // Also send push notification
+        await sendPushNotification(passport.userId, {
+          title: "Passport Expiring Soon",
+          body: `Your ${countryName(passport.countryCode)} passport expires in ${currentMilestone.label}. Consider renewing it.`,
+          data: { type: "passport_expiry" },
         })
 
         // Mark this milestone as sent
