@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IonModal } from "@ionic/vue"
 import type { PlaceResult } from "~/composables/usePlaceSearch"
 
 const props = defineProps<{
@@ -95,10 +96,13 @@ function resetForm() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
-      <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
-      <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl mx-4">
+  <ion-modal
+    :is-open="open"
+    :initial-breakpoint="0.75"
+    :breakpoints="[0, 0.75, 1]"
+    @did-dismiss="emit('close')"
+  >
+    <div class="rounded-t-2xl bg-white p-6">
         <h2 class="text-lg font-display text-sand-900">Add Activity to Day {{ dayNumber }}</h2>
 
         <!-- Mode toggle -->
@@ -210,7 +214,6 @@ function resetForm() {
             </button>
           </div>
         </form>
-      </div>
     </div>
-  </Teleport>
+  </ion-modal>
 </template>
