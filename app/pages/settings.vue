@@ -5,6 +5,7 @@ useSeoMeta({
   description: "Manage your AI Trip account settings and preferences.",
 })
 
+import { IonSegment, IonSegmentButton, IonLabel } from "@ionic/vue"
 import { authClient } from "../lib/auth-client"
 const { data: session } = await authClient.useSession(useFetch)
 const { data: aiUsage } = await useFetch<{
@@ -15,17 +16,6 @@ const { data: aiUsage } = await useFetch<{
 
 const { mode, setMode } = useDarkMode()
 
-const modeLabels: Record<string, string> = {
-  light: "Light",
-  dark: "Dark",
-  system: "System",
-}
-
-const modeIcons: Record<string, string> = {
-  light: "lucide:sun",
-  dark: "lucide:moon",
-  system: "lucide:monitor",
-}
 </script>
 
 <template>
@@ -90,21 +80,25 @@ const modeIcons: Record<string, string> = {
     <!-- Theme -->
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">Theme</h2>
-      <div class="mt-4 flex gap-2">
-        <button
-          v-for="m in ['light', 'dark', 'system']"
-          :key="m"
-          class="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition"
-          :class="
-            mode === m
-              ? 'border-terra-400 bg-terra-50 text-terra-700'
-              : 'border-sand-200 text-sand-600 hover:border-sand-300'
-          "
-          @click="setMode(m as 'light' | 'dark' | 'system')"
+      <div class="mt-4">
+        <ion-segment
+          :value="mode"
+          mode="ios"
+          @ion-change="(e: CustomEvent) => setMode(e.detail.value as 'light' | 'dark' | 'system')"
         >
-          <Icon :name="modeIcons[m] ?? 'lucide:sun'" class="h-4 w-4" />
-          {{ modeLabels[m] }}
-        </button>
+          <ion-segment-button value="light">
+            <Icon name="lucide:sun" class="h-4 w-4" />
+            <ion-label>Light</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="dark">
+            <Icon name="lucide:moon" class="h-4 w-4" />
+            <ion-label>Dark</ion-label>
+          </ion-segment-button>
+          <ion-segment-button value="system">
+            <Icon name="lucide:monitor" class="h-4 w-4" />
+            <ion-label>System</ion-label>
+          </ion-segment-button>
+        </ion-segment>
       </div>
     </div>
   </div>
