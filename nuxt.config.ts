@@ -40,7 +40,7 @@ export default defineNuxtConfig({
       "0 9 * * *": "check-passport-expiry",
     },
   },
-  css: ["~/assets/css/tailwind.css"],
+  css: ["~/assets/css/ionic-theme.css", "~/assets/css/tailwind.css"],
   devtools: { enabled: true },
   modules: [
     "@nuxt/icon",

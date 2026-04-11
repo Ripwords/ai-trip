@@ -1,0 +1,59 @@
+/* Ionic CSS variable mapping to sand/terra design tokens */
+/* Import Ionic core CSS — required for ion-* components to render */
+@import "@ionic/vue/css/core.css";
+
+/* Optional: Ionic utility styles for padding, text alignment, etc. */
+@import "@ionic/vue/css/normalize.css";
+@import "@ionic/vue/css/structure.css";
+
+/* Force iOS mode globally */
+:root {
+  --ion-mode: ios;
+}
+
+/* Map Ionic variables to sand/terra tokens */
+:root {
+  --ion-background-color: #faf8f5;
+  --ion-background-color-rgb: 250, 248, 245;
+  --ion-text-color: #3d3328;
+  --ion-text-color-rgb: 61, 51, 40;
+
+  --ion-toolbar-background: #faf8f5;
+  --ion-tab-bar-background: #faf8f5;
+  --ion-item-background: transparent;
+  --ion-card-background: #f3efe8;
+
+  --ion-color-primary: #e85d3a;
+  --ion-color-primary-rgb: 232, 93, 58;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #d44425;
+  --ion-color-primary-tint: #f07b5a;
+
+  --ion-color-danger: #dc2626;
+  --ion-color-danger-rgb: 220, 38, 38;
+  --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: #b91c1c;
+  --ion-color-danger-tint: #ef4444;
+
+  --ion-font-family: "DM Sans", system-ui, sans-serif;
+
+  /* Prevent Ionic from overriding body background */
+  --ion-backdrop-color: #000000;
+  --ion-backdrop-opacity: 0.4;
+  --ion-overlay-background-color: #faf8f5;
+}
+
+.dark {
+  --ion-background-color: #1a1714;
+  --ion-background-color-rgb: 26, 23, 20;
+  --ion-text-color: #f3efe8;
+  --ion-text-color-rgb: 243, 239, 232;
+
+  --ion-toolbar-background: #1a1714;
+  --ion-tab-bar-background: #1a1714;
+  --ion-card-background: #23201b;
+
+  --ion-overlay-background-color: #1a1714;
+}
