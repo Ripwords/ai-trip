@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IonModal } from "@ionic/vue"
 import type { CountryInfo } from "../data/countries"
 import type { VisitType } from "./ScratchMap.vue"
 
@@ -16,7 +17,6 @@ const emit = defineEmits<{
 }>()
 
 const panelRef = ref<HTMLElement | null>(null)
-const mobileSheetRef = ref<HTMLElement | null>(null)
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && props.country) emit("close")
@@ -25,9 +25,9 @@ function handleKeydown(e: KeyboardEvent) {
 function handleClickOutside(e: MouseEvent) {
   if (!props.country) return
   const target = e.target as Node
-  // Guard: if neither panel has mounted yet (DOM not flushed after v-if toggle), bail
-  if (!panelRef.value && !mobileSheetRef.value) return
-  if (panelRef.value?.contains(target) || mobileSheetRef.value?.contains(target)) return
+  // Guard: if panel has not mounted yet (DOM not flushed after v-if toggle), bail
+  if (!panelRef.value) return
+  if (panelRef.value?.contains(target)) return
   emit("close")
 }
 
@@ -179,33 +179,22 @@ function handleSetType(type: VisitType) {
     </div>
   </Transition>
 
-  <!-- Mobile: bottom sheet -->
-  <Transition
-    enter-active-class="duration-200 ease-out"
-    enter-from-class="translate-y-full"
-    enter-to-class="translate-y-0"
-    leave-active-class="duration-150 ease-in"
-    leave-from-class="translate-y-0"
-    leave-to-class="translate-y-full"
+  <!-- Mobile: ion-modal bottom sheet -->
+  <ion-modal
+    :is-open="!!country"
+    :initial-breakpoint="0.45"
+    :breakpoints="[0, 0.45, 0.75]"
+    css-class="sm:hidden"
+    @did-dismiss="emit('close')"
   >
-    <div
-      v-if="country"
-      ref="mobileSheetRef"
-      class="fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-2xl border-t border-sand-200 bg-white shadow-2xl sm:hidden"
-      style="max-height: 60vh"
-    >
-      <!-- Drag handle -->
-      <div class="flex justify-center py-2.5">
-        <div class="h-1 w-10 rounded-full bg-sand-300" />
-      </div>
-
+    <div class="rounded-t-2xl bg-white px-5 pb-5 pt-3">
       <!-- Header -->
-      <div class="flex items-center justify-between px-5 pb-3">
+      <div class="flex items-center justify-between pb-3">
         <div>
           <h2 class="font-display text-lg text-sand-900">
-            {{ country.name }}
+            {{ country?.name }}
           </h2>
-          <p class="text-sm text-sand-500">{{ country.region }} &middot; {{ country.alpha2 }}</p>
+          <p class="text-sm text-sand-500">{{ country?.region }} &middot; {{ country?.alpha2 }}</p>
         </div>
         <button
           class="rounded-lg p-2 text-sand-400 transition hover:bg-sand-100 hover:text-sand-700"
@@ -216,7 +205,7 @@ function handleSetType(type: VisitType) {
       </div>
 
       <!-- Body -->
-      <div class="flex-1 space-y-2.5 overflow-y-auto px-5 pb-5">
+      <div class="space-y-2.5">
         <p class="text-xs font-medium uppercase tracking-wider text-sand-400">Mark as</p>
 
         <div class="grid grid-cols-3 gap-2">
@@ -274,30 +263,18 @@ function handleSetType(type: VisitType) {
 
         <!-- Visa section -->
         <VisaBadge
-          :destination-country="country.alpha2"
+          :destination-country="country?.alpha2 ?? ''"
           :visa-status="visaStatus?.visaStatus"
           :max-stay-days="visaStatus?.maxStayDays"
         />
         <button
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-sand-200 px-4 py-3 text-sm font-medium text-sand-700 transition hover:bg-sand-50"
-          @click="emit('checkVisa', country)"
+          @click="country && emit('checkVisa', country)"
         >
           <Icon name="lucide:sparkles" class="h-4 w-4 text-ocean-500" />
           Get visa details
         </button>
       </div>
     </div>
-  </Transition>
-
-  <!-- Mobile backdrop -->
-  <Transition
-    enter-active-class="duration-200 ease-out"
-    enter-from-class="opacity-0"
-    enter-to-class="opacity-100"
-    leave-active-class="duration-150 ease-in"
-    leave-from-class="opacity-100"
-    leave-to-class="opacity-0"
-  >
-    <div v-if="country" class="fixed inset-0 z-40 bg-black/20 sm:hidden" @click="emit('close')" />
-  </Transition>
+  </ion-modal>
 </template>
