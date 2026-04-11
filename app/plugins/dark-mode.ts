@@ -30,4 +30,17 @@ export default defineNuxtPlugin(() => {
       },
     ],
   })
+
+  // Sync native status bar with dark mode
+  if (import.meta.client) {
+    import("@capacitor/core").then(({ Capacitor }) => {
+      if (!Capacitor.isNativePlatform()) return
+      import("@capacitor/status-bar").then(({ StatusBar, Style }) => {
+        watch(isDark, (dark) => {
+          StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light })
+          StatusBar.setBackgroundColor({ color: dark ? "#1a1714" : "#faf8f5" })
+        }, { immediate: true })
+      })
+    })
+  }
 })
