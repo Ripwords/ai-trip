@@ -57,3 +57,7 @@
 
   --ion-overlay-background-color: #1a1714;
 }
+
+.safe-area-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

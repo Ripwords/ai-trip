@@ -3,6 +3,7 @@ import { authClient } from "../lib/auth-client"
 
 const { data: session } = await authClient.useSession(useFetch)
 const { cycle, modeIcon, modeLabel } = useDarkMode()
+const { isNative } = useCapacitor()
 
 const showUserMenu = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
@@ -45,6 +46,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             <Icon name="lucide:shield" class="h-4 w-4" />
           </NuxtLink>
           <NuxtLink
+            v-if="!isNative"
             to="/explore"
             class="flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 dark:text-sand-400 dark:hover:bg-sand-800 dark:hover:text-sand-200"
             active-class="bg-sand-100 text-sand-900 dark:bg-sand-800 dark:text-sand-100"
@@ -53,6 +55,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             <span class="hidden sm:inline">Explore</span>
           </NuxtLink>
           <NuxtLink
+            v-if="!isNative"
             to="/flights"
             class="flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 dark:text-sand-400 dark:hover:bg-sand-800 dark:hover:text-sand-200"
             active-class="bg-sand-100 text-sand-900 dark:bg-sand-800 dark:text-sand-100"
@@ -156,5 +159,49 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
     <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
       <slot />
     </main>
+
+    <!-- Bottom tab bar (mobile/native) -->
+    <nav
+      v-if="isNative"
+      class="fixed inset-x-0 bottom-0 z-40 border-t border-sand-200 bg-white/90 backdrop-blur-lg safe-area-pb"
+    >
+      <div class="flex items-center justify-around py-1">
+        <NuxtLink
+          to="/dashboard"
+          class="flex flex-col items-center gap-0.5 px-4 py-2 text-sand-400"
+          active-class="text-terra-500"
+        >
+          <Icon name="lucide:layout-dashboard" class="h-5 w-5" />
+          <span class="text-[10px] font-medium">Home</span>
+        </NuxtLink>
+        <NuxtLink
+          to="/explore"
+          class="flex flex-col items-center gap-0.5 px-4 py-2 text-sand-400"
+          active-class="text-terra-500"
+        >
+          <Icon name="lucide:globe" class="h-5 w-5" />
+          <span class="text-[10px] font-medium">Explore</span>
+        </NuxtLink>
+        <NuxtLink
+          to="/flights"
+          class="flex flex-col items-center gap-0.5 px-4 py-2 text-sand-400"
+          active-class="text-terra-500"
+        >
+          <Icon name="lucide:plane" class="h-5 w-5" />
+          <span class="text-[10px] font-medium">Flights</span>
+        </NuxtLink>
+        <NuxtLink
+          to="/settings"
+          class="flex flex-col items-center gap-0.5 px-4 py-2 text-sand-400"
+          active-class="text-terra-500"
+        >
+          <Icon name="lucide:settings" class="h-5 w-5" />
+          <span class="text-[10px] font-medium">Settings</span>
+        </NuxtLink>
+      </div>
+    </nav>
+
+    <!-- Bottom padding when tab bar is visible -->
+    <div v-if="isNative" class="h-20" />
   </div>
 </template>
