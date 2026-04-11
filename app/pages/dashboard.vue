@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IonRefresher, IonRefresherContent } from "@ionic/vue"
+import { IonRefresher, IonRefresherContent, IonFab, IonFabButton } from "@ionic/vue"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({
@@ -177,7 +177,7 @@ async function handleRefresh(ev: CustomEvent) {
         <h1 class="font-display text-2xl text-sand-900">My Trips</h1>
         <NuxtLink
           to="/trips/new"
-          class="inline-flex items-center gap-2 rounded-xl bg-terra-500 px-5 py-2.5 text-sm font-medium text-white shadow-md shadow-terra-500/15 transition hover:bg-terra-600 hover:shadow-lg hover:shadow-terra-500/20"
+          class="hidden sm:inline-flex items-center gap-2 rounded-xl bg-terra-500 px-5 py-2.5 text-sm font-medium text-white shadow-md shadow-terra-500/15 transition hover:bg-terra-600 hover:shadow-lg hover:shadow-terra-500/20"
         >
           <Icon name="lucide:plus" class="h-4 w-4" />
           New Trip
@@ -275,5 +275,11 @@ async function handleRefresh(ev: CustomEvent) {
         </div>
       </template>
     </div>
+    <!-- Mobile FAB -->
+    <ion-fab vertical="bottom" horizontal="end" slot="fixed" class="sm:hidden">
+      <ion-fab-button router-link="/trips/new" color="primary">
+        <Icon name="lucide:plus" class="h-6 w-6" />
+      </ion-fab-button>
+    </ion-fab>
   </div>
 </template>
