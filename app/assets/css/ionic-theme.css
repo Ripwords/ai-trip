@@ -2,9 +2,9 @@
 /* Import Ionic core CSS — required for ion-* components to render */
 @import "@ionic/vue/css/core.css";
 
-/* Optional: Ionic utility styles for padding, text alignment, etc. */
-@import "@ionic/vue/css/normalize.css";
-@import "@ionic/vue/css/structure.css";
+/* NOTE: Do NOT import normalize.css or structure.css — they set
+   overflow:hidden on html/body which breaks scrolling since we're
+   not using Ionic's router/ion-content shell. */
 
 /* Force iOS mode globally */
 :root {
