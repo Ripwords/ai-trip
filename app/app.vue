@@ -23,8 +23,6 @@ useSeoMeta({
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
-  <ConfirmDialog />
-
   <!-- PWA update prompt -->
   <div
     v-if="$pwa?.needRefresh"

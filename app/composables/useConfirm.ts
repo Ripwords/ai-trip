@@ -1,44 +1,33 @@
-interface ConfirmOptions {
-  title: string
-  message: string
-  confirmText?: string
-  cancelText?: string
-  destructive?: boolean
-}
-
-const isOpen = ref(false)
-const options = ref<ConfirmOptions>({
-  title: "",
-  message: "",
-})
-let resolvePromise: ((value: boolean) => void) | null = null
+import { actionSheetController } from "@ionic/vue"
 
 export function useConfirm() {
-  function confirm(opts: ConfirmOptions): Promise<boolean> {
-    options.value = opts
-    isOpen.value = true
-    return new Promise<boolean>((resolve) => {
-      resolvePromise = resolve
+  async function confirm(opts: {
+    title: string
+    message: string
+    confirmText?: string
+    cancelText?: string
+    destructive?: boolean
+  }): Promise<boolean> {
+    const actionSheet = await actionSheetController.create({
+      header: opts.title,
+      subHeader: opts.message,
+      buttons: [
+        {
+          text: opts.confirmText || "Confirm",
+          role: opts.destructive ? "destructive" : undefined,
+          handler: () => true,
+        },
+        {
+          text: opts.cancelText || "Cancel",
+          role: "cancel",
+        },
+      ],
     })
+
+    await actionSheet.present()
+    const { role } = await actionSheet.onDidDismiss()
+    return role !== "cancel" && role !== "backdrop"
   }
 
-  function handleConfirm() {
-    isOpen.value = false
-    resolvePromise?.(true)
-    resolvePromise = null
-  }
-
-  function handleCancel() {
-    isOpen.value = false
-    resolvePromise?.(false)
-    resolvePromise = null
-  }
-
-  return {
-    isOpen,
-    options,
-    confirm,
-    handleConfirm,
-    handleCancel,
-  }
+  return { confirm }
 }
