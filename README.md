@@ -289,7 +289,7 @@ Models are registered per handler in `server/lib/ai-config.ts`, so any handler c
 | `default` | DeepSeek V4 Flash | Generation, layover tips, visa details |
 | `discuss` | DeepSeek V4 Flash | Streaming chat with tool round-trips   |
 
-DeepSeek is the only AI provider. Web search runs through [Tavily](https://tavily.com) (`server/lib/web-search.ts`) and feeds four features: the planner's research pass (cached 24h per destination and topic), the discuss chat's `webSearch` tool, visa details (cached 7 days) and layover tips (cached 30 days). Each search costs one Tavily credit. Without `TAVILY_API_KEY`, or when a search fails, those features carry on from the model's own knowledge. Place facts are always checked against Google Places.
+DeepSeek is the only AI provider. Web search runs through [Tavily](https://tavily.com) (`server/lib/web-search.ts`) and feeds four features: the planner's research pass (cached 24h per destination and topic), the discuss chat's `webSearch` tool (at most 2 searches per message, cached 24h per query and shared across users), visa details (cached 7 days) and layover tips (cached 30 days). Each search costs one Tavily credit. Without `TAVILY_API_KEY`, or when a search fails, those features carry on from the model's own knowledge. Place facts are always checked against Google Places.
 
 DeepSeek V4 defaults to a hidden _thinking_ phase that hurts latency and tool round-trips, so it is explicitly disabled; opting in runs at `reasoningEffort: "low"` to fit the 60s function ceiling.
 
