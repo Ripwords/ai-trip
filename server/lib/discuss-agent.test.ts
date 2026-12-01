@@ -53,6 +53,7 @@ describe("discuss agent config", () => {
     const camelTools = [
       "readDay",
       "readTripSummary",
+      "webSearch",
       "searchPlaces",
       "getPlaceDetails",
       "getDistance",
@@ -67,8 +68,6 @@ describe("discuss agent config", () => {
     assert.doesNotMatch(DISCUSS_SYSTEM_PROMPT, /\bsearch_places\b/)
     assert.doesNotMatch(DISCUSS_SYSTEM_PROMPT, /\bread_day\b/)
     assert.doesNotMatch(DISCUSS_SYSTEM_PROMPT, /\bweb_search\b/)
-    // There is no web-search tool; the prompt must not offer one.
-    assert.doesNotMatch(DISCUSS_SYSTEM_PROMPT, /\bwebSearch\b/)
   })
 
   it("prompt teaches multi-day targeting and ambiguity handling", () => {

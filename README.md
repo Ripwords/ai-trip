@@ -110,6 +110,7 @@ Installable on iOS and Android, offline-capable via service worker, with periodi
 | **Auth**       | [BetterAuth](https://better-auth.com) — Google OAuth, session management                          |
 | **Database**   | [Drizzle ORM](https://orm.drizzle.team) + [Neon PostgreSQL](https://neon.tech)                    |
 | **AI**         | [Vercel AI SDK](https://sdk.vercel.ai) calling [DeepSeek](https://deepseek.com) V4 Flash          |
+| **Web search** | [Tavily](https://tavily.com) for research, chat, visa and layover grounding                       |
 | **Maps**       | [Google Maps Platform](https://developers.google.com/maps) — Places, Distance Matrix, Geocoding   |
 | **3D**         | [TresJS](https://tresjs.org) (Three.js for Vue)                                                   |
 | **Cache / KV** | [Upstash Redis](https://upstash.com) as the Nitro storage driver                                  |
@@ -128,6 +129,7 @@ Installable on iOS and Android, offline-capable via service worker, with periodi
 - A PostgreSQL database — [Neon](https://neon.tech) in production, or the bundled Docker Compose setup locally
 - A Google Cloud project with **Places API (New)**, **Distance Matrix API**, **Geocoding API**, and OAuth 2.0 credentials
 - A [DeepSeek](https://platform.deepseek.com) key — required; every AI feature runs on it
+- A [Tavily](https://tavily.com) key — recommended; grounds research, chat, visa and layover answers in a live web search (the free tier is 1,000 searches a month)
 - A [Resend](https://resend.com) key for invite and reminder emails
 
 ### Setup
@@ -159,6 +161,7 @@ GOOGLE_CLIENT_SECRET=your-client-secret
 
 # AI
 DEEPSEEK_API_KEY=your-deepseek-api-key
+TAVILY_API_KEY=your-tavily-api-key   # optional — features run without web search when unset
 
 # Maps — public key is referer-restricted, private key is IP-restricted
 NUXT_PUBLIC_GOOGLE_MAPS_API_KEY=your-browser-maps-key
@@ -286,7 +289,7 @@ Models are registered per handler in `server/lib/ai-config.ts`, so any handler c
 | `default` | DeepSeek V4 Flash | Generation, layover tips, visa details |
 | `discuss` | DeepSeek V4 Flash | Streaming chat with tool round-trips   |
 
-DeepSeek is the only AI provider, and there is no web search. Place facts are still checked against Google Places; visa and layover answers come from the model's own knowledge, and the UI tells travelers to confirm them with official sources.
+DeepSeek is the only AI provider. Web search runs through [Tavily](https://tavily.com) (`server/lib/web-search.ts`) and feeds four features: the planner's research pass (cached 24h per destination and topic), the discuss chat's `webSearch` tool, visa details (cached 7 days) and layover tips (cached 30 days). Each search costs one Tavily credit. Without `TAVILY_API_KEY`, or when a search fails, those features carry on from the model's own knowledge. Place facts are always checked against Google Places.
 
 DeepSeek V4 defaults to a hidden _thinking_ phase that hurts latency and tool round-trips, so it is explicitly disabled; opting in runs at `reasoningEffort: "low"` to fit the 60s function ceiling.
 

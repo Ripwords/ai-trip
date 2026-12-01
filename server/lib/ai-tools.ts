@@ -13,6 +13,7 @@ import type { EnrichDeps } from "./enrich"
 import { proposalSchema, verifyAccommodation, type Proposal } from "./proposals"
 import { resolveTargetDay, resolveTargetDays, type DayRef } from "./proposal-targeting"
 import type { TransportMode } from "../utils/transport"
+import { searchWebText, webResultsBlock } from "./web-search"
 import { costAnchorHint } from "./currency-context"
 
 async function validateActivityIds(
@@ -297,6 +298,21 @@ export function createDiscussTools(
 ) {
   const trip = createTripTools(ctx)
 
+  const webSearch = tool({
+    description:
+      "Search the web for real-world information: events, weather, current opening status, comparisons of named venues, festivals, holidays. Provide a single search query string.",
+    inputSchema: z.object({
+      query: z.string().describe("A single web search query string."),
+    }),
+    execute: async (inputData) => {
+      // searchWebText sanitizes each hit on its own and never throws. The
+      // fence matters more here than in the planner: the discuss agent holds
+      // mutating propose* tools, so text in a search result would be talking
+      // to something that can propose destructive edits.
+      return { results: webResultsBlock(await searchWebText(inputData.query)) }
+    },
+  })
+
   const proposeAddActivities = tool({
     description: `Suggest adding one or more activities to the target day. Defaults to the open day; pass \`dayId\` (a \`[day:…]\` id from the trip context) to target another day, or \`dayIds\` to add the same thing to several days (one card per day). ONLY use after verifying the place via searchPlaces. All costEstimate values MUST be in the trip currency (${ctx.currencyCode}) — do NOT convert to USD.`,
     inputSchema: z.object({
@@ -493,6 +509,7 @@ export function createDiscussTools(
 
   return {
     ...trip,
+    webSearch,
     proposeAddActivities,
     proposeRemoveActivities,
     proposeReschedule,

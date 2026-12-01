@@ -6,7 +6,9 @@
 - **Auth**: BetterAuth
 - **Database**: Drizzle ORM on PostgreSQL only (Neon in production, Docker Compose locally)
 - **AI**: Vercel AI SDK, routed per task in `server/lib/ai-config.ts` — DeepSeek V4 Flash only,
-  for every AI call. No Gemini and no web-search grounding: `DEEPSEEK_API_KEY` is required
+  for every AI call (`DEEPSEEK_API_KEY` is required). Web search goes through Tavily
+  (`server/lib/web-search.ts`, `TAVILY_API_KEY`); without the key, search returns nothing and
+  every feature carries on from the model's own knowledge
 - **Maps & Places**: Google Maps Platform (Places API, Distance Matrix, Geocoding)
 
 ## Core Philosophy

@@ -63,6 +63,10 @@ describe("describeToolCall", () => {
       "checked travel time between two stops",
     )
     assert.equal(
+      describeToolCall({ toolId: "webSearch", args: { query: "festival dates" } }),
+      "searched the web for 'festival dates'",
+    )
+    assert.equal(
       describeToolCall({ toolId: "getPlaceDetails", args: {} }),
       "looked up venue details",
     )

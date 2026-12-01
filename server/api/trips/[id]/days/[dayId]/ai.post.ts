@@ -17,6 +17,7 @@ import { lockTripForStayWrite, reconcileTripStays } from "../../../../../lib/boo
 import { getDistanceMatrix } from "../../../../../lib/google-maps"
 import { consecutiveTravelTimes } from "../../../../../lib/travel-times"
 import { sanitizePromptInput } from "../../../../../utils/sanitize"
+import { countryByAlpha2 } from "~/data/countries"
 import { normalizeTransportMode } from "../../../../../utils/transport"
 import { guardCostEstimate } from "../../../../../lib/cost-guard"
 import { filterDuplicateActivities } from "../../../../../utils/activity-dedup"
@@ -72,8 +73,8 @@ export default defineEventHandler(async (event) => {
   } = await readValidatedBody(event, aiBodySchema.parse)
 
   // Resolve ONCE, here, and use this everywhere below. A request that asks for
-  // thinking without a DeepSeek key would otherwise be charged 3x for a call
-  // that provably never reasoned.
+  // thinking while the Gemini fallback is active would otherwise be charged 3x
+  // for a call that provably never reasoned.
   let thinking = thinkingRequested && thinkingAvailable()
   if (thinking) {
     // tryConsumeAiCredit gates on ONE credit, and the remaining
@@ -316,6 +317,13 @@ export default defineEventHandler(async (event) => {
           intent,
           destination: dayLocation,
           tripDestination: trip.destination,
+          // Research cache identity + search query. `destination` is free text (the
+          // trip name, or a country name); the country code disambiguates two trips
+          // to the same-named city, and the country name sharpens the web search.
+          countryCode: trip.countryCode,
+          countryName: trip.countryCode
+            ? (countryByAlpha2.get(trip.countryCode)?.name ?? null)
+            : null,
           tripId: id,
           dayId,
           transportMode,

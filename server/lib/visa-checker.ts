@@ -1,6 +1,7 @@
 import "zod/compile"
 import { generateText, Output } from "ai"
 import { getModel, AI_PROVIDER_OPTIONS } from "./ai-config"
+import { searchWebText, webResultsBlock } from "./web-search"
 import { z } from "zod"
 
 const visaResultSchema = z.object({
@@ -24,11 +25,18 @@ export const checkVisaRequirements = defineCachedFunction(
     passportCountryName: string,
     destinationCountryName: string,
   ): Promise<VisaResult> => {
+    // An empty result (no key, quota, timeout) falls back to model knowledge,
+    // and the prompt below tells the model which case it is in.
+    const grounding = webResultsBlock(
+      await searchWebText(
+        `${destinationCountryName} visa requirements for ${passportCountryName} passport holders`,
+      ),
+    )
     const result = await generateText({
       model: getModel(),
       providerOptions: AI_PROVIDER_OPTIONS,
       output: Output.object({ schema: visaResultSchema }),
-      prompt: `You are a travel visa expert. Give the visa requirements for a traveler holding a ${passportCountryName} (${passportCountry}) passport who wants to visit ${destinationCountryName} (${destinationCountry}).
+      prompt: `${grounding ? `${grounding}\n\nUse the web results above as your primary source. Where they conflict with what you remember, trust the results.\n\n` : ""}You are a travel visa expert. Give the visa requirements for a traveler holding a ${passportCountryName} (${passportCountry}) passport who wants to visit ${destinationCountryName} (${destinationCountry}).
 
 Provide accurate information about:
 1. Whether a visa is required (visa_free, visa_on_arrival, e_visa, or visa_required)
@@ -38,7 +46,7 @@ Provide accurate information about:
 5. Cost of the visa if applicable
 6. Any additional notes (special conditions, transit visa needs, etc.)
 
-Be specific and factual. If you are not confident, say so in the notes — do not guess. You cannot check live sources and visa policies change, so the notes must tell the traveler to confirm with the destination's official immigration or foreign-ministry website.`,
+Be specific and factual. If you are not confident, say so in the notes — do not guess. Visa policies change, so the notes must tell the traveler to confirm with the destination's official immigration or foreign-ministry website.`,
     })
 
     // Throw rather than assert with `!`, so an empty result is never cached.

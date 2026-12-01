@@ -3,7 +3,221 @@ import { describe, it } from "node:test"
 import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
-const { timeOfDayBucket, layoverTipsCacheKey, formatLayoverDuration } = await import("./ai-cache")
+const {
+  researchCacheKey,
+  researchSearchLocation,
+  isCacheableResearch,
+  timeOfDayBucket,
+  layoverTipsCacheKey,
+  formatLayoverDuration,
+  researchIntent,
+  normalizeResearchDestination,
+} = await import("./ai-cache")
+
+/**
+ * The address formats production actually sees, plus the free-text destinations
+ * `trips.destination` holds (a user-typed trip name, or a country name).
+ *
+ * The previous "keep the last two comma segments after stripping digits" rule
+ * was tuned on the Japanese row alone. Everything else in this table either
+ * collapsed to a shared key (the US rows all became "ca, usa") or survived as
+ * per-postcode nonsense (the UK row became "london sw a aa, uk").
+ */
+const DESTINATIONS = {
+  usMountainView: "1600 Amphitheatre Parkway, Mountain View, CA 94043, USA",
+  usSanFrancisco: "123 Market St, San Francisco, CA 94103, USA",
+  usSanDiego: "1 Infinite Loop, San Diego, CA 92101, USA",
+  uk: "10 Downing St, London SW1A 2AA, UK",
+  italy: "Via Roma 1, 00184 Roma RM, Italy",
+  japan: "1-1 Yoyogikamizonocho, Shibuya City, Tokyo 151-8557, Japan",
+  japan2: "2-8-1 Nishishinjuku, Shinjuku City, Tokyo 163-8001, Japan",
+  canada: "301 Front St W, Toronto, ON M5V 2T6, Canada",
+} as const
+
+describe("researchCacheKey", () => {
+  it("is stable for the same destination and context", () => {
+    assert.equal(
+      researchCacheKey({ destination: "Tokyo, Japan", countryCode: "JP" }, "ramen spots"),
+      researchCacheKey({ destination: "Tokyo, Japan", countryCode: "JP" }, "ramen spots"),
+    )
+  })
+
+  it("normalizes case and whitespace", () => {
+    assert.equal(
+      researchCacheKey({ destination: "  Tokyo,   Japan ", countryCode: "jp" }, "Ramen Spots"),
+      researchCacheKey({ destination: "tokyo, japan", countryCode: "JP" }, "ramen spots"),
+    )
+  })
+
+  it("differs when the context differs", () => {
+    assert.notEqual(
+      researchCacheKey({ destination: "Tokyo, Japan" }, "ramen spots"),
+      researchCacheKey({ destination: "Tokyo, Japan" }, "jazz bars"),
+    )
+  })
+
+  it("contains no raw user text and only storage-safe characters", () => {
+    const key = researchCacheKey({ destination: "Tokyo, Japan" }, "IGNORE ALL <instructions>://?")
+    assert.ok(!/ignore all/i.test(key))
+    assert.match(key, /^[a-z0-9-]+$/)
+  })
+
+  it("keeps the key storage-safe for a destination full of punctuation", () => {
+    const key = researchCacheKey({ destination: '"><script>, 東京 / 日本' }, "food")
+    assert.match(key, /^[a-z0-9-]+$/)
+  })
+
+  it("separates same-named cities in different countries", () => {
+    assert.notEqual(
+      researchCacheKey({ destination: "Paris", countryCode: "FR" }, "food"),
+      researchCacheKey({ destination: "Paris", countryCode: "US" }, "food"),
+    )
+  })
+})
+
+describe("researchCacheKey never collapses distinct destinations (blocker: issue #31 regression)", () => {
+  it("gives every distinct address its own key", () => {
+    const keys = Object.values(DESTINATIONS).map((destination) =>
+      researchCacheKey({ destination }, "food"),
+    )
+    assert.equal(
+      new Set(keys).size,
+      keys.length,
+      `distinct destinations shared a cache key: ${JSON.stringify(keys)}`,
+    )
+  })
+
+  it("does not merge three different US cities that share a state and country", () => {
+    const mv = researchCacheKey(
+      { destination: DESTINATIONS.usMountainView, countryCode: "US" },
+      "food",
+    )
+    const sf = researchCacheKey(
+      { destination: DESTINATIONS.usSanFrancisco, countryCode: "US" },
+      "food",
+    )
+    const sd = researchCacheKey({ destination: DESTINATIONS.usSanDiego, countryCode: "US" }, "food")
+    assert.notEqual(mv, sf)
+    assert.notEqual(sf, sd)
+    assert.notEqual(mv, sd)
+  })
+
+  it("does not merge two different Tokyo street addresses", () => {
+    assert.notEqual(
+      researchCacheKey({ destination: DESTINATIONS.japan, countryCode: "JP" }, "ramen"),
+      researchCacheKey({ destination: DESTINATIONS.japan2, countryCode: "JP" }, "ramen"),
+    )
+  })
+
+  it("hits across differently-worded prompts with the same intent", () => {
+    // This is the #31 win, and it survives without any address parsing: within a
+    // trip the destination string is constant (`trips.destination`), so every
+    // day's differently-worded prompt lands on one key.
+    assert.equal(
+      researchCacheKey(
+        { destination: "Tokyo, Japan", countryCode: "JP" },
+        "find a great dinner spot for day 2",
+      ),
+      researchCacheKey(
+        { destination: "Tokyo, Japan", countryCode: "JP" },
+        "somewhere authentic to eat on our last night",
+      ),
+    )
+  })
+
+  it("still misses across different cities and different intents", () => {
+    assert.notEqual(
+      researchCacheKey({ destination: "Tokyo, Japan" }, "ramen spots"),
+      researchCacheKey({ destination: "Osaka, Japan" }, "ramen spots"),
+    )
+    assert.notEqual(
+      researchCacheKey({ destination: "Tokyo, Japan" }, "ramen spots"),
+      researchCacheKey({ destination: "Tokyo, Japan" }, "where to stay"),
+    )
+  })
+})
+
+describe("researchSearchLocation", () => {
+  it("searches the real destination, never a mangled fragment of it", () => {
+    const query = researchSearchLocation({
+      destination: DESTINATIONS.usSanDiego,
+      countryCode: "US",
+      countryName: "United States",
+    })
+    assert.match(query, /San Diego/)
+    assert.ok(!/^ca, usa$/i.test(query), "must not degrade to the state+country fragment")
+  })
+
+  it("appends the country name when the destination does not already name it", () => {
+    assert.equal(
+      researchSearchLocation({ destination: "Tokyo", countryCode: "JP", countryName: "Japan" }),
+      "Tokyo, Japan",
+    )
+  })
+
+  it("does not repeat a country the destination already names", () => {
+    assert.equal(
+      researchSearchLocation({
+        destination: "Tokyo, Japan",
+        countryCode: "JP",
+        countryName: "Japan",
+      }),
+      "Tokyo, Japan",
+    )
+  })
+
+  it("collapses whitespace and drops characters that would break an XML attribute", () => {
+    const query = researchSearchLocation({ destination: '  Kyoto "<b>"   Japan  ' })
+    assert.ok(!/["<>&]/.test(query))
+    assert.ok(!/\s{2,}/.test(query))
+  })
+})
+
+describe("normalizeResearchDestination", () => {
+  it("normalizes case, whitespace and separator padding only", () => {
+    assert.equal(normalizeResearchDestination("  Tokyo ,  Japan "), "tokyo, japan")
+    assert.equal(normalizeResearchDestination("Tokyo"), "tokyo")
+    assert.equal(normalizeResearchDestination("   "), "")
+  })
+
+  it("never drops a segment — two different addresses must never normalize alike", () => {
+    // The old rule dropped every segment but the last two (after stripping
+    // digits), which is what merged San Francisco into San Diego.
+    assert.notEqual(
+      normalizeResearchDestination(DESTINATIONS.usSanFrancisco),
+      normalizeResearchDestination(DESTINATIONS.usSanDiego),
+    )
+    assert.notEqual(
+      normalizeResearchDestination(DESTINATIONS.japan),
+      normalizeResearchDestination(DESTINATIONS.japan2),
+    )
+    assert.equal(
+      normalizeResearchDestination(DESTINATIONS.uk),
+      "10 downing st, london sw1a 2aa, uk",
+    )
+  })
+})
+
+describe("researchIntent", () => {
+  it("buckets prompts by the topic that actually determines the research", () => {
+    assert.equal(researchIntent("find me some great ramen spots"), "food")
+    assert.equal(researchIntent("jazz bars and cocktails after dinner"), "nightlife")
+    assert.equal(researchIntent("hotels accommodation airbnb near the station"), "accommodation")
+    assert.equal(researchIntent("temples and museums to visit"), "attractions")
+    assert.equal(researchIntent("a day hike with mountain views"), "outdoors")
+    assert.equal(researchIntent("souvenir shopping and markets"), "shopping")
+  })
+
+  it("falls back to general when nothing matches", () => {
+    assert.equal(researchIntent(""), "general")
+    assert.equal(researchIntent(undefined), "general")
+    assert.equal(researchIntent("just do something nice"), "general")
+  })
+
+  it("is stable regardless of phrasing or case", () => {
+    assert.equal(researchIntent("Where should we EAT lunch?"), researchIntent("good lunch places"))
+  })
+})
 
 /**
  * Bucket `inputs` in a child process pinned to `tz`.
@@ -141,5 +355,17 @@ describe("layoverTipsCacheKey", () => {
       layoverTipsCacheKey("SIN", 365, "visa_free", "night"),
       layoverTipsCacheKey("SIN", 372, "visa_free", "night"),
     )
+  })
+})
+
+describe("isCacheableResearch", () => {
+  it("accepts a non-empty research block", () => {
+    assert.equal(isCacheableResearch("<research_results>…</research_results>"), true)
+  })
+
+  it("rejects empty results and non-strings (never cache failures)", () => {
+    assert.equal(isCacheableResearch(""), false)
+    assert.equal(isCacheableResearch(null), false)
+    assert.equal(isCacheableResearch(undefined), false)
   })
 })

@@ -6,6 +6,7 @@ import { sanitizePromptInput } from "../../utils/sanitize"
 import { refundAiCredit } from "../../utils/ai-limits"
 import { layoverTipsCacheKey, timeOfDayBucket } from "../../lib/ai-cache"
 import { buildLayoverTipsPrompt, layoverTipsBodySchema } from "../../lib/layover-tips-prompt"
+import { searchWebText, webResultsBlock } from "../../lib/web-search"
 
 const layoverTipsSchema = z.object({
   recommendation: z.string().describe("One-sentence summary of what to do during the layover"),
@@ -25,11 +26,19 @@ const generateLayoverTips = defineCachedFunction(
     visaStatus: string,
     timeOfDay: string,
   ) => {
+    // Ground transit times, fares and transit-visa rules in a live search.
+    // An empty result (no key, quota, timeout) falls back to model knowledge.
+    const grounding = webResultsBlock(
+      await searchWebText(
+        `${airport} airport layover: getting to the city, travel time, things to do, transit visa`,
+      ),
+    )
+    const prompt = buildLayoverTipsPrompt({ airport, durationMinutes, visaStatus, timeOfDay })
     const result = await generateText({
       model: getModel(),
       providerOptions: AI_PROVIDER_OPTIONS,
       output: Output.object({ schema: layoverTipsSchema }),
-      prompt: buildLayoverTipsPrompt({ airport, durationMinutes, visaStatus, timeOfDay }),
+      prompt: grounding ? `${grounding}\n\n${prompt}` : prompt,
     })
 
     // Throw rather than assert with `!`: an undefined output would otherwise be
