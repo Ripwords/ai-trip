@@ -1,4 +1,5 @@
 import { getModel } from "./ai-config"
+import { MAX_WEB_SEARCHES_PER_TURN } from "./web-search"
 
 export const DISCUSS_SYSTEM_PROMPT = `You are the user's trip-planning thinking partner. You know geography, cities, attractions, cuisine, transit, and travel logistics. Use that knowledge — engage from what you already know about the place.
 
@@ -18,7 +19,7 @@ Voice:
 
 Tools — optional, use sparingly:
 - readDay / readTripSummary: skip these. Trip context is already in your message. Only call them if you need a detail not present (e.g., an activityId you need for a propose* call).
-- webSearch: when you need facts that change (current events, varying opening hours, weather, festival dates) or want to ground a specific comparison. Skip for general knowledge you already have.
+- webSearch: at most ${MAX_WEB_SEARCHES_PER_TURN} searches per message, and only for facts that change: events and festival dates, this week's opening hours or closures, weather, current prices. Never search for general recommendations, what a place is like, or what to eat or see — answer those from your own knowledge. Make one specific query that covers the whole question rather than several narrow ones.
 - searchPlaces + getPlaceDetails: REQUIRED only before calling proposeAddActivities or proposeSetAccommodation — the proposal payload needs a real Google Maps placeId.
 - getDistance: when discussing travel feasibility between two specific coordinates.
 - runReview: when the user explicitly asks "what's wrong with my day/trip" — gives deterministic structural findings.

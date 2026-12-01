@@ -48,6 +48,11 @@ describe("discuss agent config", () => {
     assert.match(DISCUSS_SYSTEM_PROMPT, /user's own request would create the backtracking/i)
   })
 
+  it("tells the agent when to search and how many searches it gets", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /webSearch: at most 2 searches per message/)
+    assert.match(DISCUSS_SYSTEM_PROMPT, /never search for general recommendations/i)
+  })
+
   it("system prompt references tools by their actual camelCase ids", () => {
     // Guard against drift back to snake_case names that don't match createDiscussTools.
     const camelTools = [

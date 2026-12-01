@@ -13,7 +13,12 @@ import type { EnrichDeps } from "./enrich"
 import { proposalSchema, verifyAccommodation, type Proposal } from "./proposals"
 import { resolveTargetDay, resolveTargetDays, type DayRef } from "./proposal-targeting"
 import type { TransportMode } from "../utils/transport"
-import { searchWebText, webResultsBlock } from "./web-search"
+import {
+  chatSearchCacheKey,
+  MAX_WEB_SEARCHES_PER_TURN,
+  searchWebText,
+  webResultsBlock,
+} from "./web-search"
 import { costAnchorHint } from "./currency-context"
 
 async function validateActivityIds(
@@ -291,12 +296,34 @@ interface DiscussToolsContext extends TripToolsContext {
   destination?: string
 }
 
+// Shared across every user and trip for 24h: travellers to the same city ask
+// the same things, and each miss costs a Tavily credit. Empty results (no key,
+// quota, timeout) are never cached, so a failed search is retried next time.
+// Comparing "[webSearch] call" with "[webSearch] cache miss" log lines gives
+// the hit rate.
+const cachedChatSearch = defineCachedFunction(
+  async (query: string): Promise<string> => {
+    console.info("[webSearch] cache miss")
+    return searchWebText(query)
+  },
+  {
+    maxAge: 60 * 60 * 24,
+    name: "chatWebSearch",
+    group: "ai",
+    getKey: chatSearchCacheKey,
+    validate: (entry: { value?: string }) => Boolean(entry.value),
+  },
+)
+
 export function createDiscussTools(
   ctx: DiscussToolsContext,
   collector: Proposal[],
   placeDeps?: EnrichDeps,
+  search: (query: string) => Promise<string> = cachedChatSearch,
 ) {
   const trip = createTripTools(ctx)
+  // Tools are built per message, so this counts searches in one turn.
+  let searchesThisTurn = 0
 
   const webSearch = tool({
     description:
@@ -309,7 +336,16 @@ export function createDiscussTools(
       // fence matters more here than in the planner: the discuss agent holds
       // mutating propose* tools, so text in a search result would be talking
       // to something that can propose destructive edits.
-      return { results: webResultsBlock(await searchWebText(inputData.query)) }
+      // Counted before the await, so parallel calls in one step can't all slip past.
+      if (searchesThisTurn >= MAX_WEB_SEARCHES_PER_TURN) {
+        return {
+          results: "",
+          note: `Search limit reached (${MAX_WEB_SEARCHES_PER_TURN} per message). Answer from the results you already have and tell the user what to confirm.`,
+        }
+      }
+      searchesThisTurn++
+      console.info("[webSearch] call")
+      return { results: webResultsBlock(await search(inputData.query)) }
     },
   })
 

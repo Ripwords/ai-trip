@@ -451,3 +451,50 @@ describe("summarizeTripForAgent", () => {
     assert.equal(summary.days[0]?.accommodation, "Four Seasons")
   })
 })
+
+describe("createDiscussTools webSearch", () => {
+  it("searches through the injected search and fences the result", async () => {
+    const queries: string[] = []
+    const tools = createDiscussTools(activeCtx(), [], undefined, async (q) => {
+      queries.push(q)
+      return "Summary: Sakura peaks in early April."
+    })
+    const result = (await runToolRaw(tools.webSearch, { query: "Tokyo cherry blossom 2027" })) as {
+      results: string
+    }
+    assert.deepEqual(queries, ["Tokyo cherry blossom 2027"])
+    assert.match(result.results, /<web_results source="web_search">/)
+    assert.match(result.results, /Sakura peaks/)
+  })
+
+  it("stops searching after the per-message limit and tells the model why", async () => {
+    let calls = 0
+    const tools = createDiscussTools(activeCtx(), [], undefined, async () => {
+      calls++
+      return "Summary: something."
+    })
+    await runToolRaw(tools.webSearch, { query: "one" })
+    await runToolRaw(tools.webSearch, { query: "two" })
+    const third = (await runToolRaw(tools.webSearch, { query: "three" })) as {
+      results: string
+      note?: string
+    }
+    assert.equal(calls, 2)
+    assert.equal(third.results, "")
+    assert.match(third.note ?? "", /limit/i)
+  })
+
+  it("gives each message its own allowance", async () => {
+    let calls = 0
+    const search = async () => {
+      calls++
+      return "x"
+    }
+    const first = createDiscussTools(activeCtx(), [], undefined, search)
+    await runToolRaw(first.webSearch, { query: "a" })
+    await runToolRaw(first.webSearch, { query: "b" })
+    const next = createDiscussTools(activeCtx(), [], undefined, search)
+    await runToolRaw(next.webSearch, { query: "c" })
+    assert.equal(calls, 3)
+  })
+})
