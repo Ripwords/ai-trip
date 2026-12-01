@@ -33,7 +33,6 @@
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.44",
-    "@ai-sdk/google": "^4.0.69",
     "@better-auth/infra": "^0.4.28",
     "@better-auth/mcp": "^1.7.19",
     "@googlemaps/js-api-loader": "^2.1.1",

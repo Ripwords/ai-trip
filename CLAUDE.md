@@ -5,9 +5,8 @@
 - **Frontend**: Nuxt (Vue)
 - **Auth**: BetterAuth
 - **Database**: Drizzle ORM on PostgreSQL only (Neon in production, Docker Compose locally)
-- **AI**: Vercel AI SDK, routed per task in `server/lib/ai-config.ts` — DeepSeek V4 Flash for
-  generation and discuss (falls back to Gemini 3.5 Flash when `DEEPSEEK_API_KEY` is unset),
-  Gemini 3.1 Flash Lite for research (Google Search grounding) and intent classification
+- **AI**: Vercel AI SDK, routed per task in `server/lib/ai-config.ts` — DeepSeek V4 Flash only,
+  for every AI call. No Gemini and no web-search grounding: `DEEPSEEK_API_KEY` is required
 - **Maps & Places**: Google Maps Platform (Places API, Distance Matrix, Geocoding)
 
 ## Core Philosophy

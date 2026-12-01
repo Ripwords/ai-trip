@@ -1,30 +1,21 @@
 import { deepseek } from "@ai-sdk/deepseek"
-import { google } from "@ai-sdk/google"
-
-interface ModelEntry {
-  provider: "google" | "deepseek"
-  model: string
-}
 
 /**
  * Model registry — swap models per handler without touching business logic.
  *
- * `default` and `discuss` run on DeepSeek V4 Flash in NON-THINKING mode (see
- * AI_PROVIDER_OPTIONS — the thinking default is ~8x slower and breaks streaming
- * + tool round-trips). They fall back to Gemini 3.5 Flash when DEEPSEEK_API_KEY
- * is unset (see getModel). To revert entirely to Gemini, flip these two
- * providers back to `"google"` / `"gemini-3.5-flash"`.
+ * DeepSeek is the only provider. Both keys run DeepSeek V4 Flash in
+ * NON-THINKING mode by default (see AI_PROVIDER_OPTIONS — the thinking default
+ * is much slower and breaks streaming + tool round-trips). There is no
+ * fallback vendor: without DEEPSEEK_API_KEY every AI call fails loudly.
  *
- * `research`/`classify` stay on Gemini flash-lite because grounding
- * (`google.tools.googleSearch`) is attached to `research` and only works on
- * Gemini models.
+ * There is no web-search grounding either. Google Search grounding was a
+ * Gemini-only feature, so every place fact the model names must still be
+ * resolved through Google Places before it is shown.
  */
 export const AI_MODELS = {
-  default: { provider: "deepseek", model: "deepseek-v4-flash" },
-  research: { provider: "google", model: "gemini-3.1-flash-lite" },
-  classify: { provider: "google", model: "gemini-3.1-flash-lite" },
-  discuss: { provider: "deepseek", model: "deepseek-v4-flash" },
-} as const satisfies Record<string, ModelEntry>
+  default: "deepseek-v4-flash",
+  discuss: "deepseek-v4-flash",
+} as const
 
 export type AIModelKey = keyof typeof AI_MODELS
 
@@ -32,9 +23,7 @@ export type AIModelKey = keyof typeof AI_MODELS
  * Provider options passed alongside every model call. DeepSeek V4 models
  * default to THINKING mode — a hidden reasoning_content phase that makes calls
  * slow, hides output from the stream, and breaks multi-turn tool-calling. We
- * force it off. The option is namespaced under `deepseek`, so the Google
- * provider ignores it entirely — this is a no-op whenever the active model is
- * Gemini, and only takes effect once a model key is routed to DeepSeek.
+ * force it off.
  */
 export const AI_PROVIDER_OPTIONS = {
   deepseek: { thinking: { type: "disabled" } },
@@ -60,9 +49,6 @@ export const AI_PROVIDER_OPTIONS = {
  * Only "low" | "high" | "max" are documented by DeepSeek. The provider's zod
  * enum also accepts "medium" and "xhigh"; those are not in the vendor's API and
  * should not be used.
- *
- * Everything stays namespaced under `deepseek` — Gemini call sites (and the
- * no-key Gemini fallback in getModel) ignore the whole object.
  */
 export function aiProviderOptions(thinking: boolean) {
   return thinking
@@ -73,33 +59,14 @@ export function aiProviderOptions(thinking: boolean) {
 /**
  * Whether thinking mode can actually do anything right now.
  *
- * False without DEEPSEEK_API_KEY: getModel falls back to Gemini, which ignores
- * deepseek-namespaced provider options entirely. Endpoints MUST consult this
- * and downgrade both the mode AND the price — otherwise the fallback charges
- * the 3x multiplier for a request that never reasoned at all.
+ * False without DEEPSEEK_API_KEY, when no call can reason. Endpoints MUST
+ * consult this and downgrade both the mode AND the price, so the 3x multiplier
+ * is never charged for a request that did not reason.
  */
 export function thinkingAvailable(): boolean {
   return Boolean(process.env.DEEPSEEK_API_KEY)
 }
 
-/** Gemini model used when DEEPSEEK_API_KEY is missing (previous default). */
-const DEEPSEEK_FALLBACK_MODEL = "gemini-3.5-flash"
-
-let warnedMissingDeepSeekKey = false
-
 export function getModel(key: AIModelKey = "default") {
-  const entry: ModelEntry = AI_MODELS[key]
-  if (entry.provider === "deepseek") {
-    if (!process.env.DEEPSEEK_API_KEY) {
-      if (!warnedMissingDeepSeekKey) {
-        warnedMissingDeepSeekKey = true
-        console.warn(
-          `[ai-config] DEEPSEEK_API_KEY is not set — falling back to ${DEEPSEEK_FALLBACK_MODEL} for DeepSeek-routed model keys`,
-        )
-      }
-      return google(DEEPSEEK_FALLBACK_MODEL)
-    }
-    return deepseek(entry.model)
-  }
-  return google(entry.model)
+  return deepseek(AI_MODELS[key])
 }

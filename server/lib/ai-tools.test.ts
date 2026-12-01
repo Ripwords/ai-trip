@@ -222,7 +222,7 @@ describe("readDay", () => {
 })
 
 describe("createDiscussTools", () => {
-  it("returns the expected tool ids including web_search and propose_*", () => {
+  it("returns the expected tool ids, with propose_* and no web search", () => {
     const collector: Proposal[] = []
     const tools = createDiscussTools(activeCtx(), collector)
     const ids = Object.keys(tools).toSorted()
@@ -238,7 +238,6 @@ describe("createDiscussTools", () => {
       "readTripSummary",
       "runReview",
       "searchPlaces",
-      "webSearch",
     ])
   })
 

@@ -436,7 +436,7 @@ export default defineNuxtConfig({
         rateLimiter: { tokensPerInterval: 10, interval: 60000 },
       },
     },
-    // Per-route burst limit on the expensive Gemini-backed endpoints. The
+    // Per-route burst limit on the expensive model-backed endpoints. The
     // monthly application-level credit (tryConsumeAiCredit) caps total usage,
     // but it can't stop a malicious user from firing 100 parallel requests
     // inside one second and bypassing the global 300/min — this does.
@@ -469,7 +469,7 @@ export default defineNuxtConfig({
         rateLimiter: { tokensPerInterval: 20, interval: 60000 },
       },
     },
-    // Starting a run can spend an outline credit and calls Gemini, so it gets
+    // Starting a run can spend an outline credit and calls the model, so it gets
     // the same burst limit as the other model-backed endpoints. The free GET
     // shares it: a tab polls this at most once per generate press.
     "/api/trips/*/generation-run": {

@@ -72,9 +72,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: "Trip not found" })
   }
 
-  // Resolved once. Without a DeepSeek key getModel serves Gemini, which ignores
-  // deepseek-namespaced provider options — charging the multiplier there would
-  // bill 3x for a turn that never reasoned.
+  // Resolved once. Without a DeepSeek key no turn can reason, and charging the
+  // multiplier there would bill 3x for nothing.
   let thinking = body.thinking && thinkingAvailable()
   if (thinking) {
     // A discuss turn is step-metered, so its price is not known until it ends —

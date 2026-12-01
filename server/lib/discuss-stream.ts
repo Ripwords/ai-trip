@@ -38,8 +38,6 @@ export function describeToolCall(entry: ToolSummaryEntry): string {
       return "looked up venue details"
     case "getDistance":
       return "checked travel time between two stops"
-    case "webSearch":
-      return `searched the web for '${String(args.query ?? "").slice(0, 80)}'`
     case "runReview":
       return "ran a structural check on the itinerary"
     default:

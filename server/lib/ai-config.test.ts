@@ -18,7 +18,7 @@ describe("AI_PROVIDER_OPTIONS", () => {
     assert.equal(AI_PROVIDER_OPTIONS.deepseek.thinking.type, "disabled")
   })
 
-  it("is namespaced under deepseek only (no-op for Gemini)", () => {
+  it("is namespaced under deepseek only", () => {
     assert.deepEqual(Object.keys(AI_PROVIDER_OPTIONS), ["deepseek"])
   })
 })
@@ -29,70 +29,23 @@ describe("getModel", () => {
     else process.env.DEEPSEEK_API_KEY = originalKey
   })
 
-  describe("grounding-locked keys stay on Gemini regardless of env", () => {
-    it("research resolves to gemini-3.1-flash-lite with DEEPSEEK_API_KEY set", () => {
+  // DeepSeek is the only provider. There is no Gemini fallback: a missing key
+  // fails the call loudly instead of silently switching vendors.
+  for (const key of ["default", "discuss"] as const) {
+    it(`${key} resolves to deepseek-v4-flash with DEEPSEEK_API_KEY set`, () => {
       setKey()
-      const model = getModel("research")
-      assert.equal(model.modelId, "gemini-3.1-flash-lite")
-      assert.match(model.provider, /google/)
-    })
-
-    it("research resolves to gemini-3.1-flash-lite without DEEPSEEK_API_KEY", () => {
-      unsetKey()
-      const model = getModel("research")
-      assert.equal(model.modelId, "gemini-3.1-flash-lite")
-      assert.match(model.provider, /google/)
-    })
-
-    it("classify resolves to gemini-3.1-flash-lite with DEEPSEEK_API_KEY set", () => {
-      setKey()
-      const model = getModel("classify")
-      assert.equal(model.modelId, "gemini-3.1-flash-lite")
-      assert.match(model.provider, /google/)
-    })
-
-    it("classify resolves to gemini-3.1-flash-lite without DEEPSEEK_API_KEY", () => {
-      unsetKey()
-      const model = getModel("classify")
-      assert.equal(model.modelId, "gemini-3.1-flash-lite")
-      assert.match(model.provider, /google/)
-    })
-  })
-
-  // DeepSeek runs in non-thinking mode (AI_PROVIDER_OPTIONS) — verified ~8x
-  // faster than the thinking default. default/discuss route to it when the key
-  // is present, and fall back to Gemini when it is not.
-  describe("with DEEPSEEK_API_KEY set", () => {
-    it("default resolves to deepseek-v4-flash", () => {
-      setKey()
-      const model = getModel()
+      const model = getModel(key)
       assert.equal(model.modelId, "deepseek-v4-flash")
       assert.match(model.provider, /deepseek/)
     })
 
-    it("discuss resolves to deepseek-v4-flash", () => {
-      setKey()
-      const model = getModel("discuss")
+    it(`${key} still resolves to deepseek without DEEPSEEK_API_KEY`, () => {
+      unsetKey()
+      const model = getModel(key)
       assert.equal(model.modelId, "deepseek-v4-flash")
       assert.match(model.provider, /deepseek/)
     })
-  })
-
-  describe("without DEEPSEEK_API_KEY", () => {
-    it("default falls back to gemini-3.5-flash", () => {
-      unsetKey()
-      const model = getModel()
-      assert.equal(model.modelId, "gemini-3.5-flash")
-      assert.match(model.provider, /google/)
-    })
-
-    it("discuss falls back to gemini-3.5-flash", () => {
-      unsetKey()
-      const model = getModel("discuss")
-      assert.equal(model.modelId, "gemini-3.5-flash")
-      assert.match(model.provider, /google/)
-    })
-  })
+  }
 })
 
 describe("aiProviderOptions", () => {
@@ -130,9 +83,7 @@ describe("aiProviderOptions", () => {
     assert.ok(documented.includes(effort), `${effort} is not a documented DeepSeek effort level`)
   })
 
-  it("namespaces everything under `deepseek` so Gemini call sites ignore it", () => {
-    // getModel falls back to Gemini without DEEPSEEK_API_KEY. A stray top-level
-    // key would reach that provider and could throw on an unknown option.
+  it("namespaces everything under `deepseek`", () => {
     assert.deepEqual(Object.keys(aiProviderOptions(true)), ["deepseek"])
     assert.deepEqual(Object.keys(aiProviderOptions(false)), ["deepseek"])
   })
@@ -157,10 +108,9 @@ describe("aiProviderOptions", () => {
 })
 
 describe("thinkingAvailable", () => {
-  it("is false without a DeepSeek key, because the Gemini fallback cannot think", () => {
-    // getModel silently returns a Gemini model when the key is missing, and
-    // Gemini ignores deepseek-namespaced options entirely. Charging 3x for a
-    // request that provably never reasoned is the bug this guards.
+  it("is false without a DeepSeek key", () => {
+    // Without a key no call can reason. Charging 3x for a request that
+    // provably never reasoned is the bug this guards.
     const prev = process.env.DEEPSEEK_API_KEY
     delete process.env.DEEPSEEK_API_KEY
     try {

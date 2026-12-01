@@ -103,22 +103,22 @@ Installable on iOS and Android, offline-capable via service worker, with periodi
 
 ## Tech Stack
 
-| Layer          | Technology                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Framework**  | [Nuxt 4](https://nuxt.com) (Vue 3, Nitro server)                                                                                    |
-| **Language**   | TypeScript (strict; no `any`)                                                                                                       |
-| **Auth**       | [BetterAuth](https://better-auth.com) — Google OAuth, session management                                                            |
-| **Database**   | [Drizzle ORM](https://orm.drizzle.team) + [Neon PostgreSQL](https://neon.tech)                                                      |
-| **AI**         | [Vercel AI SDK](https://sdk.vercel.ai) calling [DeepSeek](https://deepseek.com) V4 Flash and [Google Gemini](https://ai.google.dev) |
-| **Maps**       | [Google Maps Platform](https://developers.google.com/maps) — Places, Distance Matrix, Geocoding                                     |
-| **3D**         | [TresJS](https://tresjs.org) (Three.js for Vue)                                                                                     |
-| **Cache / KV** | [Upstash Redis](https://upstash.com) as the Nitro storage driver                                                                    |
-| **Email**      | [Resend](https://resend.com)                                                                                                        |
-| **Flights**    | [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) via RapidAPI                                                        |
-| **Styling**    | [Tailwind CSS 4](https://tailwindcss.com) with a custom sand/terra design system                                                    |
-| **Validation** | [Zod 4](https://zod.dev)                                                                                                            |
-| **Tooling**    | [oxlint](https://oxc.rs) + [oxfmt](https://oxc.rs), [Bun](https://bun.sh) runtime and test runner                                   |
-| **Deployment** | [Vercel](https://vercel.com)                                                                                                        |
+| Layer          | Technology                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| **Framework**  | [Nuxt 4](https://nuxt.com) (Vue 3, Nitro server)                                                  |
+| **Language**   | TypeScript (strict; no `any`)                                                                     |
+| **Auth**       | [BetterAuth](https://better-auth.com) — Google OAuth, session management                          |
+| **Database**   | [Drizzle ORM](https://orm.drizzle.team) + [Neon PostgreSQL](https://neon.tech)                    |
+| **AI**         | [Vercel AI SDK](https://sdk.vercel.ai) calling [DeepSeek](https://deepseek.com) V4 Flash          |
+| **Maps**       | [Google Maps Platform](https://developers.google.com/maps) — Places, Distance Matrix, Geocoding   |
+| **3D**         | [TresJS](https://tresjs.org) (Three.js for Vue)                                                   |
+| **Cache / KV** | [Upstash Redis](https://upstash.com) as the Nitro storage driver                                  |
+| **Email**      | [Resend](https://resend.com)                                                                      |
+| **Flights**    | [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) via RapidAPI                      |
+| **Styling**    | [Tailwind CSS 4](https://tailwindcss.com) with a custom sand/terra design system                  |
+| **Validation** | [Zod 4](https://zod.dev)                                                                          |
+| **Tooling**    | [oxlint](https://oxc.rs) + [oxfmt](https://oxc.rs), [Bun](https://bun.sh) runtime and test runner |
+| **Deployment** | [Vercel](https://vercel.com)                                                                      |
 
 ## Getting Started
 
@@ -127,8 +127,7 @@ Installable on iOS and Android, offline-capable via service worker, with periodi
 - [Bun](https://bun.sh) v1.0+
 - A PostgreSQL database — [Neon](https://neon.tech) in production, or the bundled Docker Compose setup locally
 - A Google Cloud project with **Places API (New)**, **Distance Matrix API**, **Geocoding API**, and OAuth 2.0 credentials
-- A [Google AI Studio](https://aistudio.google.com) key (Gemini) — required
-- A [DeepSeek](https://platform.deepseek.com) key — optional; the app falls back to Gemini 3.5 Flash without it
+- A [DeepSeek](https://platform.deepseek.com) key — required; every AI feature runs on it
 - A [Resend](https://resend.com) key for invite and reminder emails
 
 ### Setup
@@ -159,8 +158,7 @@ GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-client-secret
 
 # AI
-GOOGLE_GENERATIVE_AI_API_KEY=your-gemini-api-key
-DEEPSEEK_API_KEY=               # optional — falls back to Gemini 3.5 Flash
+DEEPSEEK_API_KEY=your-deepseek-api-key
 
 # Maps — public key is referer-restricted, private key is IP-restricted
 NUXT_PUBLIC_GOOGLE_MAPS_API_KEY=your-browser-maps-key
@@ -283,14 +281,14 @@ AI Trip is an **intent engine**, not a chatbot. A natural language request is cl
 
 Models are registered per handler in `server/lib/ai-config.ts`, so any handler can be re-pointed without touching business logic:
 
-| Key        | Model                 | Why                                    |
-| ---------- | --------------------- | -------------------------------------- |
-| `default`  | DeepSeek V4 Flash     | Main generation path                   |
-| `discuss`  | DeepSeek V4 Flash     | Streaming chat with tool round-trips   |
-| `research` | Gemini 3.1 Flash Lite | Google Search grounding is Gemini-only |
-| `classify` | Gemini 3.1 Flash Lite | Cheap, fast intent classification      |
+| Key       | Model             | Why                                    |
+| --------- | ----------------- | -------------------------------------- |
+| `default` | DeepSeek V4 Flash | Generation, layover tips, visa details |
+| `discuss` | DeepSeek V4 Flash | Streaming chat with tool round-trips   |
 
-DeepSeek V4 defaults to a hidden _thinking_ phase that hurts latency and tool round-trips, so it is explicitly disabled; opting in runs at `reasoningEffort: "low"` to fit the 60s function ceiling. Without `DEEPSEEK_API_KEY`, DeepSeek-routed keys fall back to Gemini 3.5 Flash.
+DeepSeek is the only AI provider, and there is no web search. Place facts are still checked against Google Places; visa and layover answers come from the model's own knowledge, and the UI tells travelers to confirm them with official sources.
+
+DeepSeek V4 defaults to a hidden _thinking_ phase that hurts latency and tool round-trips, so it is explicitly disabled; opting in runs at `reasoningEffort: "low"` to fit the 60s function ceiling.
 
 ### Schedule rules
 

@@ -1,8 +1,7 @@
 import "zod/compile"
 import { z } from "zod"
-import { generateText, Output, stepCountIs } from "ai"
-import { google } from "@ai-sdk/google"
-import { getModel } from "../../lib/ai-config"
+import { generateText, Output } from "ai"
+import { getModel, AI_PROVIDER_OPTIONS } from "../../lib/ai-config"
 import { sanitizePromptInput } from "../../utils/sanitize"
 import { refundAiCredit } from "../../utils/ai-limits"
 import { layoverTipsCacheKey, timeOfDayBucket } from "../../lib/ai-cache"
@@ -26,15 +25,10 @@ const generateLayoverTips = defineCachedFunction(
     visaStatus: string,
     timeOfDay: string,
   ) => {
-    const model = getModel("research")
-
     const result = await generateText({
-      model,
-      tools: {
-        google_search: google.tools.googleSearch({ searchTypes: { webSearch: {} } }),
-      },
+      model: getModel(),
+      providerOptions: AI_PROVIDER_OPTIONS,
       output: Output.object({ schema: layoverTipsSchema }),
-      stopWhen: stepCountIs(5),
       prompt: buildLayoverTipsPrompt({ airport, durationMinutes, visaStatus, timeOfDay }),
     })
 
