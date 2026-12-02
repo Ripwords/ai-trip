@@ -465,14 +465,23 @@ export const updatePassportSchema = z.object({
 })
 
 // Flights
-export const createFlightSchema = z.object({
+export const flightLegsQuerySchema = z.object({
   flightNumber: z
     .string()
     .min(3)
     .max(10)
     .transform((v) => v.toUpperCase().replace(/\s/g, "")),
   flightDate: z.string().date(),
+})
+
+export const createFlightSchema = flightLegsQuerySchema.extend({
   tripId: z.string().uuid().nullish(),
+  /** Which leg of a multi-leg flight number, by its departure airport (IATA). */
+  departureAirport: z
+    .string()
+    .regex(/^[a-zA-Z]{3}$/)
+    .transform((v) => v.toUpperCase())
+    .optional(),
 })
 
 export const updateFlightSchema = z.object({
