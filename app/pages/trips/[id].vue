@@ -5,6 +5,7 @@ import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
 import { countryByAlpha2 } from "~/data/countries"
 import { parseSseFrames } from "../../utils/sse-parse"
+import { flightJourneys, flightsOnDay } from "../../utils/flight-journeys"
 import {
   compareFlightsByDeparture,
   isUpcomingFlight,
@@ -624,13 +625,15 @@ interface TripFlightRow {
   arrivalAirportName: string | null
 }
 
-const activeDayArrivalFlight = computed(() => {
+const tripJourneys = computed(() => flightJourneys(sortedTripFlights.value as TripFlightRow[]))
+
+const activeDayFlights = computed(() => {
   const day = activeDay.value
-  if (!day || sortedDays.value[0]?.id !== day.id) return null
-  const flights = sortedTripFlights.value as TripFlightRow[]
-  // Match by the day the flight LANDS (red-eye that departs the night before still
-  // arrives on the trip's first day). Fall back to flightDate for rows without raw data.
-  const match = flights.find((f) => (f.arrivalDate ?? f.flightDate) === day.date)
+  return day ? flightsOnDay(tripJourneys.value, day.date) : { arrival: null, departure: null }
+})
+
+const activeDayArrivalFlight = computed(() => {
+  const match = activeDayFlights.value.arrival
   if (!match) return null
   return {
     flightNumber: match.flightNumber,
@@ -640,12 +643,7 @@ const activeDayArrivalFlight = computed(() => {
 })
 
 const activeDayDepartureFlight = computed(() => {
-  const day = activeDay.value
-  if (!day) return null
-  const lastDay = sortedDays.value[sortedDays.value.length - 1]
-  if (lastDay?.id !== day.id) return null
-  const flights = sortedTripFlights.value as TripFlightRow[]
-  const match = flights.find((f) => (f.departureDate ?? f.flightDate) === day.date)
+  const match = activeDayFlights.value.departure
   if (!match) return null
   return {
     flightNumber: match.flightNumber,
@@ -662,15 +660,12 @@ interface AirportMarker {
   variant: "arrival" | "departure"
 }
 
-const tripAirports = computed<AirportMarker[]>(() => {
-  const days = sortedDays.value
-  if (days.length === 0) return []
-  const firstDay = days[0]
-  const lastDay = days[days.length - 1]
-  const flights = sortedTripFlights.value as TripFlightRow[]
+function airportMarkers(flights: {
+  arrival: TripFlightRow | null
+  departure: TripFlightRow | null
+}): AirportMarker[] {
   const markers: AirportMarker[] = []
-
-  const arrival = flights.find((f) => firstDay && (f.arrivalDate ?? f.flightDate) === firstDay.date)
+  const { arrival, departure } = flights
   if (
     arrival?.arrivalAirport &&
     arrival.arrivalAirportLat != null &&
@@ -684,10 +679,6 @@ const tripAirports = computed<AirportMarker[]>(() => {
       variant: "arrival",
     })
   }
-
-  const departure = flights.find(
-    (f) => lastDay && (f.departureDate ?? f.flightDate) === lastDay.date,
-  )
   if (
     departure?.departureAirport &&
     departure.departureAirportLat != null &&
@@ -701,54 +692,23 @@ const tripAirports = computed<AirportMarker[]>(() => {
       variant: "departure",
     })
   }
-
   return markers
+}
+
+/** Every airport the traveler lands at or leaves from during the trip's days. */
+const tripAirports = computed<AirportMarker[]>(() => {
+  const seen = new Set<string>()
+  return sortedDays.value
+    .flatMap((d) => airportMarkers(flightsOnDay(tripJourneys.value, d.date)))
+    .filter((m) => {
+      const key = `${m.variant}:${m.code}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
 })
 
-const activeDayAirports = computed<AirportMarker[]>(() => {
-  const day = activeDay.value
-  if (!day) return []
-  const flights = sortedTripFlights.value as TripFlightRow[]
-  const markers: AirportMarker[] = []
-  const isFirstDay = sortedDays.value[0]?.id === day.id
-  const isLastDay = sortedDays.value[sortedDays.value.length - 1]?.id === day.id
-
-  if (isFirstDay) {
-    const arrival = flights.find((f) => (f.arrivalDate ?? f.flightDate) === day.date)
-    if (
-      arrival?.arrivalAirport &&
-      arrival.arrivalAirportLat != null &&
-      arrival.arrivalAirportLng != null
-    ) {
-      markers.push({
-        code: arrival.arrivalAirport,
-        name: arrival.arrivalAirportName,
-        lat: arrival.arrivalAirportLat,
-        lng: arrival.arrivalAirportLng,
-        variant: "arrival",
-      })
-    }
-  }
-
-  if (isLastDay) {
-    const departure = flights.find((f) => (f.departureDate ?? f.flightDate) === day.date)
-    if (
-      departure?.departureAirport &&
-      departure.departureAirportLat != null &&
-      departure.departureAirportLng != null
-    ) {
-      markers.push({
-        code: departure.departureAirport,
-        name: departure.departureAirportName,
-        lat: departure.departureAirportLat,
-        lng: departure.departureAirportLng,
-        variant: "departure",
-      })
-    }
-  }
-
-  return markers
-})
+const activeDayAirports = computed<AirportMarker[]>(() => airportMarkers(activeDayFlights.value))
 
 async function handleTransportModeChange(mode: TransportMode) {
   if (mode === activeTransportMode.value || transportUpdating.value) return

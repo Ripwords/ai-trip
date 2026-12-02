@@ -1,5 +1,6 @@
 import { computed, type Ref } from "vue"
 import { iataToCountry } from "../utils/iata-to-country"
+import { isConnection } from "../utils/flight-journeys"
 import { departureInstant } from "#shared/utils/flight-order"
 import { connectionMinutes, layoverIsOver, type LegTimes } from "#shared/utils/flight-times"
 
@@ -89,14 +90,6 @@ function getRecommendation(
   return { recommendation: "explore", recommendationLabel: "Go explore!" }
 }
 
-/** Check if two flight dates are the same day or consecutive days */
-function areDatesClose(dateA: string, dateB: string): boolean {
-  const a = new Date(dateA + "T00:00:00")
-  const b = new Date(dateB + "T00:00:00")
-  const diffDays = Math.abs(b.getTime() - a.getTime()) / (24 * 60 * 60 * 1000)
-  return diffDays <= 1
-}
-
 /**
  * Layover duration in minutes, both ends read off the named clock.
  * Flights often cross timezone boundaries, so raw UTC timestamps can produce
@@ -121,13 +114,7 @@ function computeLayoverMinutes(
 }
 
 function detectLayover(inbound: FlightItem, outbound: FlightItem, now: number): LayoverInfo | null {
-  if (
-    !inbound.arrivalAirport ||
-    inbound.arrivalAirport !== outbound.departureAirport ||
-    !areDatesClose(inbound.flightDate, outbound.flightDate)
-  ) {
-    return null
-  }
+  if (!inbound.arrivalAirport || !isConnection(inbound, outbound)) return null
 
   const scheduledMinutes = computeLayoverMinutes(inbound, outbound, "scheduled")
   const actualMinutes = computeLayoverMinutes(inbound, outbound, "actual")
