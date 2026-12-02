@@ -65,7 +65,10 @@ describe("choosing the leg of a multi-leg flight number", () => {
   })
 
   it("notes quietly why a leg was suggested, only when the suggestion has a reason", () => {
-    assert.match(form, /v-if="suggestionBasis && leg.departureAirport === suggestedDepartureAirport"/)
+    assert.match(
+      form,
+      /v-if="suggestionBasis && leg.departureAirport === suggestedDepartureAirport"/,
+    )
     assert.match(form, /Continues from your/)
     assert.match(form, /Connects to your/)
   })
