@@ -1,7 +1,12 @@
 import { and, eq, lt } from "drizzle-orm"
 import { db as defaultDb } from "../db"
 import { flights } from "../db/schema"
-import { deriveFlightFields, lookupFlightLegs, FLIGHT_LOOKUP_SCHEMA_VERSION } from "./flight-api"
+import {
+  deriveFlightFields,
+  lookupFlightLegs,
+  withFlightTimeZones,
+  FLIGHT_LOOKUP_SCHEMA_VERSION,
+} from "./flight-api"
 import { inferDepartureAirport, pickLeg } from "./flight-legs"
 import { compareFlightsByDeparture } from "../../shared/utils/flight-order"
 import { refreshDueFlights, saveFlightLookup } from "./flight-refresh"
@@ -92,8 +97,7 @@ export async function getTripFlightsForUser(
   // trip page shows, from the same comparator.
   migrated.sort(compareFlightsByDeparture)
 
-  return migrated.map((row) => {
-    const { rawApiResponse, ...rest } = row
-    return Object.assign(rest, deriveFlightFields(rawApiResponse))
-  })
+  return migrated.map((row) =>
+    Object.assign(withFlightTimeZones(row), deriveFlightFields(row.rawApiResponse)),
+  )
 }

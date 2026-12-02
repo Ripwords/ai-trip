@@ -11,6 +11,7 @@ import {
 } from "./flight-api-cache"
 
 import { normalizeFlightStatus } from "../../shared/utils/flight-status"
+import { AIRPORT_TIMEZONES } from "./airport-timezones"
 
 const AERODATABOX_HOST = "aerodatabox.p.rapidapi.com"
 
@@ -94,6 +95,47 @@ export function deriveFlightFields(raw: unknown): DerivedFlightFields {
     departureAirportName: dep?.airport?.name ?? dep?.airport?.shortName ?? null,
     arrivalAirportName: arr?.airport?.name ?? arr?.airport?.shortName ?? null,
   }
+}
+
+export interface FlightTimeZones {
+  /** IANA zone the departure time reads in, e.g. "Asia/Tokyo". Null when unknown. */
+  departureTimeZone: string | null
+  arrivalTimeZone: string | null
+}
+
+function airportZone(leg: AeroDataBoxLeg | undefined, iata: string | null): string | null {
+  return (
+    leg?.airport?.timeZone ?? (iata ? AIRPORT_TIMEZONES[iata.toUpperCase()] : undefined) ?? null
+  )
+}
+
+/**
+ * Each end's time zone, so a flight's times show in the airport's local time
+ * rather than the viewer's. The stored API response wins; the airport map
+ * covers rows without one, such as Flighty imports.
+ */
+export function flightTimeZones(
+  raw: unknown,
+  departureAirport: string | null,
+  arrivalAirport: string | null,
+): FlightTimeZones {
+  const flight = raw as AeroDataBoxFlight | null
+  return {
+    departureTimeZone: airportZone(flight?.departure, departureAirport),
+    arrivalTimeZone: airportZone(flight?.arrival, arrivalAirport),
+  }
+}
+
+/** A stored flight as the client receives it: zones attached, raw API response dropped. */
+export function withFlightTimeZones<
+  T extends {
+    rawApiResponse: unknown
+    departureAirport: string | null
+    arrivalAirport: string | null
+  },
+>(row: T): Omit<T, "rawApiResponse"> & FlightTimeZones {
+  const { rawApiResponse, ...rest } = row
+  return { ...rest, ...flightTimeZones(rawApiResponse, row.departureAirport, row.arrivalAirport) }
 }
 
 export interface FlightLookupResult {
@@ -259,12 +301,14 @@ export async function lookupFlightLegs(
 
     let data: AeroDataBoxFlight[]
     try {
-      data = await fetchImpl<AeroDataBoxFlight[]>(url, {
+      const body: unknown = await fetchImpl(url, {
         headers: {
           "x-rapidapi-host": AERODATABOX_HOST,
           "x-rapidapi-key": apiKey,
         },
       })
+      if (!Array.isArray(body)) throw new Error("AeroDataBox response is not a list of legs")
+      data = body as AeroDataBoxFlight[]
     } catch (error: unknown) {
       const status = (error as { statusCode?: number }).statusCode
       if (status === 404) return recordNotFound()

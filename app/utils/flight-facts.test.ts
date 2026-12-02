@@ -86,6 +86,21 @@ describe("layoverFactLine", () => {
 })
 
 describe("delayNotes", () => {
+  it("gives each note the zone of the airport it happened at", () => {
+    const notes = delayNotes({
+      scheduledDepartureTime: "2026-08-16T04:25:00Z",
+      actualDepartureTime: "2026-08-16T05:00:00Z",
+      scheduledArrivalTime: "2026-08-16T06:50:00Z",
+      actualArrivalTime: "2026-08-16T07:30:00Z",
+      departureTimeZone: "Asia/Tokyo",
+      arrivalTimeZone: "Asia/Taipei",
+    })
+    assert.deepEqual(
+      notes.map((note) => note.timeZone),
+      ["Asia/Tokyo", "Asia/Taipei"],
+    )
+  })
+
   it("reports the departure before the arrival", () => {
     assert.deepEqual(
       delayNotes({
@@ -98,11 +113,13 @@ describe("delayNotes", () => {
         {
           label: "Left 2h 13m late",
           scheduledTime: "2026-08-16T14:00:00.000Z",
+          timeZone: null,
           tone: "late",
         },
         {
           label: "Landed 1h 50m late",
           scheduledTime: "2026-08-16T20:00:00.000Z",
+          timeZone: null,
           tone: "late",
         },
       ],
@@ -121,6 +138,7 @@ describe("delayNotes", () => {
         {
           label: "Landed 20m early",
           scheduledTime: "2026-08-16T20:00:00.000Z",
+          timeZone: null,
           tone: "early",
         },
       ],
@@ -149,6 +167,7 @@ describe("delayNotes", () => {
         {
           label: "Left 2h 13m late",
           scheduledTime: "2026-08-16T14:00:00.000Z",
+          timeZone: null,
           tone: "late",
         },
       ],

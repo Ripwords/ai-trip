@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test"
-import { lookupFlightLegs, deriveFlightFields, FLIGHT_LOOKUP_SCHEMA_VERSION } from "./flight-api"
+import {
+  lookupFlightLegs,
+  deriveFlightFields,
+  flightTimeZones,
+  FLIGHT_LOOKUP_SCHEMA_VERSION,
+} from "./flight-api"
 import { clearRateLimitState, makeMemoryStore } from "./flight-api-cache"
 import AK179 from "./__fixtures__/aerodatabox-ak179-multi-leg.json"
 
@@ -224,6 +229,22 @@ describe("multi-leg flight numbers", () => {
     expect(cached?.lookupSchemaVersion).toBe(FLIGHT_LOOKUP_SCHEMA_VERSION)
   })
 
+  it("treats a non-array response as an API error and serves the stale cache", async () => {
+    const store = makeMemoryStore()
+    await store.set("AK179", DATE, {
+      response: AK179 as Record<string, unknown>[],
+      notFound: false,
+      fetchedAt: new Date("2026-11-01T00:00:00Z"),
+      lookupSchemaVersion: FLIGHT_LOOKUP_SCHEMA_VERSION,
+    })
+    const { impl } = makeFetch([{ ok: true, body: { message: "unexpected" } }])
+
+    const legs = await lookupFlightLegs("AK179", DATE, { store, fetchImpl: impl, now })
+
+    expect(legs.map((l) => l.departureAirport)).toEqual(["KIX", "TPE"])
+    expect((await store.get("AK179", DATE))?.notFound).toBe(false)
+  })
+
   it("reads a pre-v2 cache entry holding a single leg object as one leg", async () => {
     const store = makeMemoryStore()
     await store.set("BR228", FUTURE_DATE, {
@@ -291,6 +312,41 @@ describe("deriveFlightFields", () => {
 
     expect(derived.departureTimeLocal).toBeNull()
     expect(derived.arrivalTimeLocal).toBeNull()
+  })
+})
+
+describe("flightTimeZones", () => {
+  const raw = {
+    departure: { airport: { iata: "KIX", timeZone: "Asia/Tokyo" } },
+    arrival: { airport: { iata: "TPE", timeZone: "Asia/Taipei" } },
+  }
+
+  it("takes each end's zone from the stored API response", () => {
+    expect(flightTimeZones(raw, "XXX", "YYY")).toEqual({
+      departureTimeZone: "Asia/Tokyo",
+      arrivalTimeZone: "Asia/Taipei",
+    })
+  })
+
+  it("falls back to the airport map when the response has no zone", () => {
+    expect(flightTimeZones(null, "kix", "TPE")).toEqual({
+      departureTimeZone: "Asia/Tokyo",
+      arrivalTimeZone: "Asia/Taipei",
+    })
+    expect(
+      flightTimeZones(
+        { departure: raw.departure, arrival: { airport: { iata: "KUL" } } },
+        "KIX",
+        "KUL",
+      ),
+    ).toEqual({ departureTimeZone: "Asia/Tokyo", arrivalTimeZone: "Asia/Kuala_Lumpur" })
+  })
+
+  it("is null for an end with no zone anywhere", () => {
+    expect(flightTimeZones(null, "XXX", null)).toEqual({
+      departureTimeZone: null,
+      arrivalTimeZone: null,
+    })
   })
 })
 

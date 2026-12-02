@@ -122,14 +122,16 @@ watch(
                 <p class="text-sm font-medium text-sand-900">{{ trip.destination }}</p>
                 <p class="text-xs text-sand-500">
                   <NuxtTime
-                    :datetime="trip.startDate + 'T00:00:00'"
+                    :datetime="trip.startDate + 'T00:00:00Z'"
+                    time-zone="UTC"
                     locale="en-US"
                     month="short"
                     day="numeric"
                   />
                   -
                   <NuxtTime
-                    :datetime="trip.endDate + 'T00:00:00'"
+                    :datetime="trip.endDate + 'T00:00:00Z'"
+                    time-zone="UTC"
                     locale="en-US"
                     month="short"
                     day="numeric"

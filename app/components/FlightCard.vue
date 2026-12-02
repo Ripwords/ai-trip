@@ -17,6 +17,8 @@ interface Flight {
   actualDepartureTime: string | null
   scheduledArrivalTime: string | null
   actualArrivalTime: string | null
+  departureTimeZone?: string | null
+  arrivalTimeZone?: string | null
   terminal?: string | null
   gate?: string | null
   status?: string
@@ -169,6 +171,7 @@ function unlinkTrip() {
           <NuxtTime
             v-if="flight.departureTime"
             :datetime="flight.departureTime"
+            :time-zone="flight.departureTimeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
@@ -188,6 +191,7 @@ function unlinkTrip() {
           <NuxtTime
             v-if="flight.arrivalTime"
             :datetime="flight.arrivalTime"
+            :time-zone="flight.arrivalTimeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
@@ -200,7 +204,8 @@ function unlinkTrip() {
     <div class="mt-4 flex flex-wrap items-center gap-2 text-xs text-sand-600">
       <span
         ><NuxtTime
-          :datetime="flight.flightDate + 'T00:00:00'"
+          :datetime="flight.flightDate + 'T00:00:00Z'"
+          time-zone="UTC"
           locale="en-US"
           weekday="short"
           month="short"
@@ -223,7 +228,13 @@ function unlinkTrip() {
         :class="note.tone === 'late' ? 'text-amber-700' : 'text-forest-700'"
       >
         {{ note.label }} · scheduled
-        <NuxtTime :datetime="note.scheduledTime" locale="en-US" hour="2-digit" minute="2-digit" />
+        <NuxtTime
+          :datetime="note.scheduledTime"
+          :time-zone="note.timeZone ?? undefined"
+          locale="en-US"
+          hour="2-digit"
+          minute="2-digit"
+        />
       </p>
     </div>
 

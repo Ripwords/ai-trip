@@ -1,4 +1,4 @@
-import { describe, it, expect } from "bun:test"
+import { describe, it, expect, onTestFinished } from "bun:test"
 import { previewImport, commitImport, buildInsertRow } from "./flight-import"
 import { FlightyImportError } from "./flighty-import"
 
@@ -154,7 +154,11 @@ describe("commitImport", () => {
   })
 
   it("uses CSV data for future-dated rows when lookup returns null", async () => {
-    // AERODATABOX_API_KEY is unset in the test env -> lookupFlightLegs returns no legs
+    const key = process.env.AERODATABOX_API_KEY
+    delete process.env.AERODATABOX_API_KEY
+    onTestFinished(() => {
+      if (key !== undefined) process.env.AERODATABOX_API_KEY = key
+    })
     const csv = makeCsv([
       "2030-10-01,EVA,228,KUL,TPE,1,C34,,,false,,2030-10-01T15:30,,,,,,2030-10-01T20:25,,,,,,,,,,,,,,,,",
     ])

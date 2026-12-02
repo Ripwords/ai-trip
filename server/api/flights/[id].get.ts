@@ -3,6 +3,7 @@ import { db } from "../../db"
 import { flights } from "../../db/schema"
 import { uuidParamsSchema } from "../../utils/schemas"
 import { refreshDueFlights } from "../../lib/flight-refresh"
+import { withFlightTimeZones } from "../../lib/flight-api"
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
@@ -18,5 +19,5 @@ export default defineEventHandler(async (event) => {
   }
 
   const [current] = await refreshDueFlights([flight])
-  return current ?? flight
+  return withFlightTimeZones(current ?? flight)
 })

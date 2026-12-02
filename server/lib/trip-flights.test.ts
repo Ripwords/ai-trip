@@ -116,4 +116,39 @@ describe("getTripFlightsForUser", () => {
       ["EK3", "EK3391", "EK3322"],
     )
   })
+
+  it("attaches each airport's time zone, from the API response or the airport map", async () => {
+    const row = (id: string, departureAirport: string, arrivalAirport: string, raw: unknown) => ({
+      id,
+      userId: "user-1",
+      tripId: "trip-1",
+      flightNumber: id,
+      flightDate: "2026-06-01",
+      departureAirport,
+      arrivalAirport,
+      departureTime: null,
+      arrivalTime: null,
+      status: "scheduled",
+      rawApiResponse: raw,
+      apiLastFetchedAt: new Date(),
+      lookupSchemaVersion: Number.MAX_SAFE_INTEGER,
+    })
+    const { db } = makeFakeDb([
+      row("AK179", "XXX", "YYY", {
+        departure: { airport: { timeZone: "Asia/Tokyo" } },
+        arrival: { airport: { timeZone: "Asia/Taipei" } },
+      }),
+      row("AA123", "JFK", "LAX", null),
+    ])
+
+    const result = await getTripFlightsForUser({ tripId: "trip-1", userId: "user-1" }, db)
+    const zones = Object.fromEntries(
+      result.map((r) => [r.flightNumber, [r.departureTimeZone, r.arrivalTimeZone]]),
+    )
+
+    assert.deepEqual(zones, {
+      AK179: ["Asia/Tokyo", "Asia/Taipei"],
+      AA123: ["America/New_York", "America/Los_Angeles"],
+    })
+  })
 })

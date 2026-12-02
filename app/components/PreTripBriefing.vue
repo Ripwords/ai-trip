@@ -55,7 +55,8 @@ function iconClass(signal: BriefingSignal): string {
             </h2>
             <p class="mt-2 flex flex-wrap items-center gap-x-1 text-sm text-sand-600">
               <NuxtTime
-                :datetime="briefing.startDate + 'T00:00:00'"
+                :datetime="briefing.startDate + 'T00:00:00Z'"
+                time-zone="UTC"
                 locale="en-US"
                 weekday="short"
                 month="short"
@@ -63,7 +64,8 @@ function iconClass(signal: BriefingSignal): string {
               />
               <span class="mx-1 text-sand-300">-</span>
               <NuxtTime
-                :datetime="briefing.endDate + 'T00:00:00'"
+                :datetime="briefing.endDate + 'T00:00:00Z'"
+                time-zone="UTC"
                 locale="en-US"
                 weekday="short"
                 month="short"
@@ -76,7 +78,8 @@ function iconClass(signal: BriefingSignal): string {
           >
             Depart
             <NuxtTime
-              :datetime="briefing.departureDate + 'T00:00:00'"
+              :datetime="briefing.departureDate + 'T00:00:00Z'"
+              time-zone="UTC"
               locale="en-US"
               month="short"
               day="numeric"

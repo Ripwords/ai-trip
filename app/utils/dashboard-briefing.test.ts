@@ -324,4 +324,30 @@ describe("dashboard briefing", () => {
     assert.ok(briefing)
     assert.ok(briefing.chips.some((chip) => chip.label === "Layover: SG"))
   })
+
+  it("states the next flight's departure in the departure airport's local time", () => {
+    const kixToTpe = {
+      id: "flight-kix",
+      tripId: "trip-1",
+      flightNumber: "AK179",
+      flightDate: "2026-06-07",
+      departureAirport: "KIX",
+      arrivalAirport: "TPE",
+      departureTime: "2026-06-07T04:25:00.000Z",
+      arrivalTime: "2026-06-07T06:50:00.000Z",
+      scheduledDepartureTime: "2026-06-07T04:25:00.000Z",
+      actualDepartureTime: null,
+      scheduledArrivalTime: "2026-06-07T06:50:00.000Z",
+      actualArrivalTime: null,
+      departureTimeZone: "Asia/Tokyo",
+      arrivalTimeZone: "Asia/Taipei",
+      status: "scheduled",
+    }
+
+    const briefing = buildPreTripBriefing({ trip: trip(), today, flights: [kixToTpe] })
+
+    assert.ok(briefing)
+    assert.match(briefing.summary, /^AK179 leaves KIX at 01:25 PM\./)
+    assert.ok(briefing.signals.some((signal) => signal.detail === "AK179 KIX -> TPE at 01:25 PM"))
+  })
 })

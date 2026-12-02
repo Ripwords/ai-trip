@@ -20,6 +20,8 @@ interface Flight {
   actualDepartureTime: string | null
   scheduledArrivalTime: string | null
   actualArrivalTime: string | null
+  departureTimeZone: string | null
+  arrivalTimeZone: string | null
   terminal: string | null
   gate: string | null
   status: string

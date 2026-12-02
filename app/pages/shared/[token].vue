@@ -145,14 +145,16 @@ function mapsLinkFor(activity: SharedActivity): string {
         <p class="mt-1 flex items-center justify-center gap-1 text-sm text-sand-500">
           <Icon name="lucide:calendar" class="h-3.5 w-3.5" />
           <NuxtTime
-            :datetime="trip.startDate + 'T00:00:00'"
+            :datetime="trip.startDate + 'T00:00:00Z'"
+            time-zone="UTC"
             locale="en-US"
             month="short"
             day="numeric"
           />
           -
           <NuxtTime
-            :datetime="trip.endDate + 'T00:00:00'"
+            :datetime="trip.endDate + 'T00:00:00Z'"
+            time-zone="UTC"
             locale="en-US"
             month="short"
             day="numeric"
@@ -184,7 +186,8 @@ function mapsLinkFor(activity: SharedActivity): string {
         >
           Day {{ day.dayNumber }} &middot;
           <NuxtTime
-            :datetime="day.date + 'T00:00:00'"
+            :datetime="day.date + 'T00:00:00Z'"
+            time-zone="UTC"
             locale="en-US"
             weekday="short"
             month="short"

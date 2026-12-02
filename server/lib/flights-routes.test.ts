@@ -45,6 +45,7 @@ let writes = 0
 let history: Record<string, unknown>[] = []
 /** What `flight_api_cache` holds for every key; null is a miss. */
 let cachedLegs: unknown[] | null = null
+let listQuery: { columns?: Record<string, boolean> } | undefined
 
 const original = {
   insert: db.insert,
@@ -59,7 +60,10 @@ function installFakeDb(): void {
   // (number, date) pair the unique index covers.
   db.query.flights.findFirst = (async () =>
     flights[0] ? { ...flights[0] } : undefined) as unknown as typeof db.query.flights.findFirst
-  db.query.flights.findMany = (async () => history) as unknown as typeof db.query.flights.findMany
+  db.query.flights.findMany = (async (opts: typeof listQuery) => {
+    listQuery = opts
+    return history
+  }) as unknown as typeof db.query.flights.findMany
   db.query.flightApiCache.findFirst = (async () =>
     cachedLegs && {
       response: cachedLegs,
@@ -127,6 +131,17 @@ const patchFlight = (await import("../api/flights/[id].patch")).default as unkno
 >
 const createFlight = (await import("../api/flights/index.post")).default as unknown as Handler<
   (FlightRow & { departureAirport: string | null; arrivalAirport: string | null }) | undefined
+>
+interface ListedFlight {
+  flightNumber: string
+  departureTimeZone: string | null
+  arrivalTimeZone: string | null
+}
+const listFlights = (await import("../api/flights/index.get")).default as unknown as Handler<
+  ListedFlight[]
+>
+const getFlight = (await import("../api/flights/[id].get")).default as unknown as Handler<
+  ListedFlight | undefined
 >
 const flightLegs = (await import("../api/flights/legs.get")).default as unknown as Handler<{
   legs: { departureAirport: string | null; arrivalTimeLocal: string | null }[]
@@ -282,5 +297,78 @@ describe("multi-leg flight numbers", () => {
       flightLegs(makeEvent({ userId: null, query: { flightNumber: "AK179", flightDate: DATE } })),
       401,
     )
+  })
+})
+
+describe("flight time zones in GET responses", () => {
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    id: FLIGHT_ID,
+    userId: OWNER,
+    tripId: null,
+    flightNumber: "AK179",
+    flightDate: "2025-01-04",
+    departureAirport: "XXX",
+    arrivalAirport: "YYY",
+    status: "landed",
+    scheduledDepartureTime: null,
+    actualDepartureTime: null,
+    scheduledArrivalTime: null,
+    actualArrivalTime: null,
+    apiLastFetchedAt: new Date("2025-01-05T00:00:00Z"),
+    rawApiResponse: {
+      departure: { airport: { timeZone: "Asia/Tokyo" } },
+      arrival: { airport: { timeZone: "Asia/Taipei" } },
+    },
+    ...overrides,
+  })
+
+  it("lists flights with each airport's zone and without the raw response", async () => {
+    history = [stored()]
+    const [listed] = await listFlights(makeEvent({}))
+
+    assert.notEqual(listQuery?.columns?.rawApiResponse, false)
+    assert.equal(listed?.departureTimeZone, "Asia/Tokyo")
+    assert.equal(listed?.arrivalTimeZone, "Asia/Taipei")
+    assert.equal(listed && "rawApiResponse" in listed, false)
+  })
+
+  it("falls back to the airport map, then null", async () => {
+    history = [stored({ rawApiResponse: null, departureAirport: "KUL", arrivalAirport: "ZZZ" })]
+    const [listed] = await listFlights(makeEvent({}))
+
+    assert.equal(listed?.departureTimeZone, "Asia/Kuala_Lumpur")
+    assert.equal(listed?.arrivalTimeZone, null)
+  })
+
+  it("keeps the zones on a row the list just refreshed", async () => {
+    process.env.AERODATABOX_API_KEY = "test-key"
+    cachedLegs = AK179
+    const due = stored({
+      flightDate: "2027-01-04",
+      departureAirport: "KIX",
+      arrivalAirport: null,
+      status: "scheduled",
+      rawApiResponse: null,
+      apiLastFetchedAt: null,
+      scheduledDepartureTime: new Date(Date.now() + 60 * 60 * 1000),
+    })
+    history = [due]
+    flights = [{ ...due } as FlightRow]
+
+    const [listed] = await listFlights(makeEvent({}))
+
+    assert.equal(writes, 1)
+    assert.equal(listed?.departureTimeZone, "Asia/Tokyo")
+    assert.equal(listed?.arrivalTimeZone, "Asia/Taipei")
+    assert.equal(listed && "rawApiResponse" in listed, false)
+  })
+
+  it("returns one flight with its zones", async () => {
+    flights = [stored() as FlightRow]
+    const flight = await getFlight(makeEvent({ params: { id: FLIGHT_ID } }))
+
+    assert.equal(flight?.departureTimeZone, "Asia/Tokyo")
+    assert.equal(flight?.arrivalTimeZone, "Asia/Taipei")
+    assert.equal(flight && "rawApiResponse" in flight, false)
   })
 })

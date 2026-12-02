@@ -4,6 +4,7 @@ import { z } from "zod"
 import { db } from "../../db"
 import { flights } from "../../db/schema"
 import { refreshDueFlights } from "../../lib/flight-refresh"
+import { withFlightTimeZones } from "../../lib/flight-api"
 
 const querySchema = z.object({
   tripId: z.string().uuid().optional(),
@@ -20,11 +21,10 @@ export default defineEventHandler(async (event) => {
 
   const rows = await db.query.flights.findMany({
     where: and(...conditions),
-    columns: { rawApiResponse: false },
     with: { trip: { columns: { id: true, destination: true } } },
     orderBy: (f, { asc }) => [asc(f.flightDate), asc(f.createdAt)],
   })
   // Flights near or in the air are looked up again so status, gate and actual
   // times move without anyone re-adding the flight. Bounded per request.
-  return refreshDueFlights(rows)
+  return (await refreshDueFlights(rows)).map(withFlightTimeZones)
 })

@@ -68,7 +68,8 @@ const TONE_CLASS: Record<PassportRenewalTone, string> = {
             <dd class="mt-0.5 text-sm text-sand-800">
               <NuxtTime
                 v-if="renewal.expiryDate"
-                :datetime="renewal.expiryDate + 'T00:00:00'"
+                :datetime="renewal.expiryDate + 'T00:00:00Z'"
+                time-zone="UTC"
                 locale="en-US"
                 month="short"
                 day="numeric"
@@ -84,7 +85,8 @@ const TONE_CLASS: Record<PassportRenewalTone, string> = {
             <dd class="mt-0.5 text-sm text-sand-800">
               <NuxtTime
                 v-if="renewal.recommendedRenewalDate"
-                :datetime="renewal.recommendedRenewalDate + 'T00:00:00'"
+                :datetime="renewal.recommendedRenewalDate + 'T00:00:00Z'"
+                time-zone="UTC"
                 locale="en-US"
                 month="short"
                 day="numeric"

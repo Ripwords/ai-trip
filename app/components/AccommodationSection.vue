@@ -11,6 +11,8 @@ interface DaySummary {
 interface FlightInfo {
   flightNumber: string
   time: string | null
+  /** The airport's IANA zone; null shows the viewer's zone. */
+  timeZone: string | null
   airport: string | null
 }
 
@@ -218,6 +220,7 @@ defineExpose({
           at
           <NuxtTime
             :datetime="arrivalFlight.time"
+            :time-zone="arrivalFlight.timeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
@@ -235,6 +238,7 @@ defineExpose({
           at
           <NuxtTime
             :datetime="departureFlight.time"
+            :time-zone="departureFlight.timeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
@@ -401,6 +405,7 @@ defineExpose({
           at
           <NuxtTime
             :datetime="arrivalFlight.time"
+            :time-zone="arrivalFlight.timeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
@@ -418,6 +423,7 @@ defineExpose({
           at
           <NuxtTime
             :datetime="departureFlight.time"
+            :time-zone="departureFlight.timeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"

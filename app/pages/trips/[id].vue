@@ -199,6 +199,8 @@ const { flightListItems, layoverCoveredFlightIds } = useLayoverDetection(
       scheduledArrivalTime: string | null
       actualArrivalTime: string | null
       arrivalTimeLocal?: string | null
+      departureTimeZone: string | null
+      arrivalTimeZone: string | null
       [key: string]: unknown
     }[]
   >,
@@ -623,6 +625,8 @@ interface TripFlightRow {
   arrivalAirportLng: number | null
   departureAirportName: string | null
   arrivalAirportName: string | null
+  departureTimeZone: string | null
+  arrivalTimeZone: string | null
 }
 
 const tripJourneys = computed(() => flightJourneys(sortedTripFlights.value as TripFlightRow[]))
@@ -638,6 +642,7 @@ const activeDayArrivalFlight = computed(() => {
   return {
     flightNumber: match.flightNumber,
     time: match.arrivalTime,
+    timeZone: match.arrivalTimeZone,
     airport: match.arrivalAirport,
   }
 })
@@ -648,6 +653,7 @@ const activeDayDepartureFlight = computed(() => {
   return {
     flightNumber: match.flightNumber,
     time: match.departureTime,
+    timeZone: match.departureTimeZone,
     airport: match.departureAirport,
   }
 })
@@ -1886,13 +1892,15 @@ async function recomputeSegments(dayId: string) {
                   >
                     <NuxtTime
                       class="font-display text-base leading-none tabular-nums"
-                      :datetime="day.date + 'T00:00:00'"
+                      :datetime="day.date + 'T00:00:00Z'"
+                      time-zone="UTC"
                       locale="en-US"
                       day="numeric"
                     />
                     <NuxtTime
                       class="text-[9px] font-medium uppercase tracking-[0.12em] opacity-70"
-                      :datetime="day.date + 'T00:00:00'"
+                      :datetime="day.date + 'T00:00:00Z'"
+                      time-zone="UTC"
                       locale="en-US"
                       weekday="short"
                     />

@@ -443,7 +443,8 @@ function formatDayRange(dayNumbers: number[]): string {
                 <div class="min-w-0 flex-1">
                   <span class="ov-day-date text-[13px] font-medium"
                     ><NuxtTime
-                      :datetime="day.date + 'T00:00:00'"
+                      :datetime="day.date + 'T00:00:00Z'"
+                      time-zone="UTC"
                       locale="en-US"
                       weekday="short"
                       month="short"
@@ -608,7 +609,8 @@ function formatDayRange(dayNumbers: number[]): string {
             <div class="min-w-0 flex-1">
               <span class="ov-day-date text-[13px] font-medium"
                 ><NuxtTime
-                  :datetime="day.date + 'T00:00:00'"
+                  :datetime="day.date + 'T00:00:00Z'"
+                  time-zone="UTC"
                   locale="en-US"
                   weekday="short"
                   month="short"

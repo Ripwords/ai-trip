@@ -44,6 +44,8 @@ export interface DelayNote {
   label: string
   /** The scheduled instant it slipped from; the card renders it with NuxtTime. */
   scheduledTime: string
+  /** The zone of the airport it happened at, so the time reads as the local clock. */
+  timeZone: string | null
   tone: "late" | "early"
 }
 
@@ -51,19 +53,33 @@ function delayNote(
   verb: string,
   scheduled: string | Date | null,
   minutes: number | null,
+  timeZone: string | null | undefined,
 ): DelayNote | null {
   if (minutes === null || minutes === 0 || !scheduled) return null
   return {
     label: `${verb} ${formatDuration(minutes)} ${minutes > 0 ? "late" : "early"}`,
     scheduledTime: new Date(scheduled).toISOString(),
+    timeZone: timeZone ?? null,
     tone: minutes > 0 ? "late" : "early",
   }
 }
 
 /** Departure then arrival, each present only when that delay is non-null and non-zero. */
-export function delayNotes(flight: LegTimes): DelayNote[] {
+export function delayNotes(
+  flight: LegTimes & { departureTimeZone?: string | null; arrivalTimeZone?: string | null },
+): DelayNote[] {
   return [
-    delayNote("Left", flight.scheduledDepartureTime, departureDelayMinutes(flight)),
-    delayNote("Landed", flight.scheduledArrivalTime, arrivalDelayMinutes(flight)),
+    delayNote(
+      "Left",
+      flight.scheduledDepartureTime,
+      departureDelayMinutes(flight),
+      flight.departureTimeZone,
+    ),
+    delayNote(
+      "Landed",
+      flight.scheduledArrivalTime,
+      arrivalDelayMinutes(flight),
+      flight.arrivalTimeZone,
+    ),
   ].filter((note): note is DelayNote => note !== null)
 }

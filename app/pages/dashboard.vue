@@ -91,6 +91,7 @@ interface FlightData {
   departureAirport: string | null
   arrivalAirport: string | null
   departureTime: string | null
+  departureTimeZone: string | null
 }
 
 const nextFlight = computed<FlightData | null>(() => {
@@ -247,6 +248,7 @@ const dashboardBriefing = computed(() =>
             <NuxtTime
               v-if="nextFlight.departureTime"
               :datetime="nextFlight.departureTime"
+              :time-zone="nextFlight.departureTimeZone ?? undefined"
               locale="en-US"
               hour="2-digit"
               minute="2-digit"
@@ -255,7 +257,8 @@ const dashboardBriefing = computed(() =>
           </p>
           <p class="text-[11px] text-sand-500 sm:text-xs">
             <NuxtTime
-              :datetime="nextFlight.flightDate + 'T00:00:00'"
+              :datetime="nextFlight.flightDate + 'T00:00:00Z'"
+              time-zone="UTC"
               locale="en-US"
               weekday="short"
               month="short"
@@ -285,7 +288,8 @@ const dashboardBriefing = computed(() =>
           </p>
           <p class="mt-1 truncate text-xs text-sand-500 sm:text-sm">
             <NuxtTime
-              :datetime="nextTrip.startDate + 'T00:00:00'"
+              :datetime="nextTrip.startDate + 'T00:00:00Z'"
+              time-zone="UTC"
               locale="en-US"
               month="short"
               day="numeric"
@@ -404,14 +408,16 @@ const dashboardBriefing = computed(() =>
               <p class="mt-1 flex items-center gap-1 text-sm text-sand-500">
                 <Icon name="lucide:calendar" class="h-3.5 w-3.5" />
                 <NuxtTime
-                  :datetime="trip.startDate + 'T00:00:00'"
+                  :datetime="trip.startDate + 'T00:00:00Z'"
+                  time-zone="UTC"
                   locale="en-US"
                   month="short"
                   day="numeric"
                 />
                 -
                 <NuxtTime
-                  :datetime="trip.endDate + 'T00:00:00'"
+                  :datetime="trip.endDate + 'T00:00:00Z'"
+                  time-zone="UTC"
                   locale="en-US"
                   month="short"
                   day="numeric"

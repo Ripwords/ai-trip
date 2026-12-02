@@ -34,6 +34,9 @@ export interface DashboardFlight {
   actualDepartureTime: string | null
   scheduledArrivalTime: string | null
   actualArrivalTime: string | null
+  /** IANA zones of each airport. Null or absent shows the viewer's zone. */
+  departureTimeZone?: string | null
+  arrivalTimeZone?: string | null
   terminal?: string | null
   gate?: string | null
   status?: string | null
@@ -317,7 +320,7 @@ function buildFlightSignal(flight: DashboardFlight | undefined): BriefingSignal 
   return {
     key: "flight-saved",
     title: "Flight saved",
-    detail: `${flight.flightNumber} ${flightRoute(flight)}${formatFlightTime(flight.departureTime)}`,
+    detail: `${flight.flightNumber} ${flightRoute(flight)}${formatFlightTime(flight.departureTime, flight.departureTimeZone)}`,
     tone: "info",
     icon: "lucide:plane",
     to: "/flights",
@@ -351,7 +354,7 @@ function buildSummary(input: {
   const { trip, nextFlight, signals, daysUntil } = input
   const issue = signals.find((signal) => signal.tone === "warn")
   const lead = nextFlight
-    ? `${nextFlight.flightNumber} leaves ${nextFlight.departureAirport ?? "your departure airport"}${formatFlightTime(nextFlight.departureTime)}.`
+    ? `${nextFlight.flightNumber} leaves ${nextFlight.departureAirport ?? "your departure airport"}${formatFlightTime(nextFlight.departureTime, nextFlight.departureTimeZone)}.`
     : `${trip.destination} starts in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}.`
   return issue
     ? `${lead} ${issue.title}: ${issue.detail}`
@@ -418,11 +421,12 @@ function flightRoute(flight: DashboardFlight): string {
   return `${flight.departureAirport ?? "???"} -> ${flight.arrivalAirport ?? "???"}`
 }
 
-function formatFlightTime(value: string | null): string {
+function formatFlightTime(value: string | null, timeZone: string | null | undefined): string {
   if (!value) return ""
   return ` at ${new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: timeZone ?? undefined,
   }).format(new Date(value))}`
 }
 

@@ -187,7 +187,8 @@ function isExpiringSoon(date: string): boolean {
                   <Icon name="lucide:calendar" class="h-3 w-3" />
                   Exp
                   <NuxtTime
-                    :datetime="passport.expiryDate + 'T00:00:00'"
+                    :datetime="passport.expiryDate + 'T00:00:00Z'"
+                    time-zone="UTC"
                     locale="en-US"
                     month="short"
                     year="numeric"

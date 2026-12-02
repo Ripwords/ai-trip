@@ -202,7 +202,8 @@ const periodLabel = computed(() =>
               </span>
             </span>
             <NuxtTime
-              :datetime="flight.flightDate + 'T00:00:00'"
+              :datetime="flight.flightDate + 'T00:00:00Z'"
+              time-zone="UTC"
               locale="en-US"
               month="short"
               day="numeric"
