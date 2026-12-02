@@ -1,0 +1,92 @@
+[
+  {
+    "departure": {
+      "airport": {
+        "iata": "KIX",
+        "icao": "RJBB",
+        "name": "Osaka Kansai",
+        "shortName": "Kansai",
+        "location": {
+          "lat": 34.4273,
+          "lon": 135.244
+        },
+        "timeZone": "Asia/Tokyo"
+      },
+      "scheduledTime": {
+        "utc": "2027-01-04 04:25Z",
+        "local": "2027-01-04 13:25+09:00"
+      },
+      "terminal": "1"
+    },
+    "arrival": {
+      "airport": {
+        "iata": "TPE",
+        "icao": "RCTP",
+        "name": "Taipei Taiwan Taoyuan",
+        "shortName": "Taiwan Taoyuan",
+        "location": {
+          "lat": 25.0777,
+          "lon": 121.233
+        },
+        "timeZone": "Asia/Taipei"
+      },
+      "scheduledTime": {
+        "utc": "2027-01-04 07:45Z",
+        "local": "2027-01-04 15:45+08:00"
+      },
+      "terminal": "1"
+    },
+    "number": "AK 179",
+    "status": "Expected",
+    "airline": {
+      "name": "AirAsia",
+      "iata": "AK",
+      "icao": "AXM"
+    }
+  },
+  {
+    "departure": {
+      "airport": {
+        "iata": "TPE",
+        "icao": "RCTP",
+        "name": "Taipei Taiwan Taoyuan",
+        "shortName": "Taiwan Taoyuan",
+        "location": {
+          "lat": 25.0777,
+          "lon": 121.233
+        },
+        "timeZone": "Asia/Taipei"
+      },
+      "scheduledTime": {
+        "utc": "2027-01-04 09:00Z",
+        "local": "2027-01-04 17:00+08:00"
+      },
+      "terminal": "1"
+    },
+    "arrival": {
+      "airport": {
+        "iata": "KUL",
+        "icao": "WMKK",
+        "name": "Kuala Lumpur",
+        "shortName": "Kuala Lumpur",
+        "location": {
+          "lat": 2.745579,
+          "lon": 101.71
+        },
+        "timeZone": "Asia/Kuala_Lumpur"
+      },
+      "scheduledTime": {
+        "utc": "2027-01-04 13:50Z",
+        "local": "2027-01-04 21:50+08:00"
+      },
+      "terminal": "2"
+    },
+    "number": "AK 179",
+    "status": "Expected",
+    "airline": {
+      "name": "AirAsia",
+      "iata": "AK",
+      "icao": "AXM"
+    }
+  }
+]

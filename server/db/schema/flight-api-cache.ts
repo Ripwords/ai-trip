@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm/pg-core"
 
 // Cross-user shared cache for AeroDataBox lookups. Keyed on the same
-// (flightNumber, flightDate) tuple lookupFlight() queries with, so a single
+// (flightNumber, flightDate) tuple lookupFlightLegs() queries with, so a single
 // API hit serves every user who later asks for the same flight.
 //
 // Why a dedicated table instead of reusing flights.rawApiResponse:
@@ -24,7 +24,8 @@ export const flightApiCache = pgTable(
   {
     flightNumber: text("flight_number").notNull(),
     flightDate: date("flight_date").notNull(),
-    response: jsonb("response").$type<Record<string, unknown> | null>(),
+    // Every leg of the flight number (version 2+); a bare object is one leg from version 1.
+    response: jsonb("response").$type<Record<string, unknown>[] | Record<string, unknown> | null>(),
     notFound: boolean("not_found").notNull().default(false),
     fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
     lookupSchemaVersion: integer("lookup_schema_version").notNull().default(0),

@@ -16,6 +16,7 @@ function leg(overrides: Partial<RefreshableFlight> = {}): RefreshableFlight {
     id: "f1",
     flightNumber: "SQ322",
     flightDate: "2026-10-12",
+    departureAirport: "SIN",
     status: "scheduled",
     scheduledDepartureTime: DEP,
     actualDepartureTime: null,
@@ -120,7 +121,7 @@ describe("refreshDueFlights", () => {
       now,
       lookup: async (flightNumber) => {
         looked.push(flightNumber)
-        return result()
+        return [result()]
       },
       save: async (row, fresh, fetchedAt) => ({
         ...row,
@@ -145,7 +146,7 @@ describe("refreshDueFlights", () => {
     await refreshDueFlights(rows, {
       now,
       limit: 3,
-      lookup: async () => result(),
+      lookup: async () => [result()],
       save: async (row) => {
         saved.push(row.id)
         return row
@@ -164,7 +165,7 @@ describe("refreshDueFlights", () => {
       now,
       lookup: async (flightNumber) => {
         if (flightNumber === "SQ999") throw new Error("boom")
-        return null
+        return []
       },
       save: async () => {
         throw new Error("save must not run without a result")
@@ -172,5 +173,26 @@ describe("refreshDueFlights", () => {
     })
 
     assert.deepEqual(rows, [a, b])
+  })
+
+  it("refreshes the leg the user is on, not the flight number's first leg", async () => {
+    const now = at(DEP, 1 * HOUR)
+    const row = leg({ flightNumber: "AK179", departureAirport: "TPE" })
+    const legs = [
+      result({ departureAirport: "KIX", arrivalAirport: "TPE", gate: "1" }),
+      result({ departureAirport: "TPE", arrivalAirport: "KUL", gate: "2" }),
+    ]
+    const savedGates: (string | null)[] = []
+
+    await refreshDueFlights([row], {
+      now,
+      lookup: async () => legs,
+      save: async (r, fresh) => {
+        savedGates.push(fresh.gate)
+        return r
+      },
+    })
+
+    assert.deepEqual(savedGates, ["2"])
   })
 })

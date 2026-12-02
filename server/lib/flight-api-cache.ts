@@ -4,7 +4,7 @@ import { flightApiCache } from "../db/schema"
 
 /**
  * Cross-user, cross-instance cache for AeroDataBox lookups. Sits in front of
- * lookupFlight() so the API is hit at most once per (flightNumber, flightDate)
+ * lookupFlightLegs() so the API is hit at most once per (flightNumber, flightDate)
  * within the TTL — regardless of how many users own a matching flights row or
  * how many concurrent requests arrive.
  *
@@ -34,7 +34,8 @@ import { flightApiCache } from "../db/schema"
 type DbHandle = typeof defaultDb
 
 export interface CacheEntry {
-  response: Record<string, unknown> | null
+  /** Every leg the API returned. A single object is a pre-version-2 entry holding one leg. */
+  response: Record<string, unknown>[] | Record<string, unknown> | null
   notFound: boolean
   fetchedAt: Date
   lookupSchemaVersion: number
@@ -70,21 +71,25 @@ function utcMs(value: unknown): number | null {
   return Number.isNaN(ms) ? null : ms
 }
 
+function arrivalTimes(leg: Record<string, unknown>): number[] {
+  const arrival = leg.arrival
+  if (typeof arrival !== "object" || arrival === null) return []
+  return [
+    "scheduledTime" in arrival ? utcMs(arrival.scheduledTime) : null,
+    "revisedTime" in arrival ? utcMs(arrival.revisedTime) : null,
+    "runwayTime" in arrival ? utcMs(arrival.runwayTime) : null,
+  ].filter((t): t is number => t !== null)
+}
+
 /**
- * The instant after which a fetched response is the leg's final record: its
- * latest reported arrival (revised over scheduled, so a delay counts). With no
- * arrival time in the response, the end of the active window stands in.
+ * The instant after which a fetched response is the flight's final record: its
+ * last leg's latest reported arrival (revised over scheduled, so a delay counts).
+ * With no arrival time in the response, the end of the active window stands in.
  */
-function finalAfter(response: Record<string, unknown> | null, flightDate: string): number {
-  const arrival = response?.arrival
-  if (typeof arrival === "object" && arrival !== null) {
-    const times = [
-      "scheduledTime" in arrival ? utcMs(arrival.scheduledTime) : null,
-      "revisedTime" in arrival ? utcMs(arrival.revisedTime) : null,
-      "runwayTime" in arrival ? utcMs(arrival.runwayTime) : null,
-    ].filter((t): t is number => t !== null)
-    if (times.length > 0) return Math.max(...times)
-  }
+function finalAfter(response: CacheEntry["response"], flightDate: string): number {
+  const legs = response === null ? [] : Array.isArray(response) ? response : [response]
+  const times = legs.flatMap(arrivalTimes)
+  if (times.length > 0) return Math.max(...times)
   return new Date(flightDate + "T00:00:00Z").getTime() + 2 * ONE_DAY_MS
 }
 

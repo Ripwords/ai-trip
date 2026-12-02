@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm"
 import { db as defaultDb } from "../db"
 import { flights } from "../db/schema"
-import { FLIGHT_LOOKUP_SCHEMA_VERSION, lookupFlight, type FlightLookupResult } from "./flight-api"
+import {
+  FLIGHT_LOOKUP_SCHEMA_VERSION,
+  lookupFlightLegs,
+  type FlightLookupResult,
+} from "./flight-api"
+import { pickLeg } from "./flight-legs"
 
 /**
  * Keeps a stored flight's status, gate and actual times current while they can
@@ -29,6 +34,8 @@ export interface RefreshableFlight {
   id: string
   flightNumber: string
   flightDate: string
+  /** Which leg of a multi-leg flight number the user is on. A refresh keeps it. */
+  departureAirport: string | null
   status: string
   scheduledDepartureTime: Date | null
   actualDepartureTime: Date | null
@@ -65,7 +72,8 @@ export interface RefreshDeps<T extends RefreshableFlight> {
   now?: Date
   /** Most lookups per call. Keeps a list request's latency and API spend bounded. */
   limit?: number
-  lookup?: (flightNumber: string, flightDate: string) => Promise<FlightLookupResult | null>
+  /** Every leg the flight number flies that date; the row's own leg is picked from them. */
+  lookup?: (flightNumber: string, flightDate: string) => Promise<FlightLookupResult[]>
   save?: (row: T, fresh: FlightLookupResult, fetchedAt: Date) => Promise<T>
 }
 
@@ -79,7 +87,7 @@ export async function refreshDueFlights<T extends RefreshableFlight>(
   deps: RefreshDeps<T> = {},
 ): Promise<T[]> {
   const now = deps.now ?? new Date()
-  const lookup = deps.lookup ?? lookupFlight
+  const lookup = deps.lookup ?? lookupFlightLegs
   const save = deps.save ?? saveFlightLookup
   const limit = deps.limit ?? DEFAULT_LIMIT
 
@@ -95,7 +103,7 @@ export async function refreshDueFlights<T extends RefreshableFlight>(
   await Promise.all(
     due.map(async (row) => {
       try {
-        const fresh = await lookup(row.flightNumber, row.flightDate)
+        const fresh = pickLeg(await lookup(row.flightNumber, row.flightDate), row.departureAirport)
         if (fresh) refreshed.set(row.id, await save(row, fresh, now))
       } catch (err) {
         console.warn(`flight refresh failed for ${row.flightNumber} ${row.flightDate}:`, err)

@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm"
 import { db } from "../../db"
 import { flights } from "../../db/schema"
 import { createFlightSchema } from "../../utils/schemas"
-import { lookupFlight, FLIGHT_LOOKUP_SCHEMA_VERSION } from "../../lib/flight-api"
+import { lookupFlightLegs, FLIGHT_LOOKUP_SCHEMA_VERSION } from "../../lib/flight-api"
+import { inferDepartureAirport, pickLeg } from "../../lib/flight-legs"
+import { loadStoredFlights } from "../../lib/stored-flights"
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
@@ -28,8 +30,22 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 409, message: duplicateMessage })
   }
 
-  // Look up flight data from AeroDataBox
-  const flightData = await lookupFlight(body.flightNumber, body.flightDate)
+  // One flight number can fly several legs. Take the one the user named, else
+  // the one their other flights point to, else the first.
+  const legs = await lookupFlightLegs(body.flightNumber, body.flightDate)
+  const named = body.departureAirport ?? null
+  if (named && legs.length > 0 && !legs.some((leg) => leg.departureAirport === named)) {
+    throw createError({
+      statusCode: 400,
+      message: `${body.flightNumber} on ${body.flightDate} does not depart from ${named}.`,
+    })
+  }
+  const departureAirport =
+    named ??
+    (legs.length > 1
+      ? inferDepartureAirport(legs, await loadStoredFlights(session.user.id), body)
+      : null)
+  const flightData = pickLeg(legs, departureAirport)
 
   const [flight] = await db
     .insert(flights)
@@ -39,7 +55,7 @@ export default defineEventHandler(async (event) => {
       flightDate: body.flightDate,
       tripId: body.tripId ?? null,
       airline: flightData?.airline ?? null,
-      departureAirport: flightData?.departureAirport ?? null,
+      departureAirport: flightData?.departureAirport ?? named,
       arrivalAirport: flightData?.arrivalAirport ?? null,
       scheduledDepartureTime: flightData?.scheduledDepartureTime ?? null,
       actualDepartureTime: flightData?.actualDepartureTime ?? null,

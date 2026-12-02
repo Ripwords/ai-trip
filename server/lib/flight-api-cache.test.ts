@@ -70,6 +70,18 @@ describe("isCacheFresh", () => {
     expect(isCacheFresh(entry(fetched, { response: landed }), flightDate, 1, now)).toBe(false)
   })
 
+  it("judges a multi-leg flight final only after its last leg lands", () => {
+    const legs = [
+      { arrival: { scheduledTime: { utc: "2026-05-26T07:45Z" } } },
+      { arrival: { scheduledTime: { utc: "2026-05-26T13:50Z" } } },
+    ]
+    const now = new Date("2026-06-10T00:00:00Z")
+    const between = new Date("2026-05-26T10:00:00Z")
+    const afterLast = new Date("2026-05-26T14:00:00Z")
+    expect(isCacheFresh(entry(between, { response: legs }), flightDate, 1, now)).toBe(false)
+    expect(isCacheFresh(entry(afterLast, { response: legs }), flightDate, 1, now)).toBe(true)
+  })
+
   it("without arrival times, treats a past flight as final only once fetched after the active window", () => {
     const now = new Date("2026-06-10T00:00:00Z")
     expect(isCacheFresh(entry(new Date("2026-05-26T08:00:00Z")), flightDate, 1, now)).toBe(false)

@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm"
 import { db as defaultDb } from "../db"
 import { flights } from "../db/schema"
-import { lookupFlight, FLIGHT_LOOKUP_SCHEMA_VERSION, type FlightLookupResult } from "./flight-api"
+import {
+  lookupFlightLegs,
+  FLIGHT_LOOKUP_SCHEMA_VERSION,
+  type FlightLookupResult,
+} from "./flight-api"
+import { pickLeg } from "./flight-legs"
 import { parseFlightyCsv, type ParsedFlightyRow } from "./flighty-import"
 import { lookupIcaoToIata } from "./icao-to-iata-lookup"
 
@@ -206,7 +211,7 @@ export async function previewImport(
  *
  * The `now` parameter classifies past vs. future rows for the hybrid sourcing
  * rule: rows with `flightDate >= now.toISOString().slice(0,10)` attempt a
- * `lookupFlight` enrichment. Callers should generally pass `new Date()` (the
+ * `lookupFlightLegs` enrichment, taking the leg that departs from the row's airport. Callers should generally pass `new Date()` (the
  * default). Note the UTC-date boundary: at hours surrounding midnight UTC,
  * a row may be classified differently than the user's local "today".
  */
@@ -235,7 +240,9 @@ export async function commitImport(
       continue
     }
     const looked =
-      row.flightDate >= todayIso ? await lookupFlight(row.flightNumber, row.flightDate) : null
+      row.flightDate >= todayIso
+        ? pickLeg(await lookupFlightLegs(row.flightNumber, row.flightDate), row.departureAirport)
+        : null
     const insertRow = buildInsertRow(row, looked, userId)
     try {
       await db.insert(flights).values(insertRow).returning()

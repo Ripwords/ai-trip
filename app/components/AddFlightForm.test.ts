@@ -44,3 +44,33 @@ describe("one way to add a flight (U12)", () => {
     assert.match(reservations, /to="\/flights"/)
   })
 })
+
+/** One flight number can fly several legs (AK179 is KIX → TPE → KUL). */
+describe("choosing the leg of a multi-leg flight number", () => {
+  it("asks the server for the legs before adding", () => {
+    assert.match(form, /\$fetch\("\/api\/flights\/legs", \{[\s\S]*?query:/)
+  })
+
+  it("shows the leg picker only when there is more than one leg", () => {
+    assert.match(form, /legs\.length > 1/)
+    assert.match(form, /v-if="picking"/)
+    assert.match(form, /has \{\{ legs\.length \}\} legs\. Which one are you on\?/)
+  })
+
+  it("preselects the suggested leg and posts the chosen departure airport", () => {
+    assert.match(form, /suggestedDepartureAirport/)
+    assert.match(form, /type="radio"/)
+    assert.match(form, /postFlight\(chosen\.value\)/)
+    assert.match(form, /method: "POST",\s*body: \{[^}]*departureAirport,/)
+  })
+
+  it("offers a way back, and resets when the number or date changes", () => {
+    assert.match(form, />\s*Back\s*</)
+    assert.match(form, /watch\(\[flightNumber, flightDate\]/)
+  })
+
+  it("keeps new text at 14px or larger", () => {
+    const picker = form.slice(form.indexOf('v-if="picking"'), form.indexOf("v-else"))
+    assert.doesNotMatch(picker, /text-xs/)
+  })
+})

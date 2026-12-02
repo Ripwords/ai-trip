@@ -11,6 +11,7 @@ process.env.DATABASE_URL = "postgres://user:pass@localhost:5432/db"
 
 import assert from "node:assert/strict"
 import { afterAll, beforeEach, describe, it } from "bun:test"
+import AK179 from "./__fixtures__/aerodatabox-ak179-multi-leg.json"
 import {
   assertStatus,
   harness,
@@ -23,6 +24,7 @@ import {
 installNitroGlobals()
 
 const { db } = await import("../db")
+const { FLIGHT_LOOKUP_SCHEMA_VERSION } = await import("./flight-api")
 
 const FLIGHT_ID = "11111111-1111-4111-8111-111111111111"
 const MY_TRIP = "22222222-2222-4222-8222-222222222222"
@@ -39,11 +41,16 @@ interface FlightRow {
 
 let flights: FlightRow[] = []
 let writes = 0
+/** The user's other flights, as the leg inference reads them. */
+let history: Record<string, unknown>[] = []
+/** What `flight_api_cache` holds for every key; null is a miss. */
+let cachedLegs: unknown[] | null = null
 
 const original = {
   insert: db.insert,
   update: db.update,
   flightsFindFirst: db.query.flights.findFirst,
+  flightsFindMany: db.query.flights.findMany,
   cacheFindFirst: db.query.flightApiCache.findFirst,
 }
 
@@ -52,8 +59,14 @@ function installFakeDb(): void {
   // (number, date) pair the unique index covers.
   db.query.flights.findFirst = (async () =>
     flights[0] ? { ...flights[0] } : undefined) as unknown as typeof db.query.flights.findFirst
+  db.query.flights.findMany = (async () => history) as unknown as typeof db.query.flights.findMany
   db.query.flightApiCache.findFirst = (async () =>
-    undefined) as unknown as typeof db.query.flightApiCache.findFirst
+    cachedLegs && {
+      response: cachedLegs,
+      notFound: false,
+      fetchedAt: new Date(),
+      lookupSchemaVersion: FLIGHT_LOOKUP_SCHEMA_VERSION,
+    }) as unknown as typeof db.query.flightApiCache.findFirst
 
   db.update = (() => ({
     set: (values: Partial<FlightRow>) => ({
@@ -105,6 +118,7 @@ afterAll(() => {
   db.insert = original.insert
   db.update = original.update
   db.query.flights.findFirst = original.flightsFindFirst
+  db.query.flights.findMany = original.flightsFindMany
   db.query.flightApiCache.findFirst = original.cacheFindFirst
 })
 
@@ -112,8 +126,12 @@ const patchFlight = (await import("../api/flights/[id].patch")).default as unkno
   FlightRow | undefined
 >
 const createFlight = (await import("../api/flights/index.post")).default as unknown as Handler<
-  FlightRow | undefined
+  (FlightRow & { departureAirport: string | null; arrivalAirport: string | null }) | undefined
 >
+const flightLegs = (await import("../api/flights/legs.get")).default as unknown as Handler<{
+  legs: { departureAirport: string | null; arrivalTimeLocal: string | null }[]
+  suggestedDepartureAirport: string | null
+}>
 
 beforeEach(() => {
   installNitroGlobals()
@@ -121,6 +139,8 @@ beforeEach(() => {
   resetHarness({ [MY_TRIP]: { [OWNER]: "owner" } })
   delete process.env.AERODATABOX_API_KEY
   writes = 0
+  history = []
+  cachedLegs = null
   flights = [
     { id: FLIGHT_ID, userId: OWNER, tripId: null, flightNumber: "NH10", flightDate: "2026-11-01" },
   ]
@@ -180,5 +200,87 @@ describe("POST /api/flights (B24)", () => {
     )
     assert.equal(created?.flightNumber, "NH10")
     assert.equal(flights.length, 1)
+  })
+})
+
+describe("multi-leg flight numbers", () => {
+  const DATE = "2027-01-04"
+  const arrivedInTaipei = {
+    flightNumber: "CI100",
+    flightDate: "2027-01-02",
+    departureAirport: "NRT",
+    arrivalAirport: "TPE",
+    scheduledDepartureTime: null,
+    scheduledArrivalTime: null,
+  }
+
+  beforeEach(() => {
+    process.env.AERODATABOX_API_KEY = "test-key"
+    cachedLegs = AK179
+    flights = []
+  })
+
+  afterAll(() => {
+    delete process.env.AERODATABOX_API_KEY
+  })
+
+  it("stores the leg the user names", async () => {
+    const created = await createFlight(
+      makeEvent({ body: { flightNumber: "AK179", flightDate: DATE, departureAirport: "tpe" } }),
+    )
+    assert.equal(created?.departureAirport, "TPE")
+    assert.equal(created?.arrivalAirport, "KUL")
+  })
+
+  it("infers the leg from the flight before it when none is named", async () => {
+    history = [arrivedInTaipei]
+    const created = await createFlight(
+      makeEvent({ body: { flightNumber: "AK179", flightDate: DATE } }),
+    )
+    assert.equal(created?.departureAirport, "TPE")
+  })
+
+  it("falls back to the first leg when nothing lines up", async () => {
+    const created = await createFlight(
+      makeEvent({ body: { flightNumber: "AK179", flightDate: DATE } }),
+    )
+    assert.equal(created?.departureAirport, "KIX")
+  })
+
+  it("rejects a departure airport no leg leaves from", async () => {
+    await assertStatus(
+      createFlight(
+        makeEvent({ body: { flightNumber: "AK179", flightDate: DATE, departureAirport: "SIN" } }),
+      ),
+      400,
+    )
+    assert.equal(flights.length, 0)
+  })
+
+  it("lists every leg with a suggestion", async () => {
+    history = [arrivedInTaipei]
+    const result = await flightLegs(
+      makeEvent({ query: { flightNumber: "ak 179", flightDate: DATE } }),
+    )
+    assert.deepEqual(
+      result.legs.map((l) => l.departureAirport),
+      ["KIX", "TPE"],
+    )
+    assert.equal(result.legs[1]?.arrivalTimeLocal, "2027-01-04 21:50+08:00")
+    assert.equal(result.suggestedDepartureAirport, "TPE")
+  })
+
+  it("suggests the first leg when nothing lines up", async () => {
+    const result = await flightLegs(
+      makeEvent({ query: { flightNumber: "AK179", flightDate: DATE } }),
+    )
+    assert.equal(result.suggestedDepartureAirport, "KIX")
+  })
+
+  it("requires sign-in to list legs", async () => {
+    await assertStatus(
+      flightLegs(makeEvent({ userId: null, query: { flightNumber: "AK179", flightDate: DATE } })),
+      401,
+    )
   })
 })

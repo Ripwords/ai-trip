@@ -1,7 +1,8 @@
 import { and, eq, lt } from "drizzle-orm"
 import { db as defaultDb } from "../db"
 import { flights } from "../db/schema"
-import { deriveFlightFields, lookupFlight, FLIGHT_LOOKUP_SCHEMA_VERSION } from "./flight-api"
+import { deriveFlightFields, lookupFlightLegs, FLIGHT_LOOKUP_SCHEMA_VERSION } from "./flight-api"
+import { inferDepartureAirport, pickLeg } from "./flight-legs"
 import { compareFlightsByDeparture } from "../../shared/utils/flight-order"
 import { refreshDueFlights, saveFlightLookup } from "./flight-refresh"
 
@@ -10,7 +11,16 @@ type DbHandle = typeof defaultDb
 
 const REFETCH_COOLDOWN_MS = 24 * 60 * 60 * 1000
 
-async function maybeMigrateRow(db: DbHandle, row: FlightRow): Promise<FlightRow> {
+/**
+ * Re-fetch a row stored under an older lookup version. Before version 2 every
+ * row was given the flight number's first leg, so the leg is chosen afresh from
+ * the user's other flights on the trip, keeping the stored one when they say nothing.
+ */
+async function maybeMigrateRow(
+  db: DbHandle,
+  row: FlightRow,
+  siblings: FlightRow[],
+): Promise<FlightRow> {
   if (row.lookupSchemaVersion >= FLIGHT_LOOKUP_SCHEMA_VERSION) return row
 
   if (row.apiLastFetchedAt) {
@@ -18,7 +28,8 @@ async function maybeMigrateRow(db: DbHandle, row: FlightRow): Promise<FlightRow>
     if (sinceLast < REFETCH_COOLDOWN_MS) return row
   }
 
-  const result = await lookupFlight(row.flightNumber, row.flightDate)
+  const legs = await lookupFlightLegs(row.flightNumber, row.flightDate)
+  const result = pickLeg(legs, inferDepartureAirport(legs, siblings, row) ?? row.departureAirport)
   const now = new Date()
 
   if (result) {
@@ -69,7 +80,7 @@ export async function getTripFlightsForUser(
 
   const upgraded: FlightRow[] = []
   for (const row of rows) {
-    upgraded.push(await maybeMigrateRow(db, row))
+    upgraded.push(await maybeMigrateRow(db, row, rows))
   }
   const migrated = await refreshDueFlights(upgraded, {
     save: (row, fresh, fetchedAt) => saveFlightLookup(row, fresh, fetchedAt, db),

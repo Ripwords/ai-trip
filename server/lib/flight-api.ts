@@ -6,6 +6,7 @@ import {
   isRateLimited,
   markRateLimited,
   setCachedFlight,
+  type CacheEntry,
   type CacheStore,
 } from "./flight-api-cache"
 
@@ -14,14 +15,15 @@ import { normalizeFlightStatus } from "../../shared/utils/flight-status"
 const AERODATABOX_HOST = "aerodatabox.p.rapidapi.com"
 
 /**
- * Bumped whenever lookupFlight()'s query semantics change in a way that may yield a
+ * Bumped whenever lookupFlightLegs()'s query semantics change in a way that may yield a
  * different response for the same (flightNumber, flightDate). The flights.get endpoint
  * opportunistically re-fetches any row with a lower version.
  *
  * Version history:
  *   1 — added ?dateLocalRole=Departure to disambiguate flights crossing midnight UTC.
+ *   2 — cache and return every leg of a multi-leg flight number.
  */
-export const FLIGHT_LOOKUP_SCHEMA_VERSION = 1
+export const FLIGHT_LOOKUP_SCHEMA_VERSION = 2
 
 interface AeroDataBoxAirport {
   iata?: string
@@ -149,6 +151,16 @@ function parseFlightResponse(flight: AeroDataBoxFlight): FlightLookupResult {
   }
 }
 
+/**
+ * The legs a cache entry holds. Entries written before version 2 hold a single
+ * leg object rather than an array; the stale and past fallbacks still serve them.
+ */
+function cachedLegs(response: CacheEntry["response"]): FlightLookupResult[] {
+  if (!response) return []
+  const legs = Array.isArray(response) ? response : [response]
+  return legs.map((leg) => parseFlightResponse(leg as AeroDataBoxFlight))
+}
+
 export interface LookupOptions {
   /** Override the cache store (test injection or memory-only mode). */
   store?: CacheStore
@@ -161,16 +173,18 @@ export interface LookupOptions {
 }
 
 /**
- * Look up a flight by number and date from AeroDataBox.
+ * Look up every leg a flight number flies on a date, in the API's order. One
+ * number can fly several legs (AK179 is KIX → TPE → KUL), and the API returns
+ * one entry per leg.
  *
- * Returns null when the flight is unknown, the API key is unset, or the API
- * is unavailable. See ./flight-api-cache.ts for the caching strategy.
+ * Returns [] when the flight is unknown, the API key is unset, or the API is
+ * unavailable. See ./flight-api-cache.ts for the caching strategy.
  */
-export async function lookupFlight(
+export async function lookupFlightLegs(
   flightNumber: string,
   flightDate: string,
   opts: LookupOptions = {},
-): Promise<FlightLookupResult | null> {
+): Promise<FlightLookupResult[]> {
   const now = opts.now ?? (() => new Date())
   const cacheKey = `${flightNumber}|${flightDate}`
 
@@ -195,12 +209,12 @@ export async function lookupFlight(
   // The API saying "no such flight". For a past leg we already hold an answer
   // for, that is the API ageing the flight out, not a correction: keep the last
   // good response and restamp it so it reads as final and is never asked again.
-  const recordNotFound = async (): Promise<FlightLookupResult | null> => {
+  const recordNotFound = async (): Promise<FlightLookupResult[]> => {
     if (classifyFlight(flightDate, now()) === "past") {
       const previous = await safeGetCache()
       if (previous?.response) {
         await safeSetCache({ ...previous, fetchedAt: now() })
-        return parseFlightResponse(previous.response as AeroDataBoxFlight)
+        return cachedLegs(previous.response)
       }
     }
     await safeSetCache({
@@ -209,7 +223,7 @@ export async function lookupFlight(
       fetchedAt: now(),
       lookupSchemaVersion: FLIGHT_LOOKUP_SCHEMA_VERSION,
     })
-    return null
+    return []
   }
 
   return dedupInFlight(cacheKey, async () => {
@@ -217,23 +231,23 @@ export async function lookupFlight(
     if (!opts.bypassCache) {
       const cached = await safeGetCache()
       if (cached && isCacheFresh(cached, flightDate, FLIGHT_LOOKUP_SCHEMA_VERSION, now())) {
-        return cached.notFound ? null : parseFlightResponse(cached.response as AeroDataBoxFlight)
+        return cachedLegs(cached.response)
       }
     }
 
     // 2. Rate-limit cooldown — don't hammer AeroDataBox. Serve stale cache if any.
     if (isRateLimited(now())) {
       const cached = opts.bypassCache ? await safeGetCache() : null
-      if (cached?.response) return parseFlightResponse(cached.response as AeroDataBoxFlight)
+      if (cached?.response) return cachedLegs(cached.response)
       console.warn(`AeroDataBox cooldown active; skipping lookup for ${flightNumber} ${flightDate}`)
-      return null
+      return []
     }
 
     // 3. Live fetch.
     const apiKey = process.env.AERODATABOX_API_KEY
     if (!apiKey) {
       console.warn("AERODATABOX_API_KEY not set — flight lookup skipped")
-      return null
+      return []
     }
 
     const encoded = encodeURIComponent(flightNumber)
@@ -262,24 +276,22 @@ export async function lookupFlight(
       }
       // Best-effort: serve whatever we have, even if stale.
       const stale = await safeGetCache()
-      if (stale?.response) return parseFlightResponse(stale.response as AeroDataBoxFlight)
-      return null
+      return cachedLegs(stale?.response ?? null)
     }
 
-    const flight = data[0]
-    if (!flight) {
+    if (data.length === 0) {
       // Empty array is the API saying "no occurrence for this date" — treat
       // identically to a 404 so we don't ask again until the negative TTL.
       return recordNotFound()
     }
 
     await safeSetCache({
-      response: flight as unknown as Record<string, unknown>,
+      response: data as unknown as Record<string, unknown>[],
       notFound: false,
       fetchedAt: now(),
       lookupSchemaVersion: FLIGHT_LOOKUP_SCHEMA_VERSION,
     })
 
-    return parseFlightResponse(flight)
+    return data.map(parseFlightResponse)
   })
 }
