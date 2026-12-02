@@ -1,5 +1,5 @@
 import { deriveFlightFields, lookupFlightLegs } from "../../lib/flight-api"
-import { inferDepartureAirport } from "../../lib/flight-legs"
+import { suggestLeg } from "../../lib/flight-legs"
 import { loadStoredFlights } from "../../lib/stored-flights"
 import { flightLegsQuerySchema } from "../../utils/schemas"
 
@@ -13,10 +13,8 @@ export default defineEventHandler(async (event) => {
   const query = await getValidatedQuery(event, flightLegsQuerySchema.parse)
 
   const legs = await lookupFlightLegs(query.flightNumber, query.flightDate)
-  const suggested =
-    legs.length > 1
-      ? inferDepartureAirport(legs, await loadStoredFlights(session.user.id), query)
-      : null
+  const suggestion =
+    legs.length > 1 ? suggestLeg(legs, await loadStoredFlights(session.user.id), query) : null
 
   return {
     legs: legs.map((leg) => {
@@ -30,6 +28,7 @@ export default defineEventHandler(async (event) => {
         arrivalTimeLocal: derived.arrivalTimeLocal,
       }
     }),
-    suggestedDepartureAirport: suggested ?? legs[0]?.departureAirport ?? null,
+    suggestedDepartureAirport: suggestion?.departureAirport ?? legs[0]?.departureAirport ?? null,
+    suggestionBasis: suggestion?.basis ?? null,
   }
 })

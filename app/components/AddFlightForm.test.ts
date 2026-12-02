@@ -64,6 +64,12 @@ describe("choosing the leg of a multi-leg flight number", () => {
     assert.match(form, /method: "POST",\s*body: \{[^}]*departureAirport,/)
   })
 
+  it("notes quietly why a leg was suggested, only when the suggestion has a reason", () => {
+    assert.match(form, /v-if="suggestionBasis && leg.departureAirport === suggestedDepartureAirport"/)
+    assert.match(form, /Continues from your/)
+    assert.match(form, /Connects to your/)
+  })
+
   it("offers a way back, and resets when the number or date changes", () => {
     assert.match(form, />\s*Back\s*</)
     assert.match(form, /watch\(\[flightNumber, flightDate\]/)

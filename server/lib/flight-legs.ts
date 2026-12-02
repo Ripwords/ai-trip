@@ -34,6 +34,12 @@ function sortKey(time: Date | null, date: string): number {
   return time?.getTime() ?? Date.parse(date)
 }
 
+export interface LegSuggestion {
+  departureAirport: string
+  /** The user's flight it lines up with: one it continues from, or one it connects to. */
+  basis: { flightNumber: string; relation: "continues" | "connects" }
+}
+
 /**
  * Guess which leg of a multi-leg flight number the user is on from the flights
  * around it: the leg that departs from where their previous flight landed, else
@@ -44,11 +50,11 @@ function sortKey(time: Date | null, date: string): number {
  * connection onto the second leg counts even when it lands after the first leg
  * has left.
  */
-export function inferDepartureAirport(
+export function suggestLeg(
   legs: FlightLookupResult[],
   otherFlights: StoredFlight[],
   flight: { flightNumber: string; flightDate: string },
-): string | null {
+): LegSuggestion | null {
   if (legs.length < 2) return null
   const date = flight.flightDate
   const others = otherFlights.filter(
@@ -66,7 +72,12 @@ export function inferDepartureAirport(
   const continuing = legs.find(
     (leg) => leg.departureAirport !== null && leg.departureAirport === previous?.arrivalAirport,
   )
-  if (continuing) return continuing.departureAirport
+  if (previous && continuing?.departureAirport) {
+    return {
+      departureAirport: continuing.departureAirport,
+      basis: { flightNumber: previous.flightNumber, relation: "continues" },
+    }
+  }
 
   const firstArrival = { time: legs[0]!.scheduledArrivalTime, date }
   const next = others
@@ -79,5 +90,9 @@ export function inferDepartureAirport(
   const feeding = legs.find(
     (leg) => leg.arrivalAirport !== null && leg.arrivalAirport === next?.departureAirport,
   )
-  return feeding?.departureAirport ?? null
+  if (!next || !feeding?.departureAirport) return null
+  return {
+    departureAirport: feeding.departureAirport,
+    basis: { flightNumber: next.flightNumber, relation: "connects" },
+  }
 }

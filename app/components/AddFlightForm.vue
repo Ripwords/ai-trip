@@ -27,16 +27,28 @@ function fetchLegs() {
     query: { flightNumber: flightNumber.value, flightDate: flightDate.value },
   })
 }
-type FlightLeg = Awaited<ReturnType<typeof fetchLegs>>["legs"][number]
+type LegsResponse = Awaited<ReturnType<typeof fetchLegs>>
+type FlightLeg = LegsResponse["legs"][number]
 
 const legs = ref<FlightLeg[]>([])
 const chosen = ref<string | null>(null)
+const suggestedDepartureAirport = ref<string | null>(null)
+const suggestionBasis = ref<LegsResponse["suggestionBasis"]>(null)
+const suggestionNote = computed(() => {
+  const basis = suggestionBasis.value
+  if (!basis) return null
+  return basis.relation === "continues"
+    ? `Continues from your ${basis.flightNumber}`
+    : `Connects to your ${basis.flightNumber}`
+})
 const picking = computed(() => legs.value.length > 1)
 const displayNumber = computed(() => flightNumber.value.toUpperCase().replace(/\s/g, ""))
 
 function backToDetails() {
   legs.value = []
   chosen.value = null
+  suggestedDepartureAirport.value = null
+  suggestionBasis.value = null
 }
 
 watch([flightNumber, flightDate], backToDetails)
@@ -75,6 +87,8 @@ async function addFlight() {
     if (found.legs.length > 1) {
       legs.value = found.legs
       chosen.value = found.suggestedDepartureAirport
+      suggestedDepartureAirport.value = found.suggestedDepartureAirport
+      suggestionBasis.value = found.suggestionBasis
       return
     }
     await postFlight(undefined)
@@ -118,6 +132,12 @@ async function addFlight() {
           </span>
           <span class="truncate text-sm text-sand-600">
             {{ leg.departureAirportName }} to {{ leg.arrivalAirportName }}
+          </span>
+          <span
+            v-if="suggestionBasis && leg.departureAirport === suggestedDepartureAirport"
+            class="text-sm italic text-sand-600"
+          >
+            {{ suggestionNote }}
           </span>
         </span>
       </label>

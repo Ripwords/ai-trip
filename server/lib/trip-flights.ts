@@ -7,7 +7,7 @@ import {
   withFlightTimeZones,
   FLIGHT_LOOKUP_SCHEMA_VERSION,
 } from "./flight-api"
-import { inferDepartureAirport, pickLeg } from "./flight-legs"
+import { pickLeg, suggestLeg } from "./flight-legs"
 import { compareFlightsByDeparture } from "../../shared/utils/flight-order"
 import { refreshDueFlights, saveFlightLookup } from "./flight-refresh"
 
@@ -34,7 +34,10 @@ async function maybeMigrateRow(
   }
 
   const legs = await lookupFlightLegs(row.flightNumber, row.flightDate)
-  const result = pickLeg(legs, inferDepartureAirport(legs, siblings, row) ?? row.departureAirport)
+  const result = pickLeg(
+    legs,
+    suggestLeg(legs, siblings, row)?.departureAirport ?? row.departureAirport,
+  )
   const now = new Date()
 
   if (result) {

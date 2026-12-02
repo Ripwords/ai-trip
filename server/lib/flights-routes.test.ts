@@ -146,6 +146,7 @@ const getFlight = (await import("../api/flights/[id].get")).default as unknown a
 const flightLegs = (await import("../api/flights/legs.get")).default as unknown as Handler<{
   legs: { departureAirport: string | null; arrivalTimeLocal: string | null }[]
   suggestedDepartureAirport: string | null
+  suggestionBasis: { flightNumber: string; relation: "continues" | "connects" } | null
 }>
 
 beforeEach(() => {
@@ -283,6 +284,7 @@ describe("multi-leg flight numbers", () => {
     )
     assert.equal(result.legs[1]?.arrivalTimeLocal, "2027-01-04 21:50+08:00")
     assert.equal(result.suggestedDepartureAirport, "TPE")
+    assert.deepEqual(result.suggestionBasis, { flightNumber: "CI100", relation: "continues" })
   })
 
   it("suggests the first leg when nothing lines up", async () => {
@@ -290,6 +292,7 @@ describe("multi-leg flight numbers", () => {
       makeEvent({ query: { flightNumber: "AK179", flightDate: DATE } }),
     )
     assert.equal(result.suggestedDepartureAirport, "KIX")
+    assert.equal(result.suggestionBasis, null)
   })
 
   it("requires sign-in to list legs", async () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "bun:test"
 
 import type { FlightLookupResult } from "./flight-api"
-import { inferDepartureAirport, pickLeg, type StoredFlight } from "./flight-legs"
+import { suggestLeg, pickLeg, type StoredFlight } from "./flight-legs"
 
 function leg(dep: string, arr: string, depUtc: string, arrUtc: string): FlightLookupResult {
   return {
@@ -54,7 +54,7 @@ describe("pickLeg", () => {
   })
 })
 
-describe("inferDepartureAirport", () => {
+describe("suggestLeg", () => {
   it("continues from the previous flight's arrival airport", () => {
     const before = stored({
       flightNumber: "JL123",
@@ -64,7 +64,11 @@ describe("inferDepartureAirport", () => {
       scheduledDepartureTime: new Date("2027-01-01T01:00Z"),
       scheduledArrivalTime: new Date("2027-01-01T04:00Z"),
     })
-    assert.equal(inferDepartureAirport(AK179, [before], SELF), "TPE")
+    assert.equal(suggestLeg(AK179, [before], SELF)?.departureAirport ?? null, "TPE")
+    assert.deepEqual(suggestLeg(AK179, [before], SELF)?.basis, {
+      flightNumber: "JL123",
+      relation: "continues",
+    })
   })
 
   it("matches a connection that lands after the first leg has already left", () => {
@@ -76,13 +80,13 @@ describe("inferDepartureAirport", () => {
       scheduledDepartureTime: new Date("2027-01-04T04:00Z"),
       scheduledArrivalTime: new Date("2027-01-04T07:30Z"),
     })
-    assert.equal(inferDepartureAirport(AK179, [connecting], SELF), "TPE")
+    assert.equal(suggestLeg(AK179, [connecting], SELF)?.departureAirport ?? null, "TPE")
   })
 
   it("uses the latest prior flight, not an older one", () => {
     const older = stored({ flightDate: "2026-12-01", arrivalAirport: "TPE" })
     const latest = stored({ flightDate: "2027-01-02", arrivalAirport: "KIX" })
-    assert.equal(inferDepartureAirport(AK179, [older, latest], SELF), "KIX")
+    assert.equal(suggestLeg(AK179, [older, latest], SELF)?.departureAirport ?? null, "KIX")
   })
 
   it("falls back to the next flight's departure airport", () => {
@@ -92,18 +96,22 @@ describe("inferDepartureAirport", () => {
       departureAirport: "TPE",
       arrivalAirport: "HND",
     })
-    assert.equal(inferDepartureAirport(AK179, [after], SELF), "KIX")
+    assert.equal(suggestLeg(AK179, [after], SELF)?.departureAirport ?? null, "KIX")
+    assert.deepEqual(suggestLeg(AK179, [after], SELF)?.basis, {
+      flightNumber: "BR100",
+      relation: "connects",
+    })
   })
 
   it("returns null when neither neighbour lines up with a leg", () => {
     const before = stored({ flightDate: "2027-01-01", arrivalAirport: "SIN" })
     const after = stored({ flightDate: "2027-01-08", departureAirport: "BKK" })
-    assert.equal(inferDepartureAirport(AK179, [before, after], SELF), null)
+    assert.equal(suggestLeg(AK179, [before, after], SELF)?.departureAirport ?? null, null)
   })
 
   it("returns null for a single-leg flight", () => {
     const before = stored({ flightDate: "2027-01-01", arrivalAirport: "KIX" })
-    assert.equal(inferDepartureAirport([AK179[0]!], [before], SELF), null)
+    assert.equal(suggestLeg([AK179[0]!], [before], SELF)?.departureAirport ?? null, null)
   })
 
   it("ignores the flight itself", () => {
@@ -114,6 +122,6 @@ describe("inferDepartureAirport", () => {
       scheduledDepartureTime: new Date("2027-01-04T09:00Z"),
       scheduledArrivalTime: new Date("2027-01-04T13:50Z"),
     })
-    assert.equal(inferDepartureAirport(AK179, [self], SELF), null)
+    assert.equal(suggestLeg(AK179, [self], SELF)?.departureAirport ?? null, null)
   })
 })

@@ -3,7 +3,7 @@ import { db } from "../../db"
 import { flights } from "../../db/schema"
 import { createFlightSchema } from "../../utils/schemas"
 import { lookupFlightLegs, FLIGHT_LOOKUP_SCHEMA_VERSION } from "../../lib/flight-api"
-import { inferDepartureAirport, pickLeg } from "../../lib/flight-legs"
+import { pickLeg, suggestLeg } from "../../lib/flight-legs"
 import { loadStoredFlights } from "../../lib/stored-flights"
 
 export default defineEventHandler(async (event) => {
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
   const departureAirport =
     named ??
     (legs.length > 1
-      ? inferDepartureAirport(legs, await loadStoredFlights(session.user.id), body)
+      ? (suggestLeg(legs, await loadStoredFlights(session.user.id), body)?.departureAirport ?? null)
       : null)
   const flightData = pickLeg(legs, departureAirport)
 
