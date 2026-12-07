@@ -13,7 +13,7 @@
 import { eq, isNull } from "drizzle-orm"
 import { db } from "./index"
 import { trips, itineraryDays } from "./schema"
-import { countries, countryByAlpha2 } from "../../app/data/countries"
+import { countries, countryByAlpha2 } from "#shared/utils/countries"
 
 // Build name → alpha2 lookup, including common variants Google uses that
 // don't exactly match our `country.name` field.

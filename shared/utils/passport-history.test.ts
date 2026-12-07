@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { buildPassportHistory, splitYearChips } from "./passport-history"
+import { buildPassportHistory, splitYearChips } from "#shared/utils/passport-history"
 
 describe("passport history", () => {
   it("counts flights and unique airports/airlines", () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CountryInfo } from "../data/countries"
-import { countryByAlpha2 } from "../data/countries"
+import type { CountryInfo } from "#shared/utils/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 
 const props = defineProps<{
   destination: CountryInfo | null

@@ -1,7 +1,7 @@
 import "zod/compile"
 import { z } from "zod"
 import { checkVisaRequirements } from "../../lib/visa-checker"
-import { countryByAlpha2 } from "../../../app/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 
 const querySchema = z.object({
   destination: z.string().length(2).toUpperCase(),

@@ -1,4 +1,4 @@
-import { countryByAlpha2 } from "../data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { iataToCountry } from "./iata-to-country"
 import { compareFlightsByDeparture } from "#shared/utils/flight-order"
 import { connectionMinutes } from "#shared/utils/flight-times"

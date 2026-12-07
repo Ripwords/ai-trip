@@ -17,7 +17,7 @@ import { lockTripForStayWrite, reconcileTripStays } from "../../../../../lib/boo
 import { getDistanceMatrix } from "../../../../../lib/google-maps"
 import { consecutiveTravelTimes } from "../../../../../lib/travel-times"
 import { sanitizePromptInput } from "../../../../../utils/sanitize"
-import { countryByAlpha2 } from "~/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { normalizeTransportMode } from "../../../../../utils/transport"
 import { guardCostEstimate } from "../../../../../lib/cost-guard"
 import { filterDuplicateActivities } from "../../../../../utils/activity-dedup"

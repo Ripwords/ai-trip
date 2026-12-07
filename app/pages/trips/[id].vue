@@ -3,7 +3,7 @@ import type { TripActivity, TripDay, TripResponse } from "~/types/trip"
 import type { Proposal } from "~/types/proposal"
 import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
-import { countryByAlpha2 } from "~/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { parseSseFrames } from "../../utils/sse-parse"
 import { flightJourneys, flightsOnDay } from "../../utils/flight-journeys"
 import {

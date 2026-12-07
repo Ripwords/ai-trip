@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm"
 import type { z } from "zod"
-import { countryByAlpha2 } from "../../app/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { db as defaultDb } from "../db"
 import { activities, itineraryDays, travelSegments, trips } from "../db/schema"
 import type { addActivitySchema, createTripSchema } from "../utils/schemas"

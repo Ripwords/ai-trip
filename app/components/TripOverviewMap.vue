@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { pinColors, placeStyle } from "~/utils/place-colors"
 /// <reference types="google.maps" />
-import { countryByAlpha2 } from "../data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 
 interface Activity {
   id: string

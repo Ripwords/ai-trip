@@ -2,7 +2,7 @@ import { Vector3 } from "three"
 import { feature } from "topojson-client"
 import type { Topology, GeometryCollection } from "topojson-specification"
 import worldTopoJson from "../data/countries-50m.json"
-import { countryByNumeric, type CountryInfo } from "../data/countries"
+import { countryByNumeric, type CountryInfo } from "#shared/utils/countries"
 
 export const GLOBE_RADIUS = 2
 

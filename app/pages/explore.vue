@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CountryInfo } from "../data/countries"
+import type { CountryInfo } from "#shared/utils/countries"
 import type { VisitType } from "../components/ScratchMap.vue"
 
 definePageMeta({ layout: "app" })

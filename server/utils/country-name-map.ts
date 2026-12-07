@@ -1,7 +1,7 @@
 /**
  * Maps country names (as used in the Passport Index Dataset) to ISO alpha-2 codes.
  * Only includes entries where the dataset name differs from the canonical name
- * in app/data/countries.ts — exact matches are handled by the reverse lookup.
+ * in shared/utils/countries.ts — exact matches are handled by the reverse lookup.
  */
 const DATASET_NAME_OVERRIDES: Record<string, string> = {
   "Cape Verde": "CV",
@@ -19,7 +19,7 @@ const DATASET_NAME_OVERRIDES: Record<string, string> = {
 
 // Build reverse lookup: name → alpha-2 from the canonical countries list.
 // We import the raw array to avoid pulling in client-side Map utilities.
-import { countries } from "../../app/data/countries"
+import { countries } from "#shared/utils/countries"
 
 const nameToAlpha2 = new Map<string, string>()
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { countries, countryFlag } from "../data/countries"
+import { countries, countryFlag } from "#shared/utils/countries"
 
 interface Passport {
   id: string

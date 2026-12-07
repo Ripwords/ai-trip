@@ -15,7 +15,7 @@ import {
 import { feature } from "topojson-client"
 import type { Topology, GeometryCollection } from "topojson-specification"
 import worldTopoJson from "../data/countries-50m.json"
-import { countryByNumeric, countryByAlpha2, type CountryInfo } from "../data/countries"
+import { countryByNumeric, countryByAlpha2, type CountryInfo } from "#shared/utils/countries"
 import { latLngToVector3, GLOBE_RADIUS, type VisitType } from "../utils/globe-countries"
 import { geoEquirectangular, geoPath } from "d3-geo"
 import { drawFlatWorld } from "../utils/flat-world"

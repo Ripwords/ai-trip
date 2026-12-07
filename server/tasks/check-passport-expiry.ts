@@ -2,7 +2,7 @@ import { db } from "../db"
 import { userPassports, user } from "../db/schema"
 import { and, isNotNull, eq, lte, gt } from "drizzle-orm"
 import { sendPassportExpiryEmail } from "../lib/email"
-import { countries } from "../../app/data/countries"
+import { countries } from "#shared/utils/countries"
 import { EXPIRY_REMINDER_MILESTONES } from "../../app/utils/passport-renewal"
 import type { ExpiryReminderMilestone } from "../../app/utils/passport-renewal"
 

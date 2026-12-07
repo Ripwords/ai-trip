@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { countries, countryByAlpha2, countryFlag } from "../data/countries"
+import { countries, countryByAlpha2, countryFlag } from "#shared/utils/countries"
 
 const props = defineProps<{
   modelValue: string | null

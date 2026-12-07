@@ -15,7 +15,7 @@ import {
   ClampToEdgeWrapping,
 } from "three"
 import type { Mesh as ThreeMesh } from "three"
-import { getAirportCoordinates } from "../utils/airport-coordinates"
+import { getAirportCoordinates } from "#shared/utils/airport-coordinates"
 import { iataToCountry } from "../utils/iata-to-country"
 import { drawFlatWorld } from "../utils/flat-world"
 import { mapPalette } from "../utils/map-palette"

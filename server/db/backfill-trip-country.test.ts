@@ -3,7 +3,7 @@ import { describe, it } from "node:test"
 
 // Reproduce the parser inline (don't import the script — its top level runs
 // against the DB on load).
-import { countries } from "../../app/data/countries"
+import { countries } from "#shared/utils/countries"
 
 const NAME_ALIASES: Record<string, string> = {
   USA: "US",

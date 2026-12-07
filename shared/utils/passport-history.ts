@@ -1,5 +1,5 @@
-import { airportCoordinates } from "./airport-coordinates"
-import { countryByAlpha2, countryFlag } from "../data/countries"
+import { airportCoordinates } from "#shared/utils/airport-coordinates"
+import { countryByAlpha2, countryFlag } from "#shared/utils/countries"
 import { normalizeFlightStatus } from "#shared/utils/flight-status"
 
 export interface PassportFlight {

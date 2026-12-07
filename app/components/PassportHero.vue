@@ -2,12 +2,12 @@
 import { geoNaturalEarth1, geoPath } from "d3-geo"
 import { feature } from "topojson-client"
 import type { Topology, GeometryCollection } from "topojson-specification"
-import { buildPassportHistory } from "../utils/passport-history"
+import { buildPassportHistory } from "#shared/utils/passport-history"
 import type {
   PassportFlight,
   PassportRouteSegment,
   PassportVisitedCountry,
-} from "../utils/passport-history"
+} from "#shared/utils/passport-history"
 import worldTopoJson from "../data/countries-50m.json"
 
 const props = withDefaults(

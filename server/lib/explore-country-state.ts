@@ -1,4 +1,4 @@
-import { countryByAlpha2 } from "../../app/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { deriveTripStatus } from "../../shared/utils/trip-status"
 
 export interface ManualVisitedCountryRow {

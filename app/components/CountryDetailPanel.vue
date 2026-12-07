@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { countryFlag } from "../data/countries"
-import type { CountryInfo } from "../data/countries"
+import { countryFlag } from "#shared/utils/countries"
+import type { CountryInfo } from "#shared/utils/countries"
 import type { VisitType } from "./ScratchMap.vue"
 
 const props = defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { buildPassportHistory, splitYearChips } from "../utils/passport-history"
-import type { PassportFlight, PassportVisitedCountry } from "../utils/passport-history"
+import { buildPassportHistory, splitYearChips } from "#shared/utils/passport-history"
+import type { PassportFlight, PassportVisitedCountry } from "#shared/utils/passport-history"
 import type { RenewalPassport } from "../utils/passport-renewal"
 
 definePageMeta({ layout: "app" })

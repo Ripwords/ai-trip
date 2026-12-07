@@ -9,7 +9,7 @@ import {
   getPreTripCandidate,
   getTripJourneyKind,
 } from "../utils/dashboard-briefing"
-import type { PassportFlight, PassportVisitedCountry } from "../utils/passport-history"
+import type { PassportFlight, PassportVisitedCountry } from "#shared/utils/passport-history"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({

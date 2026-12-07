@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, lt, or } from "drizzle-orm"
-import { countryByAlpha2 } from "~/data/countries"
+import { countryByAlpha2 } from "#shared/utils/countries"
 import { db } from "../../db"
 import { trips, itineraryDays } from "../../db/schema"
 import { uuidParamsSchema, updateTripSchema } from "../../utils/schemas"

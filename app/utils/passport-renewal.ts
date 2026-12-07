@@ -1,4 +1,4 @@
-import { countryByAlpha2, countryFlag } from "../data/countries"
+import { countryByAlpha2, countryFlag } from "#shared/utils/countries"
 
 /** Milestones the expiry-reminder email fires on. Shared so the reminder and
  *  the UI can never drift apart on what counts as urgent. */

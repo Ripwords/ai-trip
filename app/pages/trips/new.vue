@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
 
-import { defaultTripCurrency } from "~/data/countries"
+import { defaultTripCurrency } from "#shared/utils/countries"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({

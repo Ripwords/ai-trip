@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { countryByAlpha2, countryFlag } from "../data/countries"
+import { countryByAlpha2, countryFlag } from "#shared/utils/countries"
 import { FOIL_COLORS, passportCoverDesign } from "../data/passport-covers"
 
 const props = withDefaults(defineProps<{ countryCode: string; width?: number }>(), { width: 46 })
