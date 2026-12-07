@@ -224,7 +224,7 @@ const dashboardBriefing = computed(() =>
       class="order-2 flex items-center justify-between gap-4 self-start rounded-full border border-sand-200 bg-white py-2 pr-3 pl-4 text-sm font-medium text-sand-800 transition hover:border-terra-300 focus-ring"
     >
       <span class="min-w-0">Your {{ seasonRecapYear }} in travel is ready</span>
-      <Icon name="lucide:arrow-right" class="h-4 w-4 shrink-0 text-terra-600" />
+      <Icon name="lucide:arrow-right" class="h-4 w-4 shrink-0 text-sand-500" />
     </NuxtLink>
 
     <hr class="order-4 border-t border-sand-200/70 dark:border-white/5" />

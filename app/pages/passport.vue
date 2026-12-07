@@ -128,10 +128,10 @@ const periodLabel = computed(() =>
     <NuxtLink
       v-if="recapYear != null"
       :to="`/recap/${recapYear}`"
-      class="group flex items-center justify-between gap-4 rounded-2xl border border-sand-200 bg-white p-5 transition hover:border-terra-300 focus-ring"
+      class="group flex items-center justify-between gap-4 rounded-2xl border border-sand-200 bg-white p-5 transition hover:border-sand-300 focus-ring"
     >
       <div class="min-w-0">
-        <p class="text-sm font-semibold tracking-[0.2em] text-terra-600">YEAR IN TRAVEL</p>
+        <p class="text-sm font-semibold tracking-[0.2em] text-sand-500">YEAR IN TRAVEL</p>
         <p class="mt-1 font-display text-xl text-sand-900">Your {{ recapYear }} in travel</p>
         <p class="mt-0.5 text-sm text-sand-600">See your year and share it as a boarding pass.</p>
       </div>

@@ -26,7 +26,7 @@ const stats = computed(() =>
     :aria-label="headline"
   >
     <div class="p-6 sm:p-8">
-      <p class="text-sm font-semibold tracking-[0.2em] text-terra-600">PLANTRIP · BOARDING PASS</p>
+      <p class="text-sm font-semibold tracking-[0.2em] text-sand-500">PLANTRIP · BOARDING PASS</p>
       <h1 class="mt-2 font-display text-3xl text-balance text-sand-900 sm:text-4xl">
         {{ headline }}
       </h1>
