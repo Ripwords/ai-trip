@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "bun:test"
 import { countries } from "#shared/utils/countries"
-import type { YearRecap } from "#shared/utils/recap"
-import { recapHeadline, renderRecapImage, type RecapFonts } from "./recap-image"
+import { recapHeadline, type YearRecap } from "#shared/utils/recap"
+import { renderRecapImage, type RecapFonts } from "./recap-image"
 
 const font = (weight: number) =>
   readFileSync(new URL(`../assets/fonts/dm-sans-${weight}.woff`, import.meta.url))

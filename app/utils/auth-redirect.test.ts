@@ -9,6 +9,17 @@ import {
 } from "./auth-redirect"
 
 describe("resolveAuthRedirect", () => {
+  it("leaves a public recap link open to signed-out visitors", () => {
+    assert.equal(
+      resolveAuthRedirect({
+        path: "/r/abcdefghijklmnopqrstuv",
+        isAuthenticated: false,
+        isServer: true,
+      }),
+      null,
+    )
+  })
+
   it("redirects unauthenticated users away from protected routes to /", () => {
     for (const path of [
       "/dashboard",
@@ -17,6 +28,7 @@ describe("resolveAuthRedirect", () => {
       "/settings",
       "/flights",
       "/passport",
+      "/recap/2026",
     ]) {
       assert.equal(
         resolveAuthRedirect({ path, isAuthenticated: false, isServer: true }),

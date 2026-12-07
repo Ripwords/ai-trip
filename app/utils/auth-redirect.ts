@@ -33,6 +33,7 @@ export const PROTECTED_PREFIXES: Readonly<Record<string, SignedOutDestination>> 
   "/settings": "landing",
   "/flights": "landing",
   "/passport": "landing",
+  "/recap": "landing",
   "/oauth/consent": "sign-in-and-return",
 }
 

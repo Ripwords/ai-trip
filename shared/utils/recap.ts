@@ -50,6 +50,9 @@ export interface YearRecap {
   daysAway: number
 }
 
+/** Longest display name a recap shows; longer input is cut, not rejected. */
+export const MAX_DISPLAY_NAME = 40
+
 const EARTH_CIRCUMFERENCE_KM = 40_075
 const CONNECTION_WINDOW_MS = 24 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -190,4 +193,20 @@ export function qualifyingYears(input: RecapInput, now: Date): number[] {
   }
   for (const f of flownFlights(input.flights, today)) years.add(yearOf(f.flightDate))
   return [...years].toSorted((a, b) => b - a)
+}
+
+export function recapHeadline(recap: YearRecap, displayName: string | null): string {
+  const name = displayName?.trim().slice(0, MAX_DISPLAY_NAME)
+  const subject = name ? `${name}'s ${recap.year}` : `My ${recap.year}`
+  return `${subject} in travel${recap.partial ? " so far" : ""}`
+}
+
+/** The year the dashboard promotes a recap for: December looks at this year, January at last. */
+export function recapSeasonYear(today: string): number | null {
+  const match = /^(\d{4})-(\d{2})/.exec(today)
+  if (!match) return null
+  const year = Number(match[1])
+  if (match[2] === "12") return year
+  if (match[2] === "01") return year - 1
+  return null
 }

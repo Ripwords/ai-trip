@@ -3,6 +3,7 @@ import { describe, it } from "bun:test"
 import {
   buildYearRecap,
   qualifyingYears,
+  recapSeasonYear,
   type RecapFlight,
   type RecapInput,
   type RecapTrip,
@@ -298,5 +299,14 @@ describe("qualifyingYears", () => {
       NOW,
     )
     assert.deepEqual(years, [2026, 2024])
+  })
+})
+
+describe("recapSeasonYear", () => {
+  it("offers this year in December and last year in January, nothing otherwise", () => {
+    assert.equal(recapSeasonYear("2026-12-07"), 2026)
+    assert.equal(recapSeasonYear("2027-01-20"), 2026)
+    assert.equal(recapSeasonYear("2026-06-01"), null)
+    assert.equal(recapSeasonYear(""), null)
   })
 })

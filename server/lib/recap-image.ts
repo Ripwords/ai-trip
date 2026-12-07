@@ -1,7 +1,7 @@
 import { Resvg } from "@resvg/resvg-js"
 import * as flagSvgs from "country-flag-icons/string/3x2"
 import satori from "satori"
-import type { YearRecap } from "#shared/utils/recap"
+import { recapHeadline, type YearRecap } from "#shared/utils/recap"
 
 /**
  * Draws a recap as a boarding pass: the 1200×630 link preview ("og") and the
@@ -28,8 +28,6 @@ const INK = "#1c1810"
 const MUTED = "#5b5851"
 const RULE = "#e6e0d6"
 const ACCENT = "#c34800"
-
-const MAX_NAME = 40
 
 type Style = Record<string, string | number>
 interface Node {
@@ -71,12 +69,6 @@ function stats(recap: YearRecap): { label: string; value: string }[] {
     { label: recap.daysAway === 1 ? "Day away" : "Days away", value: formatNumber(recap.daysAway) },
   ]
   return items.filter((s) => s.value !== "0")
-}
-
-export function recapHeadline(recap: YearRecap, displayName: string | null): string {
-  const name = displayName?.trim().slice(0, MAX_NAME)
-  const subject = name ? `${name}'s ${recap.year}` : `My ${recap.year}`
-  return `${subject} in travel${recap.partial ? " so far" : ""}`
 }
 
 function extras(recap: YearRecap): { label: string; value: string }[] {

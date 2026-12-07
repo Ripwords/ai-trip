@@ -90,6 +90,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **3D globe** — visited countries and flight paths (Three.js via TresJS)
 - **Scratch map** — travel history with layover-aware country detection
 - **Travel history** — flights, distance, and countries, filterable by year: the six most recent years as chips, older years under More years
+- **Year in travel** — a recap of any year with a trip or a flown flight, opened from the **Your <year> in travel** card on Travel history (and a link on the dashboard in December and January). It counts trips you own or edit (not ones you only view), countries, flights, km flown, days away, laps of the Earth and your longest flight. Countries come from those trips, from flights that land abroad (not your passport country, and not connections where you leave again within 24 hours), and from countries marked visited with a date in that year. The current year shows as "so far" and counts nights only up to today. **Save image** downloads a 1080×1920 story picture without sharing anything. **Share link** publishes a frozen copy at `/r/<token>` with a link-preview image; it shows totals, flags and the name you choose, never dates, airports or trip names. **Update shared recap** refreshes the copy behind the same link; **Stop sharing** deletes it, and sharing again gives a new link
 - **Dashboard summary** — next trip or flight countdown, with flights, countries, and distance travelled
 
 ### Navigation and settings

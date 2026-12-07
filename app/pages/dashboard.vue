@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { recapSeasonYear } from "#shared/utils/recap"
 import type {
   DashboardFlight,
   DashboardPassport,
@@ -85,6 +86,13 @@ watch(searchQuery, () => {
 
 // Next upcoming flight
 const today = useCalendarToday()
+
+// December and January: point at the year's recap, if that year has travel in it.
+const { data: recapYears } = useLazyFetch<{ years: number[] }>("/api/recap/years")
+const seasonRecapYear = computed(() => {
+  const year = recapSeasonYear(today.value)
+  return year != null && recapYears.value?.years.includes(year) ? year : null
+})
 interface FlightData {
   flightNumber: string
   flightDate: string
@@ -209,6 +217,15 @@ const dashboardBriefing = computed(() =>
       :visited-countries="visitedCountries ?? []"
       :variant="dashboardBriefing ? 'slim' : 'full'"
     />
+
+    <NuxtLink
+      v-if="seasonRecapYear != null"
+      :to="`/recap/${seasonRecapYear}`"
+      class="order-2 flex items-center justify-between gap-4 self-start rounded-full border border-sand-200 bg-white py-2 pr-3 pl-4 text-sm font-medium text-sand-800 transition hover:border-terra-300 focus-ring"
+    >
+      <span class="min-w-0">Your {{ seasonRecapYear }} in travel is ready</span>
+      <Icon name="lucide:arrow-right" class="h-4 w-4 shrink-0 text-terra-600" />
+    </NuxtLink>
 
     <hr class="order-4 border-t border-sand-200/70 dark:border-white/5" />
 

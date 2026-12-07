@@ -57,6 +57,16 @@ function selectOlderYear(event: Event) {
   if (value) selectedYear.value = Number(value)
 }
 
+// Recap years come from the server: they count Plantrip trips, which this
+// page's flight and country data cannot see.
+const { data: recapYears } = useLazyFetch<{ years: number[] }>("/api/recap/years")
+const recapYear = computed(() => {
+  const years = recapYears.value?.years ?? []
+  if (selectedYear.value != null)
+    return years.includes(selectedYear.value) ? selectedYear.value : null
+  return years[0] ?? null
+})
+
 const periodLabel = computed(() =>
   selectedYear.value == null ? "All time" : String(selectedYear.value),
 )
@@ -114,6 +124,22 @@ const periodLabel = computed(() =>
         </select>
       </div>
     </header>
+
+    <NuxtLink
+      v-if="recapYear != null"
+      :to="`/recap/${recapYear}`"
+      class="group flex items-center justify-between gap-4 rounded-2xl border border-sand-200 bg-white p-5 transition hover:border-terra-300 focus-ring"
+    >
+      <div class="min-w-0">
+        <p class="text-sm font-semibold tracking-[0.2em] text-terra-600">YEAR IN TRAVEL</p>
+        <p class="mt-1 font-display text-xl text-sand-900">Your {{ recapYear }} in travel</p>
+        <p class="mt-0.5 text-sm text-sand-600">See your year and share it as a boarding pass.</p>
+      </div>
+      <Icon
+        name="lucide:arrow-right"
+        class="h-5 w-5 shrink-0 text-sand-600 transition group-hover:translate-x-0.5"
+      />
+    </NuxtLink>
 
     <PassportRenewalPanel
       :passports="passportDocuments"

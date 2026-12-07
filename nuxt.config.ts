@@ -437,6 +437,13 @@ export default defineNuxtConfig({
         xssValidator: false,
       },
     },
+    // Recap images are rendered per request (satori + resvg), and link-preview
+    // crawlers fetch og.png from shared IPs; 60/min per IP covers both.
+    "/api/recap/**": {
+      security: {
+        rateLimiter: { tokensPerInterval: 60, interval: 60000 },
+      },
+    },
     "/api/visa/**": {
       security: {
         rateLimiter: { tokensPerInterval: 120, interval: 60000 },
