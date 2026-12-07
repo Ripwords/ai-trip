@@ -5,19 +5,19 @@ useSeoMeta({
   title: "Plan Your Trip with AI",
   description:
     "AI finds hidden gems, checks trip essentials before you fly, and keeps every itinerary editable.",
-  ogTitle: "AI Trip: Plan Your Trip with AI",
+  ogTitle: "Plantrip: Plan Your Trip with AI",
   ogDescription:
     "AI-powered travel planner with verified places, editable itineraries, and calm pre-trip briefings before you fly.",
 })
 
 useSchemaOrg([
   defineWebSite({
-    name: "AI Trip",
+    name: "Plantrip",
     description: "AI-powered travel itinerary planner with real places verified by Google Maps",
   }),
   defineWebPage({
     "@type": "WebPage",
-    name: "AI Trip: Plan Your Trip with AI",
+    name: "Plantrip: Plan Your Trip with AI",
     description:
       "AI-powered travel planner with verified places, editable itineraries, and calm pre-trip briefings before you fly.",
   }),

@@ -29,13 +29,13 @@ onMounted(() => {
       :class="{ 'app-splash-screen--leaving': leaving }"
       role="status"
       aria-live="polite"
-      aria-label="Loading AI Trip"
+      aria-label="Loading Plantrip"
     >
       <div class="app-splash-screen__mark">
-        <img src="/image.png" alt="AI Trip" class="app-splash-screen__logo" />
+        <img src="/image.png" alt="Plantrip" class="app-splash-screen__logo" />
       </div>
       <div class="app-splash-screen__copy">
-        <p class="app-splash-screen__title">AI Trip</p>
+        <p class="app-splash-screen__title">Plantrip</p>
         <div class="app-splash-screen__bar" aria-hidden="true">
           <span />
         </div>

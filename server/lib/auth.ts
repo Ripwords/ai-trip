@@ -62,7 +62,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.NUXT_PUBLIC_BETTER_AUTH_URL,
   basePath: AUTH_BASE_PATH,
-  appName: "AI Trip",
+  appName: "Plantrip",
   trustedOrigins: (() => {
     const origins = ["http://localhost:3000"]
     const baseUrl = process.env.NUXT_PUBLIC_BETTER_AUTH_URL

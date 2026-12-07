@@ -20,7 +20,7 @@ function getResend(): Resend {
   return _resend
 }
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "AI Trip <noreply@aitrip.app>"
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Plantrip <noreply@plantrip.my>"
 
 function formatTimeUntil(expiryDate: string): string {
   const now = new Date()
@@ -73,7 +73,7 @@ export async function sendPassportExpiryEmail(params: {
           View Passport Details
         </a>
         <p style="color: #89867e; font-size: 12px; margin-top: 24px;">
-          You're receiving this because you saved this passport in AI Trip.
+          You're receiving this because you saved this passport in Plantrip.
         </p>
       </div>
     `,

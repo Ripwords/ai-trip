@@ -6,7 +6,7 @@ definePageMeta({ layout: false })
 
 useSeoMeta({
   title: "Authorize app",
-  description: "Review what an app is asking to do with your AI Trip account.",
+  description: "Review what an app is asking to do with your Plantrip account.",
 })
 
 interface PublicClient {
@@ -111,7 +111,7 @@ async function decide(accept: boolean) {
         accept,
         message: humanMessage(
           err.data?.error_description,
-          "We couldn't reach AI Trip to record your decision. Check your connection and try again.",
+          "We couldn't reach Plantrip to record your decision. Check your connection and try again.",
         ),
       }
     }
@@ -123,7 +123,7 @@ async function decide(accept: boolean) {
   <div class="flex min-h-dvh flex-col items-center justify-center gap-8 bg-sand-50 px-4 py-12">
     <div class="flex items-center gap-2">
       <NuxtImg src="/image.png" alt="" class="h-8 w-8 rounded-lg" loading="eager" />
-      <span class="font-display text-lg text-sand-900">AI Trip</span>
+      <span class="font-display text-lg text-sand-900">Plantrip</span>
     </div>
 
     <div class="w-full max-w-md rounded-2xl border border-sand-200 bg-white p-6">
@@ -194,7 +194,7 @@ async function decide(accept: boolean) {
         <p class="mt-2 text-sm leading-relaxed text-sand-600">
           <span v-if="clientName" class="font-medium text-sand-900">{{ clientLabel }}</span>
           <span v-else class="break-all font-mono text-sand-900">{{ clientLabel }}</span>
-          is asking for access to your AI Trip account.
+          is asking for access to your Plantrip account.
         </p>
         <p v-if="accountEmail" class="mt-1 text-sm text-sand-500">
           Signed in as {{ accountEmail }}
@@ -227,7 +227,7 @@ async function decide(accept: boolean) {
           </li>
         </ul>
         <p v-else class="mt-3 text-sm text-sand-600">
-          This app asked for no permissions beyond confirming that you have an AI Trip account.
+          This app asked for no permissions beyond confirming that you have an Plantrip account.
         </p>
 
         <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row">

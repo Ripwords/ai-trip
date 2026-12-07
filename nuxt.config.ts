@@ -9,7 +9,7 @@ import { VERCEL_FUNCTION_MAX_DURATION_SECONDS } from "./server/utils/ai-credit-c
 export default defineNuxtConfig({
   site: {
     url: process.env.NUXT_PUBLIC_BETTER_AUTH_URL || "",
-    name: "AI Trip",
+    name: "Plantrip",
     description: "AI-powered travel itinerary planner with real places verified by Google Maps",
     defaultLocale: "en",
   },
@@ -31,7 +31,7 @@ export default defineNuxtConfig({
         },
         { name: "apple-mobile-web-app-capable", content: "yes" },
         { name: "mobile-web-app-capable", content: "yes" },
-        { name: "apple-mobile-web-app-title", content: "AI Trip" },
+        { name: "apple-mobile-web-app-title", content: "Plantrip" },
       ],
       link: [
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
@@ -192,8 +192,8 @@ export default defineNuxtConfig({
       overrideManifestIcons: true,
     },
     manifest: {
-      name: "AI Trip — Travel Planner",
-      short_name: "AI Trip",
+      name: "Plantrip — AI Travel Planner",
+      short_name: "Plantrip",
       description: "AI-powered travel itinerary planner with real places verified by Google Maps",
       theme_color: "#ffffff",
       background_color: "#f8f4ec",
@@ -340,7 +340,7 @@ export default defineNuxtConfig({
   schemaOrg: {
     identity: {
       type: "Organization",
-      name: "AI Trip",
+      name: "Plantrip",
       logo: "/image.png",
     },
   },

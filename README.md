@@ -1,8 +1,8 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="AI Trip — structured AI itineraries where every place is verified against Google Maps" width="100%" />
+  <img src=".github/assets/banner.png" alt="Plantrip — structured AI itineraries where every place is verified against Google Maps" width="100%" />
 </p>
 
-<h1 align="center">AI Trip</h1>
+<h1 align="center">Plantrip</h1>
 
 <p align="center">
   <strong>An AI travel planner that builds structured, editable itineraries — where every place is verified against Google Maps instead of invented by a language model.</strong>
@@ -35,7 +35,7 @@
 
 Ask a chatbot to plan a trip and it will happily invent a restaurant that closed in 2019, put a museum on the wrong side of the city, and schedule two hours of walking between lunch and a 14:00 reservation. The output looks great and falls apart the moment you try to use it.
 
-AI Trip inverts that. The model is only allowed to **propose candidates**; everything a traveller actually sees is resolved through Google Places first:
+Plantrip inverts that. The model is only allowed to **propose candidates**; everything a traveller actually sees is resolved through Google Places first:
 
 ```
 User prompt → sanitize → classify intent → generate candidates
@@ -169,7 +169,7 @@ NUXT_PRIVATE_GOOGLE_MAPS_API_KEY=your-server-maps-key
 
 # Email
 RESEND_API_KEY=re_xxxxx
-RESEND_FROM_EMAIL=AI Trip <noreply@yourdomain.com>
+RESEND_FROM_EMAIL=Plantrip <noreply@yourdomain.com>
 
 # Encryption for passports and confirmation numbers
 ENCRYPTION_KEY=                  # openssl rand -base64 32
@@ -265,7 +265,7 @@ ai-trip/
 
 ## AI Pipeline
 
-AI Trip is an **intent engine**, not a chatbot. A natural language request is classified into a structured operation, and each operation has a deterministic handler.
+Plantrip is an **intent engine**, not a chatbot. A natural language request is classified into a structured operation, and each operation has a deterministic handler.
 
 ### Intent types
 

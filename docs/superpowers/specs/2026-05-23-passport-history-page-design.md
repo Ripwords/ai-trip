@@ -105,7 +105,7 @@ Gradient treatment:
 - Use a restrained linear gradient close to `#33211d -> #1d2d2b -> #131815`
 - Terra/orange accent for small uppercase labels and route emphasis
 - Warm translucent paper panels for metric cards
-- Avoid purple Flighty styling; this should feel native to AI Trip
+- Avoid purple Flighty styling; this should feel native to Plantrip
 
 Route map:
 

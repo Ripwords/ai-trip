@@ -30,7 +30,7 @@ const code = computed(() => {
  * rather than showing someone a raw `error_description` from upstream.
  */
 const MESSAGES: Readonly<Record<string, string>> = {
-  access_denied: "You cancelled the sign-in, so nothing was shared with AI Trip.",
+  access_denied: "You cancelled the sign-in, so nothing was shared with Plantrip.",
   state_not_found: "That sign-in took too long to come back. Starting again should work.",
   invalid_callback_request: "That sign-in took too long to come back. Starting again should work.",
   no_code: "Google didn't send us back what we needed. Please try again.",
@@ -40,7 +40,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   email_not_verified: "Google hasn't verified that email address, so we can't sign you in with it.",
   email_does_not_match: "That Google account uses a different email than the one on file.",
   account_already_linked_to_different_user:
-    "That Google account is already linked to another AI Trip account.",
+    "That Google account is already linked to another Plantrip account.",
   unable_to_link_account: "We couldn't link that Google account. Please try again.",
   signup_disabled: "New accounts aren't open right now.",
 }
@@ -55,8 +55,8 @@ const message = computed(
 <template>
   <div class="flex min-h-dvh flex-col items-center justify-center gap-8 bg-sand-50 px-4 py-12">
     <NuxtLink to="/" class="flex min-h-11 items-center gap-2">
-      <NuxtImg src="/image.png" alt="AI Trip" class="h-8 w-8 rounded-lg" loading="eager" />
-      <span class="font-display text-lg text-sand-900">AI Trip</span>
+      <NuxtImg src="/image.png" alt="Plantrip" class="h-8 w-8 rounded-lg" loading="eager" />
+      <span class="font-display text-lg text-sand-900">Plantrip</span>
     </NuxtLink>
 
     <div class="w-full max-w-sm rounded-2xl border border-sand-200 bg-white p-6 text-center">

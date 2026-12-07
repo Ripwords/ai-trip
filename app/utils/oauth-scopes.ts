@@ -32,7 +32,7 @@ export const OAUTH_SCOPES: Record<string, OAuthScopeDescriptor> = {
   },
   email: {
     label: "See your email address",
-    description: "The address on your AI Trip account. It cannot send mail as you.",
+    description: "The address on your Plantrip account. It cannot send mail as you.",
     sensitive: false,
   },
   offline_access: {
@@ -66,7 +66,7 @@ export function describeScope(scope: string): OAuthScopeDescriptor {
   return {
     label: trimmed || "Unnamed permission",
     description:
-      "AI Trip does not recognise this permission, so it cannot say what it grants. Only continue if you trust this app.",
+      "Plantrip does not recognise this permission, so it cannot say what it grants. Only continue if you trust this app.",
     sensitive: true,
   }
 }

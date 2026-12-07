@@ -29,8 +29,8 @@ function signInWithGoogle() {
     <header class="glass sticky top-0 z-50 border-b border-sand-200/50">
       <nav class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
         <NuxtLink to="/" class="flex min-h-11 items-center gap-2">
-          <NuxtImg src="/image.png" alt="AI Trip" class="h-8 w-8 rounded-lg" loading="eager" />
-          <span class="font-display text-lg whitespace-nowrap text-sand-900">AI Trip</span>
+          <NuxtImg src="/image.png" alt="Plantrip" class="h-8 w-8 rounded-lg" loading="eager" />
+          <span class="font-display text-lg whitespace-nowrap text-sand-900">Plantrip</span>
         </NuxtLink>
         <div class="flex items-center gap-2 sm:gap-3">
           <ClientOnly>
@@ -109,7 +109,7 @@ function signInWithGoogle() {
     </main>
     <footer class="border-t border-sand-200/50 py-6 text-center text-xs text-sand-400">
       <div class="mx-auto max-w-7xl px-6">
-        &copy; {{ new Date().getFullYear() }} AI Trip. AI-powered travel planning with Google Maps
+        &copy; {{ new Date().getFullYear() }} Plantrip. AI-powered travel planning with Google Maps
         verified places.
       </div>
     </footer>

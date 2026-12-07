@@ -18,7 +18,7 @@ describe("PWA launch shell", () => {
     assert.match(nuxtConfigSource, /name:\s*"mobile-web-app-capable"[\s\S]*?content:\s*"yes"/)
     assert.match(
       nuxtConfigSource,
-      /name:\s*"apple-mobile-web-app-title"[\s\S]*?content:\s*"AI Trip"/,
+      /name:\s*"apple-mobile-web-app-title"[\s\S]*?content:\s*"Plantrip"/,
     )
   })
 

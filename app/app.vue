@@ -2,14 +2,14 @@
 useHead({
   titleTemplate: "%s %separator %siteName",
   templateParams: {
-    siteName: "AI Trip",
+    siteName: "Plantrip",
     separator: "·",
   },
 })
 
 useSeoMeta({
   ogType: "website",
-  ogSiteName: "AI Trip",
+  ogSiteName: "Plantrip",
   twitterCard: "summary_large_image",
 })
 </script>

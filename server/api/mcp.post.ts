@@ -4,7 +4,7 @@ import { requireMcpAuth } from "@better-auth/mcp"
 import { auth, MCP_RESOURCE } from "../lib/auth"
 import { MCP_SCOPES, MCP_TOOLS } from "../lib/mcp-tools"
 
-const SERVER_INFO = { name: "ai-trip", version: "1.0.0" }
+const SERVER_INFO = { name: "plantrip", version: "1.0.0" }
 
 /** RFC 6749 `scope`: a space-delimited list, or nothing we can read. */
 function grantedScopes(claim: unknown): Set<string> {

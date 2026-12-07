@@ -8,7 +8,7 @@ definePageMeta({ layout: false })
 
 useSeoMeta({
   title: "Sign in",
-  description: "Sign in to AI Trip to plan and manage your trips.",
+  description: "Sign in to Plantrip to plan and manage your trips.",
 })
 
 const route = useRoute()
@@ -19,7 +19,7 @@ const heading = computed(() =>
 )
 const blurb = computed(() =>
   carriesAuthorization.value
-    ? "An app is asking to connect to your AI Trip account. Sign in first, then you can review what it wants."
+    ? "An app is asking to connect to your Plantrip account. Sign in first, then you can review what it wants."
     : "Sign in to plan and manage your trips.",
 )
 
@@ -41,8 +41,8 @@ function signInWithGoogle() {
 <template>
   <div class="flex min-h-dvh flex-col items-center justify-center gap-8 bg-sand-50 px-4 py-12">
     <NuxtLink to="/" class="flex min-h-11 items-center gap-2">
-      <NuxtImg src="/image.png" alt="AI Trip" class="h-8 w-8 rounded-lg" loading="eager" />
-      <span class="font-display text-lg text-sand-900">AI Trip</span>
+      <NuxtImg src="/image.png" alt="Plantrip" class="h-8 w-8 rounded-lg" loading="eager" />
+      <span class="font-display text-lg text-sand-900">Plantrip</span>
     </NuxtLink>
 
     <div class="w-full max-w-sm rounded-2xl border border-sand-200 bg-white p-6 text-center">

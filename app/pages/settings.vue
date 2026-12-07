@@ -2,7 +2,7 @@
 definePageMeta({ layout: "app" })
 useSeoMeta({
   title: "Settings",
-  description: "Manage your AI Trip account settings and preferences.",
+  description: "Manage your Plantrip account settings and preferences.",
 })
 
 import { authClient } from "../lib/auth-client"
