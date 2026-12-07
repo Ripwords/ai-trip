@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { db } from "../db"
 import { flights, tripMembers, trips, userProfiles, visitedCountries } from "../db/schema"
 import type { RecapInput, RecapTrip } from "#shared/utils/recap"
@@ -11,7 +11,7 @@ function isRole(role: string): role is RecapTrip["role"] {
 // An unknown role grants the least: it never counts as travelling.
 const asRole = (role: string): RecapTrip["role"] => (isRole(role) ? role : "viewer")
 
-/** Everything `buildYearRecap` needs for one user, read in four queries. */
+/** Everything `buildYearRecap` needs for one user, read in one parallel batch of queries. */
 export async function loadRecapInput(userId: string): Promise<RecapInput> {
   const tripColumns = {
     id: trips.id,
@@ -20,11 +20,13 @@ export async function loadRecapInput(userId: string): Promise<RecapInput> {
     countryCode: trips.countryCode,
     status: trips.status,
   }
-  const [owned, memberships, flightRows, visited, profile] = await Promise.all([
+  // One parallel batch: member trips are joined in, not fetched in a second round trip.
+  const [owned, memberTrips, flightRows, visited, profile] = await Promise.all([
     db.select(tripColumns).from(trips).where(eq(trips.userId, userId)),
     db
-      .select({ tripId: tripMembers.tripId, role: tripMembers.role })
+      .select({ ...tripColumns, role: tripMembers.role })
       .from(tripMembers)
+      .innerJoin(trips, eq(trips.id, tripMembers.tripId))
       .where(and(eq(tripMembers.userId, userId), eq(tripMembers.status, "active"))),
     db
       .select({
@@ -55,19 +57,13 @@ export async function loadRecapInput(userId: string): Promise<RecapInput> {
     }),
   ])
 
-  const roleByTrip = new Map(memberships.map((m) => [m.tripId, asRole(m.role)]))
-  const memberTrips =
-    roleByTrip.size === 0
-      ? []
-      : await db
-          .select(tripColumns)
-          .from(trips)
-          .where(inArray(trips.id, [...roleByTrip.keys()]))
-
+  const ownedIds = new Set(owned.map((t) => t.id))
   return {
     trips: [
       ...owned.map((t) => ({ ...t, role: "owner" as const })),
-      ...memberTrips.map((t) => ({ ...t, role: roleByTrip.get(t.id) ?? ("viewer" as const) })),
+      ...memberTrips
+        .filter((t) => !ownedIds.has(t.id))
+        .map((t) => ({ ...t, role: asRole(t.role) })),
     ],
     flights: flightRows.map((f) => ({
       ...f,

@@ -53,6 +53,14 @@ export interface YearRecap {
 /** Longest display name a recap shows; longer input is cut, not rejected. */
 export const MAX_DISPLAY_NAME = 40
 
+/** What the owner's recap page loads: every year at once, so switching years is instant. */
+export interface RecapOverview {
+  /** Newest first. */
+  years: number[]
+  recaps: Record<number, YearRecap>
+  shares: Record<number, { url: string; displayName: string | null }>
+}
+
 const EARTH_CIRCUMFERENCE_KM = 40_075
 const CONNECTION_WINDOW_MS = 24 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
