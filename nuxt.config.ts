@@ -426,6 +426,17 @@ export default defineNuxtConfig({
         rateLimiter: { tokensPerInterval: 600, interval: 60000 },
       },
     },
+    // Calendar subscriptions are fetched by Google/Apple/Microsoft servers, not
+    // by browsers, and the limiter keys on ip + rule. Every Plantrip user who
+    // subscribes in Google Calendar shares Google's few fetcher IPs, so a tight
+    // limit here 429s everyone's feed at once. The 256-bit token makes a
+    // generous limit safe against guessing.
+    "/api/calendar/**": {
+      security: {
+        rateLimiter: { tokensPerInterval: 600, interval: 60000 },
+        xssValidator: false,
+      },
+    },
     "/api/visa/**": {
       security: {
         rateLimiter: { tokensPerInterval: 120, interval: 60000 },

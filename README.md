@@ -95,6 +95,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 ### Navigation and settings
 
 - **Main navigation** — the desktop header and the mobile tab bar carry the same sections: Trips, Explore, Flights, and Travel history (your flights and countries over time). "Passport" refers only to identity documents, kept under Settings › Passports; the visa selector on Explore is labelled Nationality
+- **Calendar feed** — off until you choose **Turn on calendar feed** under Settings › Calendar. It gives you a private subscription link for Google Calendar (**Add to Google Calendar**), Apple Calendar or Outlook (**Apple or Outlook**, or paste the copied link). The feed carries your own flights, each hotel stay as one all-day event, and bookings that have a start time. It covers trips you own or belong to from the past 12 months onward. It leaves out activities, cancelled bookings, other members' flights and confirmation numbers. **Reset link** replaces the link and the old one stops working at once. **Turn off** removes it. Calendar apps decide how often they re-check the link: Google can take several hours to show a change
 - **Theme** — set Light, Dark, or System under Settings › Theme; it is the only theme control once you are signed in (the public pages keep a quick toggle in their header)
 
 ### Progressive Web App
