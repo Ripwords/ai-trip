@@ -30,25 +30,25 @@ link previews in chats and social feeds, and Instagram stories.
 
 ## What a recap contains
 
-| Stat | Source |
-| --- | --- |
-| Trips | Plantrip trips the user owns or is an active **owner/editor** member of (viewers are followers, not travellers), not cancelled, overlapping the year, whose start date has passed |
+| Stat                  | Source                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Trips                 | Plantrip trips the user owns or is an active **owner/editor** member of (viewers are followers, not travellers), not cancelled, overlapping the year, whose start date has passed                                                                                                                                                                                              |
 | Countries, with flags | Union of: those trips' `countryCode`; arrival countries of the year's flown flights (`iata-country-map`), **excluding** the user's `user_profiles.nationality` country and **excluding layovers** (an arrival followed by the user's next departure from that same country within 24 hours); `visited_countries` rows with `visitedAt` in the year and `visitType = "visited"` |
-| Flights | Flown flights in the year (the `buildPassportHistory` rules: not cancelled, not in the future) |
-| Distance | `buildPassportHistory(...).totalDistanceKm` for the year, also expressed as "N× around the Earth" (40,075 km) when ≥ 0.5 |
-| Longest flight | Distance only ("Longest flight: 9,350 km"), no route, because the route names airports |
-| Days away | Distinct nights inside counted trips that fall within the year **and before today**, so a current-year recap never claims nights not yet travelled |
-| Display name | The user's first name, editable before sharing, can be blank |
+| Flights               | Flown flights in the year (the `buildPassportHistory` rules: not cancelled, not in the future)                                                                                                                                                                                                                                                                                 |
+| Distance              | `buildPassportHistory(...).totalDistanceKm` for the year, also expressed as "N× around the Earth" (40,075 km) when ≥ 0.5                                                                                                                                                                                                                                                       |
+| Longest flight        | Distance only ("Longest flight: 9,350 km"), no route, because the route names airports                                                                                                                                                                                                                                                                                         |
+| Days away             | Distinct nights inside counted trips that fall within the year **and before today**, so a current-year recap never claims nights not yet travelled                                                                                                                                                                                                                             |
+| Display name          | The user's first name, editable before sharing, can be blank                                                                                                                                                                                                                                                                                                                   |
 
 A year qualifies for a recap when it has at least one trip or one flown flight.
 
 ## Approaches considered
 
-| Approach | Trade-off | Verdict |
-| --- | --- | --- |
+| Approach                                                                                        | Trade-off                                                                                                                                                                            | Verdict    |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
 | **Server-rendered images with satori** (already a dependency via `@nuxtjs/seo` / nuxt-og-image) | Same template feeds the link preview and the story PNG, fonts are under our control, works for crawlers. Satori supports a CSS subset, so the card design is constrained to flexbox. | **Chosen** |
-| Client-side DOM-to-canvas (html2canvas and similar) | No link preview for crawlers at all, and fonts/emoji flags render inconsistently across browsers. | Rejected |
-| Page only, no image | Cheapest, but Instagram stories need an image, and that is half of the reason to build it. | Rejected |
+| Client-side DOM-to-canvas (html2canvas and similar)                                             | No link preview for crawlers at all, and fonts/emoji flags render inconsistently across browsers.                                                                                    | Rejected   |
+| Page only, no image                                                                             | Cheapest, but Instagram stories need an image, and that is half of the reason to build it.                                                                                           | Rejected   |
 
 ### Snapshot vs live
 
