@@ -1,7 +1,20 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { DEFAULT_DESIGN, hasCuratedCover, passportCoverDesign } from "./passport-covers"
+import { countries } from "#shared/utils/countries"
+import {
+  DEFAULT_DESIGN,
+  NO_PASSPORT,
+  hasCuratedCover,
+  passportCoverDesign,
+} from "./passport-covers"
+
+/** Which channel dominates a #rrggbb colour, enough to tell red from blue from green. */
+function hue(hex: string): "red" | "green" | "blue" {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  if (r >= g && r >= b) return "red"
+  return g >= b ? "green" : "blue"
+}
 
 describe("passport cover designs", () => {
   it("applies the EU burgundy standard to member states", () => {
@@ -35,6 +48,30 @@ describe("passport cover designs", () => {
   it("is case insensitive", () => {
     assert.deepEqual(passportCoverDesign("jp"), passportCoverDesign("JP"))
     assert.equal(hasCuratedCover("jp"), true)
+  })
+
+  it("draws Malaysia's passport red, not navy", () => {
+    assert.equal(hue(passportCoverDesign("MY").cover), "red")
+  })
+
+  it("follows the researched colour families where the old table was wrong", () => {
+    assert.equal(hue(passportCoverDesign("VN").cover), "blue") // navy since 2022
+    assert.equal(hue(passportCoverDesign("EG").cover), "green")
+    assert.equal(hue(passportCoverDesign("TW").cover), "green")
+    assert.equal(hue(passportCoverDesign("NG").cover), "green")
+    assert.equal(hue(passportCoverDesign("NO").cover), "red")
+  })
+
+  it("has a researched cover for every passport-issuing country in the country list", () => {
+    const missing = countries
+      .map((c) => c.alpha2)
+      .filter((code) => !NO_PASSPORT.has(code) && !hasCuratedCover(code))
+    assert.deepEqual(missing, [])
+  })
+
+  it("draws territories with the passport they actually carry", () => {
+    assert.deepEqual(passportCoverDesign("PR"), passportCoverDesign("US"))
+    assert.deepEqual(passportCoverDesign("CK"), passportCoverDesign("NZ"))
   })
 
   it("always returns a usable colour and foil", () => {
