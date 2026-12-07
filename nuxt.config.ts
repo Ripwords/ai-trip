@@ -444,6 +444,13 @@ export default defineNuxtConfig({
         rateLimiter: { tokensPerInterval: 60, interval: 60000 },
       },
     },
+    // Each copy writes a whole trip (days, activities, segments); nobody copies
+    // ten trips a minute by hand.
+    "/api/shared/*/copy": {
+      security: {
+        rateLimiter: { tokensPerInterval: 10, interval: 60000 },
+      },
+    },
     "/api/visa/**": {
       security: {
         rateLimiter: { tokensPerInterval: 120, interval: 60000 },

@@ -57,6 +57,8 @@ export interface TripResponse {
   shareToken: string | null
   /** When the public link stops working (ISO); past it, the trip is not shared. */
   shareExpiresAt?: string | null
+  /** Copied from someone else's shared link; the source is never named. */
+  copiedFromShared?: boolean
   preferences: {
     budget?: string
     pace?: string

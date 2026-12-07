@@ -21,9 +21,12 @@ export default defineEventHandler(async (event) => {
   )
 
   // shareToken is owner-only — anyone else holding it can mint /shared/<token>.
+  // The source of a copied trip belongs to someone else: say only that it was copied.
+  const { copiedFromTripId, ...rest } = trip
   return {
-    ...trip,
+    ...rest,
     _role: access.role,
     shareToken: access.role === "owner" ? trip.shareToken : null,
+    copiedFromShared: copiedFromTripId !== null,
   }
 })

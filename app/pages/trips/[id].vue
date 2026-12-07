@@ -1555,8 +1555,9 @@ if (import.meta.client) {
     if (showMoreMenu.value && !target.closest(".relative")) {
       showMoreMenu.value = false
     }
-    if (showShareMenu.value && !target.closest(".relative")) {
+    if ((showShareMenu.value || showShareChoice.value) && !target.closest(".relative")) {
       showShareMenu.value = false
+      showShareChoice.value = false
     }
   })
 }
@@ -1571,20 +1572,24 @@ const shareActive = computed(() =>
 )
 const shareExpiryLabel = computed(() => {
   const expiresAt = trip.value?.shareExpiresAt
-  return shareActive.value && expiresAt
+  if (!shareActive.value) return ""
+  return expiresAt
     ? `Link expires ${dayjs(expiresAt).format("MMM D, YYYY")}`
-    : ""
+    : "Link works until you revoke it"
 })
 
-async function handleToggleShare() {
+const showShareChoice = ref(false)
+
+async function handleToggleShare(expiry: "30d" | "never" = "30d") {
   shareLoading.value = true
+  showShareChoice.value = false
   const wasActive = shareActive.value
   try {
-    let result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST" })
+    let result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
     // The endpoint toggles on the stored token. If that token had expired, the
     // first call only cleared it; the owner asked for a working link, so ask again.
     if (!wasActive && !result.shared) {
-      result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST" })
+      result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
     }
     await refresh()
     if (result.shared && result.shareToken) {
@@ -1679,9 +1684,14 @@ async function recomputeSegments(dayId: string) {
           >
             <Icon name="lucide:arrow-left" class="h-5 w-5" />
           </NuxtLink>
-          <h1 class="min-w-0 truncate font-display text-2xl text-sand-900 sm:text-3xl">
-            {{ tripDisplayName }}
-          </h1>
+          <div class="min-w-0">
+            <h1 class="truncate font-display text-2xl text-sand-900 sm:text-3xl">
+              {{ tripDisplayName }}
+            </h1>
+            <p v-if="trip?.copiedFromShared" class="text-sm text-sand-500">
+              Copied from a shared trip
+            </p>
+          </div>
         </div>
 
         <div class="flex shrink-0 items-center gap-0.5">
@@ -1697,21 +1707,52 @@ async function recomputeSegments(dayId: string) {
           </button>
 
           <template v-if="tripRole === 'owner'">
-            <button
-              v-if="!shareActive"
-              type="button"
-              :disabled="shareLoading"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-800 disabled:opacity-50 focus-ring"
-              title="Generate share link"
-              aria-label="Generate share link"
-              @click="handleToggleShare"
-            >
-              <Icon
-                :name="shareLoading ? 'lucide:loader' : 'lucide:share-2'"
-                class="h-4 w-4"
-                :class="{ 'animate-spin': shareLoading }"
-              />
-            </button>
+            <div v-if="!shareActive" class="relative">
+              <button
+                type="button"
+                :disabled="shareLoading"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-800 disabled:opacity-50 focus-ring"
+                title="Share a link"
+                aria-label="Share a link"
+                aria-haspopup="menu"
+                :aria-expanded="showShareChoice"
+                @click="showShareChoice = !showShareChoice"
+              >
+                <Icon
+                  :name="shareLoading ? 'lucide:loader' : 'lucide:share-2'"
+                  class="h-4 w-4"
+                  :class="{ 'animate-spin': shareLoading }"
+                />
+              </button>
+              <div
+                v-if="showShareChoice"
+                role="menu"
+                class="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
+              >
+                <p class="border-b border-sand-100 px-3 pb-2 pt-1.5 text-sm text-sand-600">
+                  Anyone with the link can view and copy this trip. Notes, costs, hotels and
+                  bookings stay private.
+                </p>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50"
+                  @click="handleToggleShare('30d')"
+                >
+                  <Icon name="lucide:clock" class="h-4 w-4 text-sand-400" />
+                  Share for 30 days
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50"
+                  @click="handleToggleShare('never')"
+                >
+                  <Icon name="lucide:infinity" class="h-4 w-4 text-sand-400" />
+                  Share until I revoke it
+                </button>
+              </div>
+            </div>
             <div v-else class="relative">
               <button
                 type="button"
@@ -1734,11 +1775,11 @@ async function recomputeSegments(dayId: string) {
               >
                 <div
                   v-if="showShareMenu"
-                  class="absolute right-0 top-full z-20 mt-1 w-52 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
+                  class="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
                 >
                   <p
                     v-if="shareExpiryLabel"
-                    class="border-b border-sand-100 px-3 pb-2 pt-1.5 text-xs text-sand-500"
+                    class="border-b border-sand-100 px-3 pb-2 pt-1.5 text-sm text-sand-500"
                   >
                     {{ shareExpiryLabel }}
                   </p>

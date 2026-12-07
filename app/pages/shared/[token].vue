@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { authClient } from "../../lib/auth-client"
+import { RETURN_TO_PARAM } from "../../utils/auth-redirect"
 definePageMeta({ layout: "default" })
 
 interface SharedActivity {
@@ -37,6 +39,18 @@ const token = route.params.token as string
 
 const { data: trip, error } = useLazyFetch<SharedTrip>(`/api/shared/${token}`)
 
+// Copying needs an account. Signed-out visitors sign in and come back with
+// ?copy=1, which reopens the dialog so they land where they left off.
+const { data: session } = await authClient.useSession(useFetch)
+const signedIn = computed(() => !!session.value?.user)
+const copyOpen = ref(false)
+const signInToCopy = computed(
+  () => `/sign-in?${RETURN_TO_PARAM}=${encodeURIComponent(`/shared/${token}?copy=1`)}`,
+)
+onMounted(() => {
+  if (route.query.copy === "1" && signedIn.value) copyOpen.value = true
+})
+
 const sharedTitle = computed(() =>
   trip.value ? `${trip.value.destination}: Shared Trip` : "Shared Trip",
 )
@@ -51,6 +65,9 @@ useSeoMeta({
   description: sharedDescription,
   ogTitle: sharedTitle,
   ogDescription: sharedDescription,
+  // Reachable by link only. noindex rather than a robots.txt block: link
+  // previews (X in particular) refuse to fetch pages robots.txt disallows.
+  robots: "noindex, nofollow",
 })
 
 useSchemaOrg([
@@ -167,6 +184,32 @@ function mapsLinkFor(activity: SharedActivity): string {
         >
           {{ getTripStatus(trip.startDate, trip.endDate, trip.status).label }}
         </span>
+        <div class="mt-4 flex justify-center">
+          <button
+            v-if="signedIn"
+            type="button"
+            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+            @click="copyOpen = true"
+          >
+            <Icon name="lucide:copy-plus" class="h-4 w-4" />
+            Copy this trip
+          </button>
+          <NuxtLink
+            v-else
+            :to="signInToCopy"
+            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+          >
+            <Icon name="lucide:copy-plus" class="h-4 w-4" />
+            Sign in to copy this trip
+          </NuxtLink>
+        </div>
+        <CopyTripModal
+          :open="copyOpen"
+          :token="token"
+          :day-count="sortedDays.length"
+          :destination="trip.destination"
+          @close="copyOpen = false"
+        />
       </div>
 
       <!-- Day tabs -->

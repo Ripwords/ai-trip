@@ -66,7 +66,8 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Inline comments** — a **Comments** button under each activity on group trips opens its thread; viewers can comment too
 - **Participant tracking** — mark who is attending what, from **Assign people** in an activity card's actions menu (the ⋯ button, which also holds Edit and Delete)
 - **Audit trail** — every trip mutation logged with actor, action, and metadata
-- **Shareable links** — public read-only itinerary view via share token. A link lasts 30 days; the share menu shows its expiry date, and once it lapses the trip shows as not shared so the owner can create a fresh link
+- **Shareable links** — the owner opens the share button on a trip and picks **Share for 30 days** or **Share until I revoke it**; the link is copied to the clipboard. The share menu shows when a 30-day link expires (or that it lasts until revoked), and once a link lapses the trip shows as not shared so the owner can create a fresh one. The shared page at `/shared/<token>` shows days and places only, never hotels, notes, costs or bookings. Shared trip and recap pages carry `noindex`, so they are reachable by link only and never appear in search results
+- **Copy a shared trip** — anyone with a live share link can press **Copy this trip** (signed-out visitors sign in first and return to the page) and pick their first day. They get their own editable trip with every day and place shifted to start on that date. Notes, real spend, cost estimates, hotels, bookings, members and expenses stay with the original. The copy says "Copied from a shared trip" under its title and never names the owner; copies count toward the 50-trip limit
 
 ### Travel documents
 
@@ -313,14 +314,15 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 
 ### Trips
 
-| Method   | Endpoint               | Description                                   |
-| -------- | ---------------------- | --------------------------------------------- |
-| `GET`    | `/api/trips`           | List the user's trips                         |
-| `POST`   | `/api/trips`           | Create a trip (auto-generates itinerary days) |
-| `GET`    | `/api/trips/:id`       | Trip details                                  |
-| `PUT`    | `/api/trips/:id`       | Update a trip                                 |
-| `DELETE` | `/api/trips/:id`       | Delete a trip                                 |
-| `POST`   | `/api/trips/:id/share` | Generate a share token                        |
+| Method   | Endpoint                  | Description                                   |
+| -------- | ------------------------- | --------------------------------------------- |
+| `GET`    | `/api/trips`              | List the user's trips                         |
+| `POST`   | `/api/trips`              | Create a trip (auto-generates itinerary days) |
+| `GET`    | `/api/trips/:id`          | Trip details                                  |
+| `PUT`    | `/api/trips/:id`          | Update a trip                                 |
+| `DELETE` | `/api/trips/:id`          | Delete a trip                                 |
+| `POST`   | `/api/trips/:id/share`    | Generate a share token                        |
+| `POST`   | `/api/shared/:token/copy` | Copy a shared trip to your account            |
 
 ### Itinerary
 

@@ -43,7 +43,7 @@ interface ShareResponse {
 const toggle = (await import("../api/trips/[id]/share.post"))
   .default as unknown as Handler<ShareResponse>
 
-const event = () => makeEvent({ userId: OWNER, params: { id: TRIP } })
+const event = (body?: unknown) => makeEvent({ userId: OWNER, params: { id: TRIP }, body })
 
 beforeEach(() => {
   installNitroGlobals()
@@ -85,5 +85,27 @@ describe("POST share toggle (B17)", () => {
     const res = await toggle(event())
     assert.equal(res.shared, true)
     assert.equal(res.expiresAt, stored.shareExpiresAt?.toISOString())
+  })
+
+  it("shares with no expiry when the owner asks for it", async () => {
+    stored = { shareToken: null, shareExpiresAt: null }
+    const res = await toggle(event({ expiry: "never" }))
+    assert.equal(res.shared, true)
+    assert.equal(res.expiresAt, null)
+    assert.deepEqual(stored.shareExpiresAt, null)
+    assert.ok(stored.shareToken)
+  })
+
+  it("defaults to a 30-day link when no expiry is chosen", async () => {
+    stored = { shareToken: null, shareExpiresAt: null }
+    const res = await toggle(event({}))
+    assert.ok(res.expiresAt)
+    const days = (new Date(res.expiresAt).getTime() - Date.now()) / DAY_MS
+    assert.ok(days > 29.9 && days <= 30, String(days))
+  })
+
+  it("rejects an unknown expiry choice", async () => {
+    stored = { shareToken: null, shareExpiresAt: null }
+    await assert.rejects(toggle(event({ expiry: "forever-ish" })))
   })
 })

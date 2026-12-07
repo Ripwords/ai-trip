@@ -40,7 +40,7 @@ useSeoMeta({
   ogImageHeight: 630,
   ogImageAlt: headline,
   twitterCard: "summary_large_image",
-  robots: "noindex",
+  robots: "noindex, nofollow",
 })
 </script>
 

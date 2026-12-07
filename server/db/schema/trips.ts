@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   pgTable,
   text,
   timestamp,
@@ -49,6 +50,14 @@ export const trips = pgTable(
     shareToken: uuid("share_token"),
     shareExpiresAt: timestamp("share_expires_at", { mode: "date" }),
     exploreSuppressedAt: timestamp("explore_suppressed_at", { withTimezone: true }),
+    /**
+     * Set when this trip was copied from someone's shared link. Never shown as
+     * a name or link — only "copied from a shared trip" — and nulled if the
+     * source trip is deleted.
+     */
+    copiedFromTripId: uuid("copied_from_trip_id").references((): AnyPgColumn => trips.id, {
+      onDelete: "set null",
+    }),
     /**
      * Number of rows in `expenses` for this trip, maintained by the insert and
      * delete handlers (see server/lib/expense-cap.ts).
