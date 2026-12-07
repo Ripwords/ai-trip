@@ -48,13 +48,18 @@ const arrivalDay = (f: JourneyFlight) => f.arrivalDate ?? f.flightDate
  * The flight a traveler lands on and the one they leave on, for one calendar day.
  * Only a journey's last leg counts as an arrival: landing for a connection is not
  * arriving anywhere. When several journeys end that day, the last one is where
- * they sleep; when several start, the first is when they leave.
+ * they sleep; when several start, the first is when they leave. The flight home
+ * (the last journey, landing where the first one left) lands nowhere they stay.
  */
 export function flightsOnDay<T extends JourneyFlight>(
   journeys: readonly Journey<T>[],
   date: string,
 ): { arrival: T | null; departure: T | null } {
-  const arrival = journeys.findLast((j) => arrivalDay(j.legs.at(-1)!) === date)
+  const home = journeys.length > 1 ? journeys[0]!.legs[0].departureAirport : null
+  const homeward = journeys.at(-1)
+  const returnsHome = (j: Journey<T>) =>
+    j === homeward && !!home && j.legs.at(-1)!.arrivalAirport === home
+  const arrival = journeys.findLast((j) => arrivalDay(j.legs.at(-1)!) === date && !returnsHome(j))
   const departure = journeys.find((j) => departureDay(j.legs[0]) === date)
   return { arrival: arrival?.legs.at(-1) ?? null, departure: departure?.legs[0] ?? null }
 }

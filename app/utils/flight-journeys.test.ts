@@ -74,6 +74,23 @@ describe("flightsOnDay", () => {
     assert.equal(day.arrival?.flightNumber, "AK179")
   })
 
+  it("shows only the departure for a same-day flight home, not its landing at home", () => {
+    const hongKong = flightJourneys([
+      leg("AK136", "KUL", "HKG", "2026-12-20T05:00:00Z", "2026-12-20", "2026-12-20"),
+      leg("AK137", "HKG", "KUL", "2026-12-27T10:35:00Z", "2026-12-27", "2026-12-27"),
+    ])
+    const day = flightsOnDay(hongKong, "2026-12-27")
+    assert.equal(day.departure?.flightNumber, "AK137")
+    assert.equal(day.arrival, null)
+  })
+
+  it("still shows the landing of a one-way trip's only flight", () => {
+    const oneWay = flightJourneys([
+      leg("AK136", "KUL", "HKG", "2026-12-20T05:00:00Z", "2026-12-20", "2026-12-20"),
+    ])
+    assert.equal(flightsOnDay(oneWay, "2026-12-20").arrival?.flightNumber, "AK136")
+  })
+
   it("finds every hop on a multi-city trip, not only the first and last day", () => {
     const europe = flightJourneys([
       leg("A1", "LHR", "CDG", "2026-06-01T08:00:00Z", "2026-06-01", "2026-06-01"),

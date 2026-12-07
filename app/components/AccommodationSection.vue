@@ -37,6 +37,13 @@ const emit = defineEmits<{
 
 const { confirm } = useConfirm()
 
+/** A same-day hop leaves before it lands, so list its takeoff first. */
+const departsFirst = computed(() => {
+  const leave = props.departureFlight?.time
+  const land = props.arrivalFlight?.time
+  return !!leave && !!land && Date.parse(leave) < Date.parse(land)
+})
+
 const accommodationMapsUrl = computed(() => {
   if (props.accommodationLat != null && props.accommodationLng != null) {
     const base = `https://www.google.com/maps/search/?api=1&query=${props.accommodationLat},${props.accommodationLng}`
@@ -212,42 +219,48 @@ defineExpose({
         <Icon name="lucide:corner-down-right" class="mr-1 inline h-3 w-3 align-[-2px]" />
         From last night: <span class="text-sand-500">{{ previousStayName }}</span>
       </p>
-      <p v-if="arrivalFlight" class="mt-1.5 pl-6 text-xs text-sand-700">
-        <Icon name="lucide:plane-landing" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Arriving on
-        <span class="font-medium text-sand-600">{{ arrivalFlight.flightNumber }}</span>
-        <template v-if="arrivalFlight.time">
-          at
-          <NuxtTime
-            :datetime="arrivalFlight.time"
-            :time-zone="arrivalFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="arrivalFlight.airport"> · {{ arrivalFlight.airport }}</template>
-      </p>
-      <p v-if="departureFlight" class="mt-1.5 pl-6 text-xs text-sand-700">
-        <Icon name="lucide:plane-takeoff" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Departing on
-        <span class="font-medium text-sand-600">{{ departureFlight.flightNumber }}</span>
-        <template v-if="departureFlight.time">
-          at
-          <NuxtTime
-            :datetime="departureFlight.time"
-            :time-zone="departureFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="departureFlight.airport"> · {{ departureFlight.airport }}</template>
-      </p>
+      <div v-if="arrivalFlight || departureFlight" class="flex flex-col">
+        <p v-if="arrivalFlight" class="mt-1.5 pl-6 text-xs text-sand-700">
+          <Icon name="lucide:plane-landing" class="mr-1 inline h-3 w-3 align-[-2px]" />
+          Arriving on
+          <span class="font-medium text-sand-600">{{ arrivalFlight.flightNumber }}</span>
+          <template v-if="arrivalFlight.time">
+            at
+            <NuxtTime
+              :datetime="arrivalFlight.time"
+              :time-zone="arrivalFlight.timeZone ?? undefined"
+              locale="en-US"
+              hour="2-digit"
+              minute="2-digit"
+              :hour12="false"
+              class="tabular-nums"
+            />
+          </template>
+          <template v-if="arrivalFlight.airport"> · {{ arrivalFlight.airport }}</template>
+        </p>
+        <p
+          v-if="departureFlight"
+          class="mt-1.5 pl-6 text-xs text-sand-700"
+          :class="{ 'order-first': departsFirst }"
+        >
+          <Icon name="lucide:plane-takeoff" class="mr-1 inline h-3 w-3 align-[-2px]" />
+          Departing on
+          <span class="font-medium text-sand-600">{{ departureFlight.flightNumber }}</span>
+          <template v-if="departureFlight.time">
+            at
+            <NuxtTime
+              :datetime="departureFlight.time"
+              :time-zone="departureFlight.timeZone ?? undefined"
+              locale="en-US"
+              hour="2-digit"
+              minute="2-digit"
+              :hour12="false"
+              class="tabular-nums"
+            />
+          </template>
+          <template v-if="departureFlight.airport"> · {{ departureFlight.airport }}</template>
+        </p>
+      </div>
     </div>
 
     <!-- Inline search / nights selection -->
@@ -397,42 +410,48 @@ defineExpose({
         <Icon name="lucide:corner-down-right" class="mr-1 inline h-3 w-3 align-[-2px]" />
         From last night: <span class="text-sand-600">{{ previousStayName }}</span>
       </p>
-      <p v-if="arrivalFlight" class="mt-1.5 pl-11 text-xs text-sand-500">
-        <Icon name="lucide:plane-landing" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Arriving on
-        <span class="font-medium text-sand-700">{{ arrivalFlight.flightNumber }}</span>
-        <template v-if="arrivalFlight.time">
-          at
-          <NuxtTime
-            :datetime="arrivalFlight.time"
-            :time-zone="arrivalFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="arrivalFlight.airport"> · {{ arrivalFlight.airport }}</template>
-      </p>
-      <p v-if="departureFlight" class="mt-1.5 pl-11 text-xs text-sand-500">
-        <Icon name="lucide:plane-takeoff" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Departing on
-        <span class="font-medium text-sand-700">{{ departureFlight.flightNumber }}</span>
-        <template v-if="departureFlight.time">
-          at
-          <NuxtTime
-            :datetime="departureFlight.time"
-            :time-zone="departureFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="departureFlight.airport"> · {{ departureFlight.airport }}</template>
-      </p>
+      <div v-if="arrivalFlight || departureFlight" class="flex flex-col">
+        <p v-if="arrivalFlight" class="mt-1.5 pl-11 text-xs text-sand-500">
+          <Icon name="lucide:plane-landing" class="mr-1 inline h-3 w-3 align-[-2px]" />
+          Arriving on
+          <span class="font-medium text-sand-700">{{ arrivalFlight.flightNumber }}</span>
+          <template v-if="arrivalFlight.time">
+            at
+            <NuxtTime
+              :datetime="arrivalFlight.time"
+              :time-zone="arrivalFlight.timeZone ?? undefined"
+              locale="en-US"
+              hour="2-digit"
+              minute="2-digit"
+              :hour12="false"
+              class="tabular-nums"
+            />
+          </template>
+          <template v-if="arrivalFlight.airport"> · {{ arrivalFlight.airport }}</template>
+        </p>
+        <p
+          v-if="departureFlight"
+          class="mt-1.5 pl-11 text-xs text-sand-500"
+          :class="{ 'order-first': departsFirst }"
+        >
+          <Icon name="lucide:plane-takeoff" class="mr-1 inline h-3 w-3 align-[-2px]" />
+          Departing on
+          <span class="font-medium text-sand-700">{{ departureFlight.flightNumber }}</span>
+          <template v-if="departureFlight.time">
+            at
+            <NuxtTime
+              :datetime="departureFlight.time"
+              :time-zone="departureFlight.timeZone ?? undefined"
+              locale="en-US"
+              hour="2-digit"
+              minute="2-digit"
+              :hour12="false"
+              class="tabular-nums"
+            />
+          </template>
+          <template v-if="departureFlight.airport"> · {{ departureFlight.airport }}</template>
+        </p>
+      </div>
     </div>
   </div>
 </template>
