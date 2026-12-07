@@ -141,7 +141,10 @@ function buildVisitedCountries(visited: PassportVisitedCountry[]): PassportCount
   return Array.from(map.values()).toSorted((a, b) => a.name.localeCompare(b.name))
 }
 
-function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+export function haversineKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
   const R = 6371
   const toRad = (deg: number) => (deg * Math.PI) / 180
   const dLat = toRad(b.lat - a.lat)
