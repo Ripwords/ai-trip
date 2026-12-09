@@ -1,7 +1,13 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { buildPreTripBriefing, getTripJourneyKind, getPreTripCandidate } from "./dashboard-briefing"
+import type { CountdownTrip } from "./dashboard-briefing"
+import {
+  buildPreTripBriefing,
+  getCountdownTrip,
+  getTripJourneyKind,
+  getPreTripCandidate,
+} from "./dashboard-briefing"
 
 const today = new Date("2026-06-01T12:00:00Z")
 
@@ -349,5 +355,46 @@ describe("dashboard briefing", () => {
     assert.ok(briefing)
     assert.match(briefing.summary, /^AK179 leaves KIX at 01:25 PM\./)
     assert.ok(briefing.signals.some((signal) => signal.detail === "AK179 KIX -> TPE at 01:25 PM"))
+  })
+})
+
+describe("getCountdownTrip", () => {
+  const countdownTrip = (overrides: Partial<CountdownTrip> = {}): CountdownTrip => ({
+    id: "trip-1",
+    startDate: "2026-12-31",
+    status: "planning",
+    days: [],
+    ...overrides,
+  })
+  const activities = (n: number) => [{ activities: Array.from({ length: n }, () => ({})) }]
+  const linkedFlight = { tripId: "trip-1" }
+
+  it("skips a trip with no plan and no flights", () => {
+    assert.equal(getCountdownTrip([countdownTrip()], [], "2026-12-09"), null)
+  })
+
+  it("shows a trip with three or more planned activities", () => {
+    const trips = [countdownTrip({ days: activities(3) })]
+    assert.equal(getCountdownTrip(trips, [], "2026-12-09")?.id, "trip-1")
+  })
+
+  it("shows a trip that has a linked flight even with nothing planned", () => {
+    assert.equal(getCountdownTrip([countdownTrip()], [linkedFlight], "2026-12-09")?.id, "trip-1")
+  })
+
+  it("ignores flights linked to other trips", () => {
+    const flights = [{ tripId: "trip-2" }, { tripId: null }]
+    assert.equal(getCountdownTrip([countdownTrip()], flights, "2026-12-09"), null)
+  })
+
+  it("picks the soonest qualifying trip and skips started or cancelled ones", () => {
+    const trips = [
+      countdownTrip({ id: "later", startDate: "2027-02-01", days: activities(3) }),
+      countdownTrip({ id: "cancelled", startDate: "2026-12-20", status: "cancelled" }),
+      countdownTrip({ id: "today", startDate: "2026-12-09" }),
+      countdownTrip({ id: "sooner", startDate: "2026-12-31" }),
+    ]
+    const flights = [{ tripId: "cancelled" }, { tripId: "today" }, { tripId: "sooner" }]
+    assert.equal(getCountdownTrip(trips, flights, "2026-12-09")?.id, "sooner")
   })
 })

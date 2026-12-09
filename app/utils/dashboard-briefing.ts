@@ -458,3 +458,37 @@ function unique<T>(items: T[]): T[] {
 function compact<T>(items: (T | null | undefined)[]): T[] {
   return items.filter((item): item is T => item != null)
 }
+
+const MIN_ACTIVITIES_FOR_COUNTDOWN = 3
+
+export interface CountdownTrip {
+  id: string
+  startDate: string
+  status?: string | null
+  days?: { activities?: unknown[] | null }[] | null
+}
+
+/**
+ * The trip the dashboard counts down to: the soonest one not yet started that
+ * is real enough to count on — a linked flight, or a few planned activities.
+ */
+export function getCountdownTrip<T extends CountdownTrip>(
+  trips: T[] | null | undefined,
+  flights: { tripId?: string | null }[] | null | undefined,
+  today: string,
+): T | null {
+  if (!trips?.length) return null
+  const tripsWithFlights = new Set(flights?.map((flight) => flight.tripId))
+
+  return (
+    trips
+      .filter((trip) => trip.status !== "cancelled" && trip.startDate > today)
+      .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
+      .find((trip) => {
+        if (tripsWithFlights.has(trip.id)) return true
+        const activityCount =
+          trip.days?.reduce((sum, day) => sum + (day.activities?.length ?? 0), 0) ?? 0
+        return activityCount >= MIN_ACTIVITIES_FOR_COUNTDOWN
+      }) ?? null
+  )
+}

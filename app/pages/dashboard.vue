@@ -7,6 +7,7 @@ import type {
 } from "../utils/dashboard-briefing"
 import {
   buildPreTripBriefing,
+  getCountdownTrip,
   getPreTripCandidate,
   getTripJourneyKind,
 } from "../utils/dashboard-briefing"
@@ -108,21 +109,10 @@ const nextFlight = computed<FlightData | null>(() => {
   return found ?? null
 })
 
-// Next trip countdown — only shown when no upcoming flight, and trip has 3+ activities
-const MIN_ACTIVITIES_FOR_COUNTDOWN = 3
-
-const nextTrip = computed(() => {
-  if (!trips.value) return null
-  const upcoming = trips.value
-    .filter((t) => t.status !== "cancelled" && t.startDate > today.value)
-    .toSorted((a, b) => a.startDate.localeCompare(b.startDate))
-
-  for (const trip of upcoming) {
-    const activityCount = trip.days?.reduce((sum, d) => sum + (d.activities?.length ?? 0), 0) ?? 0
-    if (activityCount >= MIN_ACTIVITIES_FOR_COUNTDOWN) return trip
-  }
-  return null
-})
+// Next trip countdown: the soonest trip with a linked flight or a few planned activities
+const nextTrip = computed(() =>
+  getCountdownTrip(trips.value, upcomingFlights.value as DashboardFlight[] | null, today.value),
+)
 
 // Live countdown
 const now = ref(new Date())
