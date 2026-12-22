@@ -241,38 +241,13 @@ function formatCurrency(amount: number): string {
 // "Refresh from Google Maps" — backfills costEstimate for any activity
 // on the trip that has a placeId but no cost yet. Hidden until there's
 // at least one such activity.
-const refreshing = ref(false)
-const refreshMessage = ref<string | null>(null)
 const hasPlaceIdActivities = computed(() =>
   props.sortedDays.some((d) => d.activities.some((a) => !!a.placeId)),
 )
-
-async function refreshFromGoogle() {
-  if (!props.tripId || refreshing.value) return
-  refreshing.value = true
-  refreshMessage.value = null
-  try {
-    const result = await $fetch<{ updated: number; candidates: number }>(
-      `/api/trips/${props.tripId}/refresh-cost-estimates`,
-      { method: "POST" },
-    )
-    refreshMessage.value =
-      result.updated === 0
-        ? result.candidates === 0
-          ? "Nothing to refresh. Costs are already set."
-          : "Google doesn't have price data for any of these places."
-        : `Updated ${result.updated} of ${result.candidates} from Google Maps.`
-    emit("refreshed")
-  } catch (e: unknown) {
-    console.error("Failed to refresh cost estimates:", e)
-    refreshMessage.value = "Couldn't refresh. Try again in a moment."
-  } finally {
-    refreshing.value = false
-    setTimeout(() => {
-      refreshMessage.value = null
-    }, 5000)
-  }
-}
+const { refreshing, refreshPrices } = useRefreshPrices(
+  () => props.tripId,
+  () => emit("refreshed"),
+)
 
 function formatDayRange(dayNumbers: number[]): string {
   if (dayNumbers.length === 1) return `Day ${dayNumbers[0]}`
@@ -315,7 +290,7 @@ function formatDayRange(dayNumbers: number[]): string {
         type="button"
         class="ov-toggle focus-ring absolute top-3 z-30 flex items-center justify-center rounded-xl shadow-lg transition-all duration-300 hover:scale-105"
         :class="sidebarOpen ? 'left-[356px]' : 'left-3'"
-        :aria-label="sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'"
+        :aria-label="sidebarOpen ? 'Hide trip details' : 'Show trip details'"
         :aria-expanded="sidebarOpen"
         @click="sidebarOpen = !sidebarOpen"
       >
@@ -329,6 +304,7 @@ function formatDayRange(dayNumbers: number[]): string {
       <div
         class="ov-sidebar-scroll absolute inset-y-0 left-0 z-20 w-[350px] overflow-y-auto p-2 transition-transform duration-300 ease-out"
         :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
+        :inert="!sidebarOpen"
       >
         <div class="space-y-2.5">
           <!-- Hero stats card -->
@@ -336,45 +312,31 @@ function formatDayRange(dayNumbers: number[]): string {
             <div class="grid grid-cols-3 gap-3 text-center">
               <div>
                 <p class="text-2xl font-display leading-none">{{ sortedDays.length }}</p>
-                <p class="mt-1 text-[11px] uppercase tracking-wider opacity-60">Days</p>
+                <p class="mt-1 text-sm text-sand-600">Days</p>
               </div>
               <div>
                 <p class="text-2xl font-display leading-none">{{ totalActivities }}</p>
-                <p class="mt-1 text-[11px] uppercase tracking-wider opacity-60">Activities</p>
+                <p class="mt-1 text-sm text-sand-600">Activities</p>
               </div>
               <div>
                 <p class="text-2xl font-display leading-none">{{ formatCurrency(totalEstCost) }}</p>
-                <p
-                  class="mt-1 flex items-center justify-center gap-1 text-[11px] uppercase tracking-wider opacity-60"
-                >
-                  Est. Cost
-                  <button
-                    v-if="tripId && hasPlaceIdActivities"
-                    type="button"
-                    :disabled="refreshing"
-                    aria-label="Refresh missing cost estimates from Google Maps"
-                    class="focus-ring -my-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded transition hover:opacity-100 disabled:opacity-50"
-                    @click="refreshFromGoogle"
-                  >
-                    <Icon
-                      :name="refreshing ? 'lucide:loader' : 'lucide:refresh-cw'"
-                      class="h-4 w-4"
-                      :class="{ 'animate-spin': refreshing }"
-                    />
-                  </button>
-                </p>
+                <p class="mt-1 text-sm text-sand-600">Est. cost</p>
               </div>
             </div>
-            <p
-              v-if="refreshMessage"
-              role="status"
-              aria-live="polite"
-              class="mt-2 text-center text-[10px] opacity-70"
+            <AppButton
+              v-if="!readonly && tripId && hasPlaceIdActivities"
+              look="quiet"
+              class="mt-2"
+              icon="lucide:refresh-cw"
+              :loading="refreshing"
+              loading-text="Refreshing…"
+              block
+              @click="refreshPrices"
             >
-              {{ refreshMessage }}
-            </p>
+              Refresh prices from Google Maps
+            </AppButton>
             <div v-if="budgetNum" class="mt-4">
-              <div class="flex items-center justify-between text-[11px] opacity-70">
+              <div class="flex items-center justify-between text-sm text-sand-600">
                 <span>{{ formatCurrency(totalExpenses) }} spent</span>
                 <span>{{ formatCurrency(budgetNum) }} budget</span>
               </div>
@@ -390,30 +352,26 @@ function formatDayRange(dayNumbers: number[]): string {
 
           <!-- What's Next -->
           <div v-if="upcomingActivities.length > 0" class="ov-card p-4">
-            <h3
-              class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sand-600"
-            >
-              <Icon name="lucide:zap" class="h-3 w-3 text-amber-600" />
-              Up Next
+            <h3 class="flex items-center gap-1.5 text-sm font-semibold text-sand-900">
+              <Icon name="lucide:zap" class="h-4 w-4 text-amber-600" />
+              Up next
             </h3>
             <div class="mt-2.5 space-y-1">
               <button
                 v-for="item in upcomingActivities"
                 :key="item.activity.id"
                 type="button"
-                class="focus-ring flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-sand-50"
+                class="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-sand-50"
                 @click="emit('navigate-to-day', item.dayId)"
               >
                 <span
                   v-if="item.activity.suggestedTime"
-                  class="shrink-0 text-xs font-semibold tabular-nums text-sand-700"
+                  class="shrink-0 text-sm font-semibold tabular-nums text-sand-700"
                 >
                   {{ formatTime12h(item.activity.suggestedTime) }}
                 </span>
                 <span class="min-w-0 truncate text-sm text-sand-800">{{ item.activity.name }}</span>
-                <span class="ml-auto shrink-0 text-[11px] text-sand-500"
-                  >D{{ item.dayNumber }}</span
-                >
+                <span class="ml-auto shrink-0 text-sm text-sand-500">Day {{ item.dayNumber }}</span>
               </button>
             </div>
           </div>
@@ -421,29 +379,29 @@ function formatDayRange(dayNumbers: number[]): string {
           <!-- Day Timeline -->
           <div class="ov-card p-3">
             <div class="flex items-center justify-between px-1 pb-2">
-              <h3 class="ov-section-title text-[11px] font-semibold uppercase tracking-widest">
-                Itinerary
-              </h3>
-              <span v-if="isHistoricalWeather" class="text-[11px] italic text-sand-500">
-                ~last year
+              <h3 class="text-sm font-semibold text-sand-900">Itinerary</h3>
+              <span v-if="isHistoricalWeather" class="text-sm text-sand-600">
+                Weather from last year
               </span>
             </div>
             <div class="space-y-px">
               <button
                 v-for="day in sortedDays"
                 :key="day.id"
+                type="button"
+                :aria-pressed="selectedDayId === day.id"
                 class="ov-day-row focus-ring group flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition"
                 :class="{ 'ov-day-row-active': selectedDayId === day.id }"
                 @click="toggleDaySelection(day.id)"
               >
                 <span
-                  class="ov-day-num flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold transition"
+                  class="ov-day-num flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-sm font-semibold tabular-nums transition"
                   :class="{ 'ov-day-num-active': selectedDayId === day.id }"
                 >
                   {{ day.dayNumber }}
                 </span>
                 <div class="min-w-0 flex-1">
-                  <span class="ov-day-date text-[13px] font-medium"
+                  <span class="ov-day-date text-sm font-medium"
                     ><NuxtTime
                       :datetime="day.date + 'T00:00:00Z'"
                       time-zone="UTC"
@@ -452,16 +410,13 @@ function formatDayRange(dayNumbers: number[]): string {
                       month="short"
                       day="numeric"
                   /></span>
-                  <span v-if="day.activities.length > 0" class="day-meta ml-1.5 text-[11px]">
-                    {{ day.activities.length }} {{ day.activities.length === 1 ? "spot" : "spots" }}
+                  <span v-if="day.activities.length > 0" class="ml-1.5 text-sm text-sand-600">
+                    {{ day.activities.length }} {{ day.activities.length === 1 ? "stop" : "stops" }}
                   </span>
-                  <div
-                    v-if="day.accommodationName"
-                    class="day-sub truncate text-[12px] max-w-[160px]"
-                  >
+                  <div v-if="day.accommodationName" class="truncate text-sm text-sand-600">
                     {{ day.accommodationName }}
                   </div>
-                  <div v-else-if="!day.activities.length" class="day-sub text-[12px] italic">
+                  <div v-else-if="!day.activities.length" class="text-sm text-sand-600">
                     Nothing planned
                   </div>
                 </div>
@@ -473,7 +428,7 @@ function formatDayRange(dayNumbers: number[]): string {
                     :name="getWeatherInfo(weatherByDate.get(day.date)!.weatherCode).icon"
                     class="h-3.5 w-3.5"
                   />
-                  <span class="text-[11px] tabular-nums"
+                  <span class="text-sm tabular-nums"
                     >{{ weatherByDate.get(day.date)!.tempMax }}°</span
                   >
                 </div>
@@ -483,7 +438,7 @@ function formatDayRange(dayNumbers: number[]): string {
 
           <!-- Accommodations -->
           <div v-if="accommodationGroups.length > 0" class="ov-card p-4">
-            <h3 class="ov-section-title text-xs font-semibold uppercase tracking-wider">Stays</h3>
+            <h3 class="text-sm font-semibold text-sand-900">Stays</h3>
             <div class="mt-2.5 space-y-1.5">
               <div
                 v-for="group in accommodationGroups"
@@ -497,7 +452,7 @@ function formatDayRange(dayNumbers: number[]): string {
                 </span>
                 <div class="min-w-0 flex-1">
                   <p class="text-sm font-medium text-sand-800 truncate">{{ group.name }}</p>
-                  <p class="text-[11px] text-sand-500">{{ formatDayRange(group.dayNumbers) }}</p>
+                  <p class="text-sm text-sand-500">{{ formatDayRange(group.dayNumbers) }}</p>
                 </div>
               </div>
             </div>
@@ -505,12 +460,12 @@ function formatDayRange(dayNumbers: number[]): string {
 
           <!-- Activities by Type -->
           <div v-if="Object.keys(activitiesByType).length > 0" class="ov-card p-4">
-            <h3 class="ov-section-title text-xs font-semibold uppercase tracking-wider">Places</h3>
+            <h3 class="text-sm font-semibold text-sand-900">Places</h3>
             <div class="mt-2.5 space-y-0.5">
               <div v-for="(activities, type) in activitiesByType" :key="type">
                 <button
                   type="button"
-                  class="focus-ring flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-sand-50"
+                  class="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-sand-50"
                   :aria-expanded="expandedTypes.has(type as string)"
                   @click="toggleType(type as string)"
                 >
@@ -519,7 +474,7 @@ function formatDayRange(dayNumbers: number[]): string {
                     :class="placeStyle(type as string).dot"
                   />
                   <span class="flex-1 text-sm text-sand-700">{{ formatType(type as string) }}</span>
-                  <span class="text-xs tabular-nums text-sand-500">{{ activities.length }}</span>
+                  <span class="text-sm tabular-nums text-sand-600">{{ activities.length }}</span>
                   <Icon
                     name="lucide:chevron-down"
                     class="h-3 w-3 text-sand-500 transition-transform"
@@ -535,10 +490,10 @@ function formatDayRange(dayNumbers: number[]): string {
                     :key="activity.id"
                     class="flex items-center justify-between py-1.5"
                   >
-                    <span class="text-xs text-sand-600 truncate">{{ activity.name }}</span>
+                    <span class="text-sm text-sand-600 truncate">{{ activity.name }}</span>
                     <span
                       v-if="activity.costEstimate"
-                      class="shrink-0 text-[11px] tabular-nums text-sand-500"
+                      class="shrink-0 text-sm tabular-nums text-sand-500"
                     >
                       {{ formatCurrency(parseFloat(activity.costEstimate)) }}
                     </span>
@@ -550,22 +505,20 @@ function formatDayRange(dayNumbers: number[]): string {
 
           <!-- Expenses -->
           <div v-if="expensesByCategory.length > 0" class="ov-card p-4">
-            <h3 class="ov-section-title text-xs font-semibold uppercase tracking-wider">
-              Spending
-            </h3>
+            <h3 class="text-sm font-semibold text-sand-900">Spending</h3>
             <div class="mt-2.5 space-y-2">
               <div
                 v-for="row in expensesByCategory"
                 :key="row.category"
                 class="flex items-center justify-between"
               >
-                <span class="text-xs text-sand-600">{{ formatType(row.category) }}</span>
-                <span class="text-xs font-semibold tabular-nums text-sand-800">{{
+                <span class="text-sm text-sand-600">{{ formatType(row.category) }}</span>
+                <span class="text-sm font-semibold tabular-nums text-sand-800">{{
                   formatCurrency(row.amount)
                 }}</span>
               </div>
               <div class="flex items-center justify-between border-t border-sand-100 pt-2">
-                <span class="text-xs font-semibold text-sand-700">Total</span>
+                <span class="text-sm font-semibold text-sand-700">Total</span>
                 <span class="text-sm font-display text-sand-900">{{
                   formatCurrency(totalExpenses)
                 }}</span>
@@ -581,35 +534,32 @@ function formatDayRange(dayNumbers: number[]): string {
       <!-- Day Timeline first on mobile -->
       <div class="ov-card p-3">
         <div class="flex items-center justify-between px-1 pb-2">
-          <h3 class="ov-section-title text-[11px] font-semibold uppercase tracking-widest">
-            Itinerary
-          </h3>
-          <button
-            v-if="selectedDayId"
-            type="button"
-            aria-label="Clear selected day"
-            class="focus-ring inline-flex min-h-11 items-center rounded px-2 text-[11px] text-terra-500"
-            @click="selectedDayId = null"
-          >
-            Clear
-          </button>
+          <h3 class="text-sm font-semibold text-sand-900">Itinerary</h3>
+          <AppButton v-if="selectedDayId" look="quiet" class="-my-2" @click="selectedDayId = null">
+            Show all days
+          </AppButton>
         </div>
+        <p v-if="isHistoricalWeather" class="px-1 pb-2 text-sm text-sand-600">
+          Weather from last year
+        </p>
         <div class="space-y-px">
           <button
             v-for="day in sortedDays"
             :key="day.id"
+            type="button"
+            :aria-pressed="selectedDayId === day.id"
             class="ov-day-row focus-ring group flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition"
             :class="{ 'ov-day-row-active': selectedDayId === day.id }"
             @click="toggleDaySelection(day.id)"
           >
             <span
-              class="ov-day-num flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold transition"
+              class="ov-day-num flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-sm font-semibold tabular-nums transition"
               :class="{ 'ov-day-num-active': selectedDayId === day.id }"
             >
               {{ day.dayNumber }}
             </span>
             <div class="min-w-0 flex-1">
-              <span class="ov-day-date text-[13px] font-medium"
+              <span class="ov-day-date text-sm font-medium"
                 ><NuxtTime
                   :datetime="day.date + 'T00:00:00Z'"
                   time-zone="UTC"
@@ -618,13 +568,13 @@ function formatDayRange(dayNumbers: number[]): string {
                   month="short"
                   day="numeric"
               /></span>
-              <span v-if="day.activities.length > 0" class="day-meta ml-1.5 text-[11px]">
-                {{ day.activities.length }} {{ day.activities.length === 1 ? "spot" : "spots" }}
+              <span v-if="day.activities.length > 0" class="ml-1.5 text-sm text-sand-600">
+                {{ day.activities.length }} {{ day.activities.length === 1 ? "stop" : "stops" }}
               </span>
-              <div v-if="day.accommodationName" class="day-sub truncate text-[12px]">
+              <div v-if="day.accommodationName" class="truncate text-sm text-sand-600">
                 {{ day.accommodationName }}
               </div>
-              <div v-else-if="!day.activities.length" class="day-sub text-[12px] italic">
+              <div v-else-if="!day.activities.length" class="text-sm text-sand-600">
                 Nothing planned
               </div>
             </div>
@@ -636,9 +586,7 @@ function formatDayRange(dayNumbers: number[]): string {
                 :name="getWeatherInfo(weatherByDate.get(day.date)!.weatherCode).icon"
                 class="h-3.5 w-3.5"
               />
-              <span class="text-[11px] tabular-nums"
-                >{{ weatherByDate.get(day.date)!.tempMax }}°</span
-              >
+              <span class="text-sm tabular-nums">{{ weatherByDate.get(day.date)!.tempMax }}°</span>
             </div>
           </button>
         </div>
@@ -646,7 +594,7 @@ function formatDayRange(dayNumbers: number[]): string {
 
       <!-- Accommodations -->
       <div v-if="accommodationGroups.length > 0" class="ov-card p-4">
-        <h3 class="ov-section-title text-xs font-semibold uppercase tracking-wider">Stays</h3>
+        <h3 class="text-sm font-semibold text-sand-900">Stays</h3>
         <div class="mt-2.5 space-y-1.5">
           <div
             v-for="group in accommodationGroups"
@@ -660,7 +608,7 @@ function formatDayRange(dayNumbers: number[]): string {
             </span>
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-sand-800 truncate">{{ group.name }}</p>
-              <p class="text-[11px] text-sand-700">{{ formatDayRange(group.dayNumbers) }}</p>
+              <p class="text-sm text-sand-700">{{ formatDayRange(group.dayNumbers) }}</p>
             </div>
           </div>
         </div>
@@ -700,17 +648,11 @@ function formatDayRange(dayNumbers: number[]): string {
 }
 
 .ov-toggle {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   background: var(--color-card);
   color: var(--color-sand-700);
   border: 1px solid var(--color-sand-200);
-}
-@media (pointer: coarse) {
-  .ov-toggle {
-    width: 44px;
-    height: 44px;
-  }
 }
 .ov-toggle:hover {
   color: var(--color-sand-900);
@@ -721,26 +663,21 @@ function formatDayRange(dayNumbers: number[]): string {
   background: var(--color-sand-100);
   color: var(--color-sand-700);
 }
-.ov-day-row:hover .ov-day-num,
 .ov-day-num-active {
-  background: var(--color-cta) !important;
-  color: #fff !important;
+  background: var(--color-terra-100);
+  color: var(--color-terra-700);
 }
 .ov-day-date {
   color: var(--color-sand-900);
 }
-.ov-day-meta,
-.ov-day-weather,
-.ov-section-title {
+.ov-day-weather {
   color: var(--color-sand-600);
-}
-.ov-day-sub {
-  color: var(--color-sand-500);
 }
 .ov-day-row:hover {
   background: var(--color-sand-100);
 }
-.ov-day-row-active {
+.ov-day-row-active,
+.ov-day-row-active:hover {
   background: color-mix(in srgb, var(--color-terra-600) 12%, transparent);
 }
 

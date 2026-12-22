@@ -82,36 +82,13 @@ function formatCurrency(amount: number): string {
 // "Refresh from Google Maps" — recomputes costEstimate for any activity
 // on the trip that has a placeId but no cost yet, using Google's
 // priceRange. Only relevant when there are activities with placeIds.
-const refreshing = ref(false)
-const toast = useToast()
 const hasPlaceIdActivities = computed(() =>
   props.days.some((d) => d.activities.some((a) => !!a.placeId)),
 )
-
-async function refreshFromGoogle() {
-  if (!props.tripId || refreshing.value) return
-  refreshing.value = true
-  try {
-    const result = await $fetch<{ updated: number; candidates: number }>(
-      `/api/trips/${props.tripId}/refresh-cost-estimates`,
-      { method: "POST" },
-    )
-    const message =
-      result.updated === 0
-        ? result.candidates === 0
-          ? "Nothing to refresh, costs are already set."
-          : "Google doesn't have price data for any of these places."
-        : `Updated ${result.updated} of ${result.candidates} from Google Maps.`
-    if (result.updated === 0) toast.info(message)
-    else toast.success(message)
-    emit("refreshed")
-  } catch (e: unknown) {
-    console.error("Failed to refresh cost estimates:", e)
-    toast.error("Couldn't refresh the prices. Please try again.")
-  } finally {
-    refreshing.value = false
-  }
-}
+const { refreshing, refreshPrices } = useRefreshPrices(
+  () => props.tripId,
+  () => emit("refreshed"),
+)
 </script>
 
 <template>
@@ -143,7 +120,7 @@ async function refreshFromGoogle() {
       :loading="refreshing"
       loading-text="Refreshing…"
       block
-      @click="refreshFromGoogle"
+      @click="refreshPrices"
     >
       Refresh prices from Google Maps
     </AppButton>

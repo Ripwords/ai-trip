@@ -73,10 +73,48 @@ describe("the trip summary", () => {
     expect(read("TripStats")).toContain('v-if="!readonly && tripId && hasPlaceIdActivities"')
   })
 
-  it("names the price refresh and reports it in a toast", () => {
-    const stats = read("TripStats")
-    expect(stats).toContain("Refresh prices")
-    expect(fn(stats, "refreshFromGoogle")).toContain("toast.error(")
-    expect(stats).not.toContain("setTimeout")
+  it("names the price refresh and reports it in a toast, in both layouts", () => {
+    const refresh = readFileSync(
+      new URL("./composables/useRefreshPrices.ts", import.meta.url),
+      "utf8",
+    )
+    expect(refresh).toContain("toast.error(")
+    for (const name of ["TripStats", "TripOverview"]) {
+      const source = read(name)
+      expect(source).toContain("Refresh prices")
+      expect(source).toContain("useRefreshPrices(")
+      expect(source).toContain('v-if="!readonly && tripId && hasPlaceIdActivities"')
+      expect(source).not.toContain("setTimeout")
+    }
+  })
+})
+
+describe("the overview", () => {
+  const overview = read("TripOverview")
+
+  it("takes the hidden panel out of keyboard reach", () => {
+    expect(overview).toContain(':inert="!sidebarOpen"')
+  })
+
+  it("says which day is picked, without a solid orange block", () => {
+    expect(overview.match(/:aria-pressed="selectedDayId === day\.id"/g)?.length).toBe(2)
+    expect(overview).not.toContain("--color-cta")
+  })
+
+  it("spells things out instead of using shorthand", () => {
+    expect(overview).not.toContain(">D{{")
+    expect(overview).not.toContain("~last year")
+  })
+
+  it("says the weather is last year's on a phone too", () => {
+    expect(overview.match(/Weather from last year/g)?.length).toBe(2)
+  })
+
+  it("calls them stops, like the itinerary does", () => {
+    expect(overview).not.toContain('"spots"')
+  })
+
+  it("keeps the picked day tinted under the pointer", () => {
+    expect(overview).toContain(".ov-day-row-active:hover")
   })
 })
