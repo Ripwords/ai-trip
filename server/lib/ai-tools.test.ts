@@ -328,6 +328,61 @@ describe("createDiscussTools", () => {
     assert.equal(collector.length, 0)
   })
 
+  describe("proposals that name existing stops", () => {
+    const UENO = "33333333-3333-4333-8333-333333333333"
+    const GINZA = "44444444-4444-4444-8444-444444444444"
+    async function withStops<T>(run: () => Promise<T>): Promise<T> {
+      const original = db.query.activities.findMany
+      db.query.activities.findMany = (async () => [
+        { id: UENO, name: "Ueno Park" },
+        { id: GINZA, name: "Ginza" },
+      ]) as unknown as typeof original
+      try {
+        return await run()
+      } finally {
+        db.query.activities.findMany = original
+      }
+    }
+
+    it("proposeRemoveActivities rejects an id whose name is a different stop", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      const result = (await withStops(() =>
+        runToolRaw(tools.proposeRemoveActivities, {
+          summary: "Remove Daikokuya",
+          activities: [{ id: UENO, name: "Daikokuya" }],
+        }),
+      )) as { ok: boolean; error?: string }
+      assert.equal(result.ok, false)
+      assert.match(result.error ?? "", /Ueno Park/)
+      assert.equal(collector.length, 0)
+    })
+
+    it("proposeRemoveActivities accepts a match despite case and spacing, and keeps the real name", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      await withStops(() =>
+        runToolRaw(tools.proposeRemoveActivities, {
+          summary: "Makes room",
+          activities: [{ id: UENO, name: " ueno  park" }],
+        }),
+      )
+      const [p] = collector
+      assert.ok(p?.kind === "remove-activities")
+      assert.deepEqual(p.payload.activityIds, [UENO])
+      assert.deepEqual(p.activityNames, { [UENO]: "Ueno Park" })
+    })
+
+    it("proposeReorder carries the names of the stops it moves", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      await withStops(() =>
+        runToolRaw(tools.proposeReorder, { summary: "Flow", orderedActivityIds: [GINZA] }),
+      )
+      assert.deepEqual(collector[0]?.activityNames, { [GINZA]: "Ginza" })
+    })
+  })
+
   it("proposeReschedule rejects hallucinated activity ids", async () => {
     const collector: Proposal[] = []
     const tools = createDiscussTools(activeCtx(), collector)

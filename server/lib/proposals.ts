@@ -63,6 +63,8 @@ const baseProposal = z.object({
   // Ignored by applyProposal.
   groupId: z.string().uuid().optional(),
   groupLabel: z.string().optional(),
+  /** Names of the existing stops this touches. Display only: applyProposal goes by id. */
+  activityNames: z.record(z.string(), z.string()).optional(),
 })
 
 export const proposalSchema = z.discriminatedUnion("kind", [

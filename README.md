@@ -54,6 +54,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Intent-based AI planning** — natural language commands are classified into structured operations (add, remove, modify, reschedule, optimize, fill gaps, accommodation) rather than free-form chat
 - **Google Maps enrichment** — every activity carries verified coordinates, ratings, price level, and opening hours. Place photos are switched off to avoid Google Places Photo billing; activities show a placeholder icon instead
 - **Streaming discuss mode** — talk through a plan with the AI and accept proposals individually, with live SSE streaming
+- **Exact proposal cards** — each AI suggestion lists the stops, times or stay it will change, checked against the day as it is now. Stops that have since left the day are marked and skipped, and removing stops warns when comments, votes or linked expenses would be lost
 - **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day
 - **Drag-and-drop reordering** — rearrange activities with automatic travel-time recalculation
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
@@ -336,13 +337,14 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 
 ### Activities
 
-| Method     | Endpoint                                         | Description        |
-| ---------- | ------------------------------------------------ | ------------------ |
-| `POST`     | `/api/trips/:id/activities`                      | Add an activity    |
-| `PUT`      | `/api/trips/:id/activities/:activityId`          | Update an activity |
-| `DELETE`   | `/api/trips/:id/activities`                      | Remove an activity |
-| `POST`     | `/api/trips/:id/activities/:activityId/vote`     | Vote               |
-| `GET/POST` | `/api/trips/:id/activities/:activityId/comments` | Comments           |
+| Method     | Endpoint                                         | Description               |
+| ---------- | ------------------------------------------------ | ------------------------- |
+| `POST`     | `/api/trips/:id/activities`                      | Add an activity           |
+| `PUT`      | `/api/trips/:id/activities/:activityId`          | Update an activity        |
+| `DELETE`   | `/api/trips/:id/activities`                      | Remove an activity        |
+| `GET`      | `/api/trips/:id/activities/removal-impact`       | What a removal would lose |
+| `POST`     | `/api/trips/:id/activities/:activityId/vote`     | Vote                      |
+| `GET/POST` | `/api/trips/:id/activities/:activityId/comments` | Comments                  |
 
 ### Members
 

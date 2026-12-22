@@ -24,12 +24,12 @@ import { costAnchorHint } from "./currency-context"
 async function validateActivityIds(
   dayId: string,
   ids: string[],
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; names: Record<string, string> } | { ok: false; error: string }> {
   const rows = await db.query.activities.findMany({
     where: eq(activities.itineraryDayId, dayId),
     columns: { id: true, name: true },
   })
-  const known = new Set(rows.map((r) => r.id))
+  const known = new Map(rows.map((r) => [r.id, r.name]))
   const unknown = ids.filter((id) => !known.has(id))
   if (unknown.length > 0) {
     const knownList = rows.map((r) => `[${r.id}] ${r.name}`).join("; ")
@@ -38,8 +38,10 @@ async function validateActivityIds(
       error: `Unknown activity ids: ${unknown.join(", ")}. Pick from the bracketed ids in the trip context. Known activities for this day: ${knownList || "(none)"}`,
     }
   }
-  return { ok: true }
+  return { ok: true, names: Object.fromEntries(ids.map((id) => [id, known.get(id) ?? ""])) }
 }
+
+const comparableName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
 
 export interface TripToolsContext {
   tripId: string
@@ -411,23 +413,36 @@ export function createDiscussTools(
 
   const proposeRemoveActivities = tool({
     description:
-      "Suggest removing one or more activities from a day. Pass the bracketed ids from the trip context. Defaults to the open day; pass `dayId` to target another.",
+      "Suggest removing one or more activities from a day. For each, pass the bracketed id AND the name shown beside it in the trip context; a pair that doesn't match is refused. Defaults to the open day; pass `dayId` to target another.",
     inputSchema: z.object({
       summary: z.string().min(1),
-      activityIds: z.array(z.string()).min(1),
+      activities: z.array(z.object({ id: z.string(), name: z.string() })).min(1),
       dayId: z.string().uuid().optional(),
     }),
     execute: async (input) => {
       const target = resolveTargetDay(ctx.days, ctx.activeDayId, input.dayId)
       if (!target.ok) return { ok: false, error: target.error }
-      const idCheck = await validateActivityIds(target.dayId, input.activityIds)
+      const activityIds = input.activities.map((a) => a.id)
+      const idCheck = await validateActivityIds(target.dayId, activityIds)
       if (!idCheck.ok) return idCheck
+      const mismatched = input.activities.filter(
+        (a) => comparableName(a.name) !== comparableName(idCheck.names[a.id] ?? ""),
+      )
+      if (mismatched.length > 0) {
+        return {
+          ok: false,
+          error: `${mismatched
+            .map((a) => `[${a.id}] is "${idCheck.names[a.id]}", not "${a.name}"`)
+            .join("; ")}. Pass the id of the stop you mean, with its exact name.`,
+        }
+      }
       const proposal: Proposal = {
         id: randomUUID(),
         kind: "remove-activities",
         dayId: target.dayId,
         summary: input.summary,
-        payload: { activityIds: input.activityIds },
+        activityNames: idCheck.names,
+        payload: { activityIds },
       }
       const validated = proposalSchema.safeParse(proposal)
       if (!validated.success) return { ok: false, error: validated.error.message }
@@ -465,6 +480,7 @@ export function createDiscussTools(
         kind: "reschedule",
         dayId: target.dayId,
         summary: input.summary,
+        activityNames: idCheck.names,
         payload: { updates: input.updates },
       }
       const validated = proposalSchema.safeParse(proposal)
@@ -495,6 +511,7 @@ export function createDiscussTools(
         kind: "reorder-activities",
         dayId: target.dayId,
         summary: input.summary,
+        activityNames: idCheck.names,
         payload: { orderedActivityIds: input.orderedActivityIds },
       }
       const validated = proposalSchema.safeParse(proposal)

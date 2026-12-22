@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripActivity, TripDay, TripResponse } from "~/types/trip"
 import type { Proposal } from "~/types/proposal"
+import type { RemovalImpact } from "~/utils/proposal-card"
 import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
 import { countryByAlpha2 } from "#shared/utils/countries"
@@ -1167,11 +1168,34 @@ async function applyOneProposal(
   }
 }
 
+/** Names of the stops a removal would still remove. */
+function removalStops(proposals: Proposal[]) {
+  const ids = new Set(
+    proposals.flatMap((p) => (p.kind === "remove-activities" ? p.payload.activityIds : [])),
+  )
+  return (trip.value?.days ?? []).flatMap((d) => d.activities).filter((a) => ids.has(a.id))
+}
+
+/** The confirm text for a removal, or null when nothing would be removed. */
+async function removalWarning(proposals: Proposal[]): Promise<string | null> {
+  const stops = removalStops(proposals)
+  if (stops.length === 0) return null
+  const impact = await $fetch<RemovalImpact>(`/api/trips/${tripId}/activities/removal-impact`, {
+    query: { ids: stops.map((s) => s.id).join(",") },
+  }).catch(() => null)
+  return removalConfirmText(
+    stops.map((s) => s.name),
+    impact,
+  )
+}
+
 async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
-  if (proposal.kind === "remove-activities") {
+  const warning = await removalWarning([proposal])
+  if (warning) {
+    const removing = removalStops([proposal]).length
     const ok = await confirm({
-      title: "Remove activities?",
-      message: `This removes ${proposal.payload.activityIds.length} stop(s) from ${dayLabels.value[proposal.dayId] ?? "the day"}. You can undo.`,
+      title: removing === 1 ? "Remove this stop?" : `Remove ${removing} stops?`,
+      message: warning,
       confirmText: "Remove",
       destructive: true,
     })
@@ -1187,7 +1211,7 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
     toastWithAction(
       res.enrichmentFailures > 0
         ? (res.message ?? "Some places couldn't be located.")
-        : `Applied to ${dayLabel}.`,
+        : `${appliedProposalText(proposal, dayLabel)}.`,
       { label: "Undo", onClick: () => handleAiUndo(proposal.dayId) },
     )
   }
@@ -1198,13 +1222,13 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   // arrive empty. Nothing to confirm and nothing to apply.
   if (proposals.length === 0) return
   const dayIds = [...new Set(proposals.map((p) => p.dayId))]
-  const hasRemove = proposals.some((p) => p.kind === "remove-activities")
-  if (dayIds.length >= 3 || hasRemove) {
+  const warning = await removalWarning(proposals)
+  if (dayIds.length >= 3 || warning) {
     const ok = await confirm({
       title: "Apply all changes?",
-      message: `This applies ${proposals.length} change(s) across ${dayIds.length} day(s). You can undo per day.`,
+      message: `${proposals.length} changes across ${dayIds.length === 1 ? "1 day" : `${dayIds.length} days`}. ${warning ?? "You can undo this."}`,
       confirmText: "Apply all",
-      destructive: hasRemove,
+      destructive: warning !== null,
     })
     if (!ok) return
   }
@@ -2374,6 +2398,7 @@ async function recomputeSegments(dayId: string) {
       :destination="trip.destination"
       :starters="aiStarters"
       :day-labels="dayLabels"
+      :days="trip.days"
       :thinking="thinkingEnabled"
       :thinking-available="aiUsage?.thinkingAvailable ?? false"
       @update:thinking="toggleThinking"

@@ -4,6 +4,7 @@ import { marked } from "marked"
 import DOMPurify from "dompurify"
 import type { CSSProperties } from "vue"
 import type { Proposal } from "~/types/proposal"
+import type { CardDay, ProposalCard } from "~/utils/proposal-card"
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -117,6 +118,8 @@ const props = defineProps<{
   destination: string
   starters: string[]
   dayLabels: Record<string, string>
+  /** The loaded days, so each card shows its change against the day as it is now. */
+  days: (CardDay & { id: string })[]
   thinking: boolean
   thinkingAvailable: boolean
 }>()
@@ -631,9 +634,13 @@ function isSuperseded(message: ChatMessage, id: string): boolean {
   return message.proposalSuperseded?.[id] === true
 }
 
-/** A pending card is only actionable while nothing has landed after it. */
-function isActionable(message: ChatMessage, id: string): boolean {
-  return proposalState(message, id) === "pending" && !isSuperseded(message, id)
+/** A pending card is only actionable while nothing has landed after it and a stop it names is still there. */
+function isActionable(message: ChatMessage, p: Proposal): boolean {
+  return (
+    proposalState(message, p.id) === "pending" &&
+    !isSuperseded(message, p.id) &&
+    proposalCard(p).applicable
+  )
 }
 
 /**
@@ -687,9 +694,17 @@ function dayBadge(p: Proposal): string {
   return props.dayLabels[p.dayId] ?? "This day"
 }
 
+function proposalCard(p: Proposal): ProposalCard {
+  return describeProposal(
+    p,
+    props.days.find((d) => d.id === p.dayId),
+    dayBadge(p),
+  )
+}
+
 /** Drives the group header — hidden once there is nothing left to act on. */
 function groupPending(msg: ChatMessage, g: ProposalGroup): boolean {
-  return g.proposals.some((p) => isActionable(msg, p.id))
+  return g.proposals.some((p) => isActionable(msg, p))
 }
 
 function onApplyGroup(message: ChatMessage, g: ProposalGroup) {
@@ -698,7 +713,7 @@ function onApplyGroup(message: ChatMessage, g: ProposalGroup) {
   emit(
     "applyGroup",
     message.id,
-    g.proposals.filter((p) => isActionable(message, p.id)),
+    g.proposals.filter((p) => isActionable(message, p)),
   )
 }
 function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
@@ -882,7 +897,7 @@ const proposalKindMeta: Record<
                   v-if="g.proposals.length > 1 && groupPending(msg, g)"
                   class="flex items-center justify-between px-1"
                 >
-                  <span class="text-[10px] uppercase tracking-[0.22em] text-sand-600">
+                  <span class="text-sm text-sand-600">
                     Applies to {{ g.dayIds.length }} day{{ g.dayIds.length === 1 ? "" : "s" }}
                   </span>
                   <div class="flex items-center gap-2">
@@ -905,6 +920,7 @@ const proposalKindMeta: Record<
                   >
                     <template v-if="proposalState(msg, p.id) === 'applied'">
                       <span class="dock-applied-stamp">Applied</span>
+                      <p class="dock-applied-text">{{ appliedProposalText(p, dayBadge(p)) }}</p>
                       <button
                         v-if="canUndo(msg, p.id)"
                         type="button"
@@ -924,7 +940,7 @@ const proposalKindMeta: Record<
                           <span class="dock-stamp" :data-tone="proposalKindMeta[p.kind].tone">
                             <Icon :name="proposalKindMeta[p.kind].icon" class="h-3 w-3" />
                           </span>
-                          <span class="text-[10px] uppercase tracking-[0.22em] text-sand-700">
+                          <span class="text-sm text-sand-700">
                             {{ proposalKindMeta[p.kind].label }}
                           </span>
                         </div>
@@ -932,19 +948,42 @@ const proposalKindMeta: Record<
                       </div>
                       <div class="px-3 pb-2.5 pt-2">
                         <h4 class="font-display text-[16px] leading-snug text-sand-900">
-                          {{ p.summary }}
+                          {{ proposalCard(p).headline }}
                         </h4>
+                        <!-- A lapsed card keeps its headline and reason only:
+                             its rows would compare against a day it never saw. -->
+                        <template v-if="!isSuperseded(msg, p.id)">
+                          <ul
+                            v-if="proposalCard(p).rows.length"
+                            class="mt-2 flex list-none flex-col gap-1.5 p-0 text-sm"
+                          >
+                            <li
+                              v-for="(row, i) in proposalCard(p).rows"
+                              :key="row.id ?? i"
+                              class="flex flex-wrap items-baseline justify-between gap-x-3"
+                              :class="row.gone ? 'text-sand-600' : 'text-sand-900'"
+                            >
+                              <span class="min-w-0 break-words" :class="row.gone && 'line-through'">
+                                {{ row.name }}
+                              </span>
+                              <span class="text-sand-600">{{ row.detail }}</span>
+                            </li>
+                          </ul>
+                          <p v-if="proposalCard(p).note" class="mt-2 text-sm text-sand-600">
+                            {{ proposalCard(p).note }}
+                          </p>
+                        </template>
+                        <p class="mt-2 text-sm leading-snug text-sand-700">
+                          <span class="font-medium text-sand-900">Why</span> {{ p.summary }}
+                        </p>
                         <!-- Never applied, and no longer safe to apply. Shown
                              rather than hidden: the user should be able to see
                              what was suggested and why it lapsed. -->
-                        <p
-                          v-if="isSuperseded(msg, p.id)"
-                          class="mt-1.5 text-[12px] leading-snug text-sand-600"
-                        >
-                          Not applied. {{ dayBadge(p) }} has changed since this was suggested — ask
+                        <p v-if="isSuperseded(msg, p.id)" class="mt-2 text-sm text-sand-600">
+                          Not applied. {{ dayBadge(p) }} has changed since this was suggested. Ask
                           again for an up-to-date version.
                         </p>
-                        <div class="mt-2 flex items-center justify-end gap-2">
+                        <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
                           <button
                             type="button"
                             class="dock-dismiss"
@@ -954,26 +993,21 @@ const proposalKindMeta: Record<
                             Dismiss
                           </button>
                           <button
+                            v-if="!isSuperseded(msg, p.id)"
                             type="button"
-                            :disabled="
-                              proposalState(msg, p.id) === 'applying' || isSuperseded(msg, p.id)
-                            "
-                            :title="
-                              isSuperseded(msg, p.id)
-                                ? `${dayBadge(p)} has changed since this was suggested`
-                                : undefined
-                            "
+                            :disabled="!isActionable(msg, p)"
                             class="dock-apply"
                             :class="{
                               'dock-apply-danger': p.kind === 'remove-activities',
-                              'dock-apply-stale': isSuperseded(msg, p.id),
+                              'dock-apply-stale': !proposalCard(p).applicable,
                             }"
                             @click="onApply(msg, p)"
                           >
-                            <Icon name="lucide:sparkles" class="h-3.5 w-3.5" />
-                            <span>{{
-                              proposalState(msg, p.id) === "applying" ? "Applying" : "Apply"
-                            }}</span>
+                            {{
+                              proposalState(msg, p.id) === "applying"
+                                ? "Applying…"
+                                : proposalCard(p).applyLabel
+                            }}
                           </button>
                         </div>
                       </div>
@@ -1520,8 +1554,7 @@ const proposalKindMeta: Record<
 }
 
 .dock-day-badge {
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  font-size: 14px;
   color: var(--color-sand-600);
   background: var(--color-sand-100);
   border: 1px solid var(--color-sand-200);
@@ -1531,7 +1564,7 @@ const proposalKindMeta: Record<
 
 .dock-undo {
   margin: 0 12px 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--color-terra-600);
   min-height: 32px;
   text-decoration: underline;
@@ -1546,7 +1579,7 @@ const proposalKindMeta: Record<
   min-height: 44px;
   padding: 0 16px;
   border-radius: 9999px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: white;
   background: var(--color-cta);
@@ -1570,12 +1603,12 @@ const proposalKindMeta: Record<
 /* The explanation that replaces an Undo button, or sits under a lapsed card. */
 .dock-note {
   margin: 0 12px 8px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
   color: var(--color-sand-600);
 }
 .dock-dismiss {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--color-sand-600);
   min-height: 44px;
   padding: 0 10px;
@@ -1583,6 +1616,12 @@ const proposalKindMeta: Record<
   align-items: center;
   border-radius: 6px;
   touch-action: manipulation;
+}
+
+.dock-applied-text {
+  margin: 0 12px 8px;
+  font-size: 14px;
+  color: var(--color-sand-800);
 }
 
 .dock-applied-stamp {
@@ -1617,7 +1656,7 @@ const proposalKindMeta: Record<
   gap: 6px;
   padding: 8px 14px 9px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--color-sand-800);
   background: var(--color-sand-100);
   border: 1px solid var(--color-sand-300);
