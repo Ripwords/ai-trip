@@ -14,6 +14,7 @@ const read = (name: string) => readFileSync(new URL(name, root), "utf8")
  */
 const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   "components/AppButton.vue": { count: 1, why: "is the button" },
+  "components/CountryDetailPanel.vue": { count: 1, why: "the three marks, one of them on" },
   "components/CountryList.vue": { count: 1, why: "a row in the list" },
   "components/GlobeScratchMap.vue": { count: 1, why: "a map control" },
   "components/ScratchMap.vue": { count: 4, why: "map controls" },
@@ -32,7 +33,6 @@ const NOT_YET = new Set<string>([
   "components/CalendarFeedSettings.vue",
   "components/ChecklistPanel.vue",
   "components/CountryCombobox.vue",
-  "components/CountryDetailPanel.vue",
   "components/DayDraft.vue",
   "components/DayHeading.vue",
   "components/DayNotes.vue",
@@ -64,8 +64,6 @@ const NOT_YET = new Set<string>([
   "components/TripPickerModal.vue",
   "components/TripSettingsSheet.vue",
   "components/TripStats.vue",
-  "components/VisaBadge.vue",
-  "components/VisaChecker.vue",
   "pages/auth/error.vue",
   "pages/flights.vue",
   "pages/index.vue",

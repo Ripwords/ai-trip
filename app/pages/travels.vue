@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CountryInfo } from "#shared/utils/countries"
 import type { CountryVisit } from "../utils/country-list"
-import type { LoadedRules, VisaRule } from "../utils/visa-answer"
+import type { LoadedRules, VisaAnswer, VisaRule } from "../utils/visa-answer"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({
@@ -134,6 +134,22 @@ async function setVisitType(country: CountryInfo, type: CountryVisit | null) {
 }
 
 const visaDestination = ref<CountryInfo | null>(null)
+
+const visaAnswerFor = (country: CountryInfo) =>
+  visaAnswer({
+    passport: nationality.value,
+    destination: country.alpha2,
+    status: visas.value[country.alpha2],
+  })
+
+const visaForSelected = computed<VisaAnswer | "loading" | "failed">(() => {
+  if (!selected.value || !nationalitySettled.value) return "loading"
+  if (nationality.value ? visasError.value : passportsError.value) return "failed"
+  if (loadedVisas.value?.passport !== nationality.value) return "loading"
+  return visaAnswerFor(selected.value)
+})
+
+const retryVisa = () => (nationality.value ? refreshVisas() : retryPassports())
 </script>
 
 <template>
@@ -256,18 +272,21 @@ const visaDestination = ref<CountryInfo | null>(null)
         <LazyCountryDetailPanel
           :country="selected"
           :visit-type="selected ? visits.get(selected.alpha2) : undefined"
-          :visa-status="selected ? visas[selected.alpha2] : undefined"
-          :loading="saving"
+          :visa="visaForSelected"
+          :saving="saving"
           @close="selected = null"
           @set-visit-type="setVisitType"
           @check-visa="visaDestination = $event"
+          @retry-visa="retryVisa"
         />
       </div>
     </template>
 
     <LazyVisaChecker
-      v-if="visaDestination"
+      v-if="visaDestination && nationality"
+      :passport="nationality"
       :destination="visaDestination"
+      :answer="visaAnswerFor(visaDestination)"
       @close="visaDestination = null"
     />
   </div>

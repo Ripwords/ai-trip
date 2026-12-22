@@ -14,7 +14,7 @@ describe("country display (U8)", () => {
     assert.doesNotMatch(panel, /\{\{\s*country\.alpha2\s*\}\}/)
     assert.equal(
       panel.match(/\{\{ countryFlag\(country\.alpha2\) \}\} \{\{ country\.name \}\}/g)?.length,
-      2,
+      1,
     )
   })
 
