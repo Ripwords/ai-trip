@@ -1,5 +1,5 @@
 /**
- * Durable state for a "Generate full itinerary" run.
+ * Durable state for a "Generate whole trip" run.
  *
  * The full-trip flow is a client-driven loop: one outline call, then one
  * `POST /days/:dayId/ai` per empty day, in day order. Before this module the
@@ -66,6 +66,8 @@ export interface TripDaySnapshot {
   dayId: string
   dayNumber: number
   activityCount: number
+  /** A draft for this day is waiting for the traveler's answer. */
+  drafted?: boolean
 }
 
 export interface GenerationRunStore {
@@ -85,6 +87,8 @@ export interface GenerationRunStore {
    * retried without duplicating a day or resurrecting a finished one.
    */
   addRunDays(runId: string, days: { dayId: string; dayNumber: number }[]): Promise<void>
+  /** Put `succeeded` days back to `pending` so they can be claimed again. */
+  reopenDays(runId: string, dayIds: string[]): Promise<void>
   /**
    * Conditional claim. MUST apply the same predicate as `isClaimable` inside a
    * single statement, and MUST increment the run's credit tally in the same
@@ -124,6 +128,9 @@ export function isClaimable(
  * Filtered against the live snapshot on purpose: a day that has activities is
  * finished no matter what the run row claims, and a day that has been deleted
  * from the trip is dropped rather than generated into a void.
+ *
+ * A day the run already drafted stays out while that draft waits. Once the draft
+ * is discarded the day is empty with nothing waiting, so it is offered again.
  */
 export function remainingRunDays(
   run: GenerationRunRecord,
@@ -136,8 +143,8 @@ export function remainingRunDays(
     .filter((day) => {
       const live = byId.get(day.dayId)
       if (!live) return false
-      if (live.activityCount > 0) return false
-      return isClaimable(day, now, staleAfterMs)
+      if (live.activityCount > 0 || live.drafted) return false
+      return day.status === "succeeded" || isClaimable(day, now, staleAfterMs)
     })
     .toSorted((a, b) => a.dayNumber - b.dayNumber)
 }
@@ -232,7 +239,11 @@ export async function startOrResumeRun(input: StartOrResumeInput): Promise<Start
     const run = adopted.length > 0 ? await adoptDays(store, active.id, adopted) : active
 
     const remaining = remainingRunDays(run, snapshot, now, staleAfterMs)
-    if (remaining.length > 0) return { run, resumed: true, remaining }
+    if (remaining.length > 0) {
+      const reopened = remaining.filter((d) => d.status === "succeeded").map((d) => d.dayId)
+      if (reopened.length > 0) await store.reopenDays(run.id, reopened)
+      return { run, resumed: true, remaining }
+    }
     // Nothing left to do — retire it so a new run can take the trip's slot.
     await store.finishRun(run.id, "completed")
   }

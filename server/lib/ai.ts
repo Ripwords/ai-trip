@@ -24,6 +24,7 @@ import {
   type ResearchLocation,
 } from "./ai-cache"
 import { filterDuplicateActivities } from "../utils/activity-dedup"
+import { buildMustRespectCtx } from "./must-respect"
 import { buildPartySizeCtx, resolvePartySize, type ResolvedPartySize } from "./party-size"
 
 // ── Schemas ──────────────────────────────────────────────────────────
@@ -199,6 +200,11 @@ export const SCHEDULE_RULES = `SCHEDULE DEFAULTS (soft — override with real si
 - Temples, shrines, museums, parks have hugely varied hours (parks are often 24/7; museums sometimes have late nights). When you know real opening hours, use them — don't pin everything to 08:00–17:00.
 - Activities per day follow the traveler's pace preference when set (see preferences). Otherwise 4–5 is a reasonable default.
 
+PLACE RULES (hard):
+- Every name is one specific venue that exists, as Google Maps lists it ("Ain Soph. Journey"). Never a description ("vegetarian lunch in Kichijoji", "dinner near the station", "cafe in Kagurazaka").
+- Check the weekday of the date. Never pick a venue on a day it is usually closed; many museums and markets close on Mondays, Tuesdays or Wednesdays.
+- Never use the same venue twice in the trip, including another branch or another name for it.
+
 DURATION RULE (hard):
 - estimatedDurationMinutes is time spent AT the venue ONLY.
 - Do NOT include travel time, walking time, or transit time in the duration.
@@ -233,8 +239,10 @@ MEALS: Default to including lunch and dinner. Skip when the traveler's plan alre
  * ends up with a table for two.
  */
 export function formatPreferences(prefs?: TripPreferences, party?: ResolvedPartySize): string {
-  const partyCtx = buildPartySizeCtx(party ?? resolvePartySize({ partySize: prefs?.partySize }))
-  if (!prefs) return partyCtx
+  const facts =
+    buildPartySizeCtx(party ?? resolvePartySize({ partySize: prefs?.partySize })) +
+    buildMustRespectCtx(prefs?.mustRespect)
+  if (!prefs) return facts
   const parts: string[] = []
 
   if (prefs.budget) {
@@ -277,8 +285,8 @@ export function formatPreferences(prefs?: TripPreferences, party?: ResolvedParty
   }
 
   return parts.length > 0
-    ? `${partyCtx}\nTRAVELER PREFERENCES (soft signals — many come from form defaults the traveler didn't actively pick; lean on them but don't treat any single one as a hard constraint):\n${parts.join("\n")}`
-    : partyCtx
+    ? `${facts}\nTRAVELER PREFERENCES (soft signals — many come from form defaults the traveler didn't actively pick; lean on them but don't treat any single one as a hard constraint):\n${parts.join("\n")}`
+    : facts
 }
 
 // ── Context Builders ─────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { and, eq, asc } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../../../../db"
 import { activities, itineraryDays } from "../../../../../db/schema"
-import { computeSchedule, parseOpeningTime } from "../../../../../utils/schedule"
+import { computeSchedule, parseOpeningTime, timeToMinutes } from "../../../../../utils/schedule"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
 import { normalizeTransportMode } from "../../../../../utils/transport"
 import { readDayContentToken } from "../../../../../lib/day-content"
@@ -102,6 +102,7 @@ export default defineEventHandler(async (event) => {
         lat: a.lat,
         lng: a.lng,
         openingMinutes: parseOpeningTime(a.openingHours, day.date),
+        fixedMinutes: a.locked ? timeToMinutes(a.suggestedTime) : null,
       })),
       travelTimes,
       startHour,
@@ -110,11 +111,16 @@ export default defineEventHandler(async (event) => {
     })
 
     // Apply computed times
+    const pinned = new Set(allDayActivities.filter((a) => a.locked).map((a) => a.id))
     await db.transaction(async (tx) => {
       for (const s of schedule) {
         await tx
           .update(activities)
-          .set({ sortOrder: s.sortOrder, suggestedTime: s.suggestedTime })
+          .set(
+            pinned.has(s.id)
+              ? { sortOrder: s.sortOrder }
+              : { sortOrder: s.sortOrder, suggestedTime: s.suggestedTime },
+          )
           .where(and(eq(activities.id, s.id), eq(activities.itineraryDayId, dayId)))
       }
     })

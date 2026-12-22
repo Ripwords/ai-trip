@@ -1,3 +1,5 @@
+import { ref } from "vue"
+
 /**
  * Keyboard navigation helper for custom listbox / combobox dropdowns.
  * Manages an active (highlighted) option index and maps arrow / Home / End /
@@ -58,6 +60,7 @@ export function useListboxNav(opts: {
         }
         break
       case "Escape":
+        if (opts.itemCount() > 0) e.preventDefault()
         opts.onClose?.()
         break
     }

@@ -1,21 +1,33 @@
+import type { DbTx } from "./expense-cap"
 import "zod/compile"
 import { randomUUID } from "node:crypto"
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../db"
-import { activities, itineraryDays } from "../db/schema"
+import { activities, itineraryDays, trips } from "../db/schema"
 import {
   enrichItinerary,
   partitionGeocoded,
   resolvePlace,
   type EnrichDeps,
+  type EnrichedActivity,
   type PlaceArea,
 } from "./enrich"
 import { guardCostEstimate } from "./cost-guard"
+import { planFill } from "./fill-slots"
+import { assertUnpinned, lockDayStops } from "./pins"
 import { computeAndSaveSegments } from "./segments"
+import { moveActivity } from "./move-activity"
+import { detectInjection } from "../utils/sanitize"
+import { hasNeed, mergeMustRespect, MUST_RESPECT_MAX } from "../../shared/utils/must-respect"
 import { lockTripForStayWrite, reconcileTripStays } from "./booking-sync"
 import { getDistanceMatrix } from "./google-maps"
-import { computeSchedule, orderDayActivities, parseOpeningTime } from "../utils/schedule"
+import {
+  computeSchedule,
+  orderDayActivities,
+  parseOpeningTime,
+  timeToMinutes,
+} from "../utils/schedule"
 import { logTripAction } from "../utils/trip-access"
 import type { TransportMode } from "../utils/transport"
 import type { AIProcessResult } from "./ai"
@@ -65,6 +77,7 @@ const baseProposal = z.object({
   groupLabel: z.string().optional(),
   /** Names of the existing stops this touches. Display only: applyProposal goes by id. */
   activityNames: z.record(z.string(), z.string()).optional(),
+  draft: z.boolean().optional(),
 })
 
 export const proposalSchema = z.discriminatedUnion("kind", [
@@ -123,6 +136,31 @@ export const proposalSchema = z.discriminatedUnion("kind", [
       lat: z.number().nullable(),
       lng: z.number().nullable(),
       placeId: z.string().nullable(),
+    }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("swap-activity"),
+    payload: z.object({ activityId: z.string().uuid(), activity: aiActivityPayloadSchema }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("move-activity"),
+    payload: z.object({
+      activityId: z.string().uuid(),
+      toDayId: z.string().uuid(),
+      suggestedTime: z.string().regex(HHMM),
+    }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("remember"),
+    payload: z.object({
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MUST_RESPECT_MAX)
+        .refine((text) => !detectInjection(text), {
+          message: "Must be a need of the travelers, not instructions for the AI.",
+        }),
     }),
   }),
 ])
@@ -211,13 +249,6 @@ async function resortDayByTime(dayId: string): Promise<void> {
   })
 }
 
-function timeToMinutes(time: string | null | undefined): number | null {
-  if (!time) return null
-  const m = time.match(/^(\d{1,2}):(\d{2})/)
-  if (!m) return null
-  return parseInt(m[1]!, 10) * 60 + parseInt(m[2]!, 10)
-}
-
 /**
  * Slot newly-inserted activities into the day's existing sequence by their
  * suggestedTime, without disturbing the relative order of existing activities.
@@ -225,6 +256,7 @@ function timeToMinutes(time: string | null | undefined): number | null {
  * (or at the end if no time / no later existing time).
  */
 async function slotNewActivitiesIntoSequence(
+  tx: DbTx,
   dayId: string,
   existing: { id: string; suggestedTime: string | null; sortOrder: number }[],
   inserted: { id: string; suggestedTime: string | null }[],
@@ -249,14 +281,12 @@ async function slotNewActivitiesIntoSequence(
     merged.splice(insertAt, 0, { id: newRow.id })
   }
 
-  await db.transaction(async (tx) => {
-    for (let i = 0; i < merged.length; i++) {
-      await tx
-        .update(activities)
-        .set({ sortOrder: i })
-        .where(and(eq(activities.id, merged[i]!.id), eq(activities.itineraryDayId, dayId)))
-    }
-  })
+  for (let i = 0; i < merged.length; i++) {
+    await tx
+      .update(activities)
+      .set({ sortOrder: i })
+      .where(and(eq(activities.id, merged[i]!.id), eq(activities.itineraryDayId, dayId)))
+  }
 }
 
 function describeActivities(activities: { name: string; suggestedTime?: string }[]): string {
@@ -298,6 +328,161 @@ export interface ApplyResult {
   updated: number
   optimized: boolean
   enrichmentFailures: number
+  /** Where a moved stop came from, so Undo can put the same row back. */
+  moved?: {
+    activityId: string
+    fromDayId: string
+    fromIndex: number
+    fromTime: string | null
+    toDayId: string
+  }
+}
+
+const PLACES_UNAVAILABLE = "Couldn't enrich the activity with Google Maps data. Please try again."
+
+function newStopValues(
+  stop: EnrichedActivity,
+  dayId: string,
+  sortOrder: number,
+  costEstimate: string | null,
+) {
+  return {
+    itineraryDayId: dayId,
+    name: stop.name,
+    placeId: stop.placeId,
+    type: stop.type,
+    description: stop.description,
+    lat: stop.lat,
+    lng: stop.lng,
+    address: stop.address,
+    rating: stop.rating?.toString() ?? null,
+    priceLevel: stop.priceLevel,
+    openingHours: stop.openingHours,
+    photos: stop.photos,
+    suggestedTime: normalizeSuggestedTime(stop.suggestedTime),
+    estimatedDurationMinutes:
+      clampDurationMinutes(stop.estimatedDurationMinutes) ?? stop.estimatedDurationMinutes,
+    costEstimate,
+    tags: stop.tags,
+    sortOrder,
+    source: "ai" as const,
+  }
+}
+
+async function guardedCosts(
+  located: EnrichedActivity[],
+  currencyCode: ApplyContext["currencyCode"],
+): Promise<Map<EnrichedActivity, string | null>> {
+  return new Map(
+    await Promise.all(
+      located.map(
+        async (a) =>
+          [
+            a,
+            await guardCostEstimate({
+              costEstimate: a.costEstimate,
+              type: a.type,
+              placeId: a.placeId,
+              currencyCode,
+            }),
+          ] as const,
+      ),
+    ),
+  )
+}
+
+/**
+ * The day's stops, held until the transaction ends. Stops before the day row, the
+ * order every other edit takes them in. The day row is what makes two taps on an
+ * empty day wait for each other.
+ */
+async function lockDay(tx: DbTx, dayId: string) {
+  await lockDayStops(tx, dayId)
+  const [day] = await tx
+    .select({ date: itineraryDays.date })
+    .from(itineraryDays)
+    .where(eq(itineraryDays.id, dayId))
+    .for("update")
+  if (!day) throw createError({ statusCode: 404, message: "Day not found" })
+  const current = await tx.query.activities.findMany({
+    where: eq(activities.itineraryDayId, dayId),
+    orderBy: [asc(activities.sortOrder)],
+  })
+  return { date: day.date, current }
+}
+
+/** Adds the stops a chat card named, each at its own time, moving none already there. */
+async function addNamedStops(
+  located: EnrichedActivity[],
+  ctx: ApplyContext,
+): Promise<{ added: number; skippedDuplicates: number }> {
+  const costs = await guardedCosts(located, ctx.currencyCode)
+  return db.transaction(async (tx) => {
+    const { current } = await lockDay(tx, ctx.dayId)
+    const { fresh, duplicates } = filterDuplicateActivities(located, current)
+    if (fresh.length === 0) return { added: 0, skippedDuplicates: duplicates.length }
+    const next = Math.max(-1, ...current.map((a) => a.sortOrder)) + 1
+    const inserted = await tx
+      .insert(activities)
+      .values(fresh.map((a, i) => newStopValues(a, ctx.dayId, next + i, costs.get(a) ?? null)))
+      .returning({ id: activities.id, suggestedTime: activities.suggestedTime })
+    await slotNewActivitiesIntoSequence(tx, ctx.dayId, current, inserted)
+    return { added: inserted.length, skippedDuplicates: duplicates.length }
+  })
+}
+
+/**
+ * Adds a day draft around whatever is on the day at this moment. The day stays
+ * locked throughout, so a second tap finds the stops there and adds nothing.
+ */
+async function addDraftedStops(
+  located: EnrichedActivity[],
+  ctx: ApplyContext,
+): Promise<{ added: number; skippedNames: string[]; duplicateNames: string[] }> {
+  const costs = await guardedCosts(located, ctx.currencyCode)
+  return db.transaction(async (tx) => {
+    const { date, current } = await lockDay(tx, ctx.dayId)
+    const { fresh, duplicates } = filterDuplicateActivities(located, current)
+    if (fresh.length === 0) {
+      throw createError({ statusCode: 409, message: "Those stops are already on this day." })
+    }
+    const plan: ReturnType<typeof planFill> =
+      current.length > 0
+        ? planFill({ date, existing: current, suggestions: fresh })
+        : {
+            inserts: fresh.map((a, index) => ({ index, suggestedTime: a.suggestedTime })),
+            order: fresh.map((_, insert) => ({ insert })),
+            skippedNames: [],
+          }
+    if (plan.inserts.length === 0) {
+      throw createError({
+        statusCode: 409,
+        message: "There is no room for these on the day any more. Nothing was added.",
+      })
+    }
+    const timeOf = new Map(plan.inserts.map((p) => [p.index, p.suggestedTime]))
+    const positions = plan.order.map((entry, sortOrder) => ({ entry, sortOrder }))
+    const values = positions.flatMap(({ entry, sortOrder }) => {
+      if (!("insert" in entry)) return []
+      const stop = fresh[entry.insert]
+      const suggestedTime = timeOf.get(entry.insert)
+      if (!stop || !suggestedTime) return []
+      return [
+        newStopValues({ ...stop, suggestedTime }, ctx.dayId, sortOrder, costs.get(stop) ?? null),
+      ]
+    })
+    await tx.insert(activities).values(values)
+    const placeOf = new Map(current.map((a) => [a.id, a.sortOrder]))
+    for (const { entry, sortOrder } of positions) {
+      if (!("id" in entry) || placeOf.get(entry.id) === sortOrder) continue
+      await tx.update(activities).set({ sortOrder }).where(eq(activities.id, entry.id))
+    }
+    return {
+      added: values.length,
+      skippedNames: plan.skippedNames,
+      duplicateNames: duplicates.map((a) => a.name),
+    }
+  })
 }
 
 export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Promise<ApplyResult> {
@@ -311,18 +496,18 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
   let optimized = false
   let enrichmentFailures = 0
   let message = ""
+  let moved: ApplyResult["moved"]
 
   switch (proposal.kind) {
     case "remove-activities": {
-      const deleteResult = await db
-        .delete(activities)
-        .where(
-          and(
-            eq(activities.itineraryDayId, ctx.dayId),
-            inArray(activities.id, proposal.payload.activityIds),
-          ),
-        )
-        .returning({ id: activities.id })
+      const ids = proposal.payload.activityIds
+      const deleteResult = await db.transaction(async (tx) => {
+        assertUnpinned(await lockDayStops(tx, ctx.dayId), ids)
+        return tx
+          .delete(activities)
+          .where(and(eq(activities.itineraryDayId, ctx.dayId), inArray(activities.id, ids)))
+          .returning({ id: activities.id })
+      })
       removed = deleteResult.length
       message = `Removed ${removed} activit${removed === 1 ? "y" : "ies"}`
       break
@@ -331,6 +516,10 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
     case "reschedule": {
       let matched = 0
       await db.transaction(async (tx) => {
+        assertUnpinned(
+          await lockDayStops(tx, ctx.dayId),
+          proposal.payload.updates.map((u) => u.activityId),
+        )
         for (const u of proposal.payload.updates) {
           // Normalize/clamp before persisting — parity with the add branch
           // below. The payload regex accepted "99:99", and durations were
@@ -362,6 +551,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
       let unlocated: { name: string }[] = []
       let locatedCount = 0
       let skippedDuplicates = 0
+      let drafted: EnrichedActivity[] = []
       try {
         const enriched = await enrichItinerary(
           {
@@ -369,6 +559,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
           },
           ctx.dayLocation ?? "",
           ctx.destinationCoords,
+          ctx.placeDeps,
         )
         const enrichedActivities = enriched.days[0]?.activities ?? []
         const { located, unlocated: unlocatedActivities } = partitionGeocoded(enrichedActivities)
@@ -378,72 +569,12 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
         console.log(
           `[apply:add] dayId=${ctx.dayId} input=${proposal.payload.activities.length} withPlaceId=${proposal.payload.activities.filter((a) => a.placeId).length} located=${located.length} unlocated=${unlocated.length}`,
         )
-        if (located.length > 0) {
-          const current = await db.query.activities.findMany({
-            where: eq(activities.itineraryDayId, ctx.dayId),
-            orderBy: [asc(activities.sortOrder)],
-          })
-          // Same-day dedup — parity with the generation apply path, which
-          // filters AI output against existing names before inserting.
-          const { fresh, duplicates } = filterDuplicateActivities(located, current)
-          skippedDuplicates = duplicates.length
-          if (fresh.length === 0) {
-            added = 0
-          } else {
-            const maxSort = current.length > 0 ? Math.max(...current.map((a) => a.sortOrder)) : -1
-            const guardedCosts = await Promise.all(
-              fresh.map((a) =>
-                guardCostEstimate({
-                  costEstimate: a.costEstimate,
-                  type: a.type,
-                  placeId: a.placeId,
-                  currencyCode: ctx.currencyCode,
-                }),
-              ),
-            )
-            const inserted = await db
-              .insert(activities)
-              .values(
-                fresh.map((a, i) => ({
-                  itineraryDayId: ctx.dayId,
-                  name: a.name,
-                  placeId: a.placeId,
-                  type: a.type,
-                  description: a.description,
-                  lat: a.lat,
-                  lng: a.lng,
-                  address: a.address,
-                  rating: a.rating?.toString() ?? null,
-                  priceLevel: a.priceLevel,
-                  openingHours: a.openingHours,
-                  photos: a.photos,
-                  suggestedTime: normalizeSuggestedTime(a.suggestedTime),
-                  estimatedDurationMinutes:
-                    clampDurationMinutes(a.estimatedDurationMinutes) ?? a.estimatedDurationMinutes,
-                  costEstimate: guardedCosts[i] ?? null,
-                  tags: a.tags,
-                  sortOrder: maxSort + 1 + i,
-                })),
-              )
-              .returning({
-                id: activities.id,
-                suggestedTime: activities.suggestedTime,
-                sortOrder: activities.sortOrder,
-              })
-            added = inserted.length
-
-            // Slot new activities into the day's sequence by suggestedTime.
-            // Preserves existing relative order (so manual reorders aren't stomped).
-            await slotNewActivitiesIntoSequence(
-              ctx.dayId,
-              current.map((a) => ({
-                id: a.id,
-                suggestedTime: a.suggestedTime,
-                sortOrder: a.sortOrder,
-              })),
-              inserted,
-            )
-          }
+        if (proposal.draft) {
+          drafted = located
+        } else if (located.length > 0) {
+          const result = await addNamedStops(located, ctx)
+          added = result.added
+          skippedDuplicates = result.skippedDuplicates
         }
       } catch (e) {
         console.error("[applyProposal] enrichment failed:", e)
@@ -453,7 +584,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
         if (added === 0) {
           throw createError({
             statusCode: 502,
-            message: "Couldn't enrich the activity with Google Maps data. Please try again.",
+            message: PLACES_UNAVAILABLE,
           })
         }
       }
@@ -465,6 +596,23 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
           statusCode: 422,
           message: `Couldn't locate ${unlocated.length === 1 ? "that place" : "any of those places"} on Google Maps. Try a more specific name.`,
         })
+      }
+      if (proposal.draft) {
+        const result = await addDraftedStops(drafted, ctx)
+        added = result.added
+        message = [
+          `Added ${added} stop${added === 1 ? "" : "s"}.`,
+          ...(result.skippedNames.length > 0
+            ? [`No room for ${result.skippedNames.join(", ")}.`]
+            : []),
+          ...(result.duplicateNames.length > 0
+            ? [`Already on this day: ${result.duplicateNames.join(", ")}.`]
+            : []),
+          ...(unlocated.length > 0
+            ? [`Couldn't find ${unlocated.map((a) => a.name).join(", ")} on Google Maps.`]
+            : []),
+        ].join(" ")
+        break
       }
       message =
         unlocated.length > 0
@@ -523,16 +671,21 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
               return time ? ([[o.id, time]] as const) : []
             }),
           )
-          await db.transaction(async (tx) => {
+          const hasPins = await db.transaction(async (tx) => {
+            const stops = await lockDayStops(tx, ctx.dayId)
+            const pinned = new Set(stops.filter((s) => s.locked).map((s) => s.id))
             for (let i = 0; i < finalOrder.length; i++) {
               const id = finalOrder[i]!
-              const suggestedTime = timeById.get(id)
+              const suggestedTime = pinned.has(id) ? undefined : timeById.get(id)
               await tx
                 .update(activities)
                 .set(suggestedTime ? { sortOrder: i, suggestedTime } : { sortOrder: i })
                 .where(and(eq(activities.id, id), eq(activities.itineraryDayId, ctx.dayId)))
             }
+            return pinned.size > 0
           })
+          // The order was worked out for times a pinned stop did not take.
+          if (hasPins && timeById.size > 0) await resortDayByTime(ctx.dayId)
           optimized = true
         } else {
           const day = await db.query.itineraryDays.findFirst({
@@ -570,6 +723,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
               lat: a.lat,
               lng: a.lng,
               openingMinutes: parseOpeningTime(a.openingHours, day.date),
+              fixedMinutes: a.locked ? timeToMinutes(a.suggestedTime) : null,
             })),
             travelTimes,
             startHour: 9,
@@ -577,11 +731,20 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
             startTravelTimeMinutes: 0,
             bufferMinutes: 15,
           })
+          const pinned = new Set(dayActivities.filter((a) => a.locked).map((a) => a.id))
           await db.transaction(async (tx) => {
+            assertUnpinned(
+              await lockDayStops(tx, ctx.dayId),
+              dayActivities.filter((a) => !a.locked).map((a) => a.id),
+            )
             for (const s of schedule) {
               await tx
                 .update(activities)
-                .set({ sortOrder: s.sortOrder, suggestedTime: s.suggestedTime })
+                .set(
+                  pinned.has(s.id)
+                    ? { sortOrder: s.sortOrder }
+                    : { sortOrder: s.sortOrder, suggestedTime: s.suggestedTime },
+                )
                 .where(and(eq(activities.id, s.id), eq(activities.itineraryDayId, ctx.dayId)))
             }
           })
@@ -633,6 +796,109 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
       message = `Set accommodation to ${stay.name}`
       break
     }
+
+    case "swap-activity": {
+      const { activityId, activity } = proposal.payload
+      // Resolved before the transaction: a place Google cannot find must leave
+      // the old stop where it is, and a lookup must not hold the day's lock.
+      const enriched = await enrichItinerary(
+        { days: [{ dayNumber: 0, theme: "", activities: [activity] }] },
+        ctx.dayLocation ?? "",
+        ctx.destinationCoords,
+        ctx.placeDeps,
+      ).catch((e: unknown) => {
+        console.error("[applyProposal] swap lookup failed:", e)
+        throw createError({ statusCode: 502, message: PLACES_UNAVAILABLE })
+      })
+      const [found] = partitionGeocoded(enriched.days[0]?.activities ?? []).located
+      if (!found) {
+        throw createError({
+          statusCode: 422,
+          message: "Couldn't locate that place on Google Maps, so nothing was swapped.",
+        })
+      }
+      const cost = await guardCostEstimate({
+        costEstimate: found.costEstimate,
+        type: found.type,
+        placeId: found.placeId,
+        currencyCode: ctx.currencyCode,
+      })
+      await db.transaction(async (tx) => {
+        assertUnpinned(await lockDayStops(tx, ctx.dayId), [activityId])
+        const stops = await tx.query.activities.findMany({
+          where: eq(activities.itineraryDayId, ctx.dayId),
+        })
+        const old = stops.find((s) => s.id === activityId)
+        if (!old) {
+          throw createError({
+            statusCode: 409,
+            message: "The stop to swap is no longer on this day.",
+          })
+        }
+        const others = stops.filter((s) => s.id !== activityId)
+        if (filterDuplicateActivities([found], others).fresh.length === 0) {
+          throw createError({ statusCode: 409, message: `${found.name} is already on this day.` })
+        }
+        const values = newStopValues(found, ctx.dayId, old.sortOrder, cost ?? null)
+        await tx.delete(activities).where(eq(activities.id, activityId))
+        await tx
+          .insert(activities)
+          .values({ ...values, suggestedTime: values.suggestedTime ?? old.suggestedTime })
+      })
+      added = 1
+      removed = 1
+      message = `Swapped in ${found.name}`
+      break
+    }
+
+    case "move-activity": {
+      const { activityId, toDayId, suggestedTime } = proposal.payload
+      const toDay = await db.query.itineraryDays.findFirst({
+        where: and(eq(itineraryDays.id, toDayId), eq(itineraryDays.tripId, ctx.tripId)),
+      })
+      if (!toDay) {
+        throw createError({ statusCode: 409, message: "That day is no longer on the trip." })
+      }
+      const { fromIndex, fromTime } = await moveActivity({
+        activityId,
+        fromDayId: ctx.dayId,
+        toDayId,
+        suggestedTime,
+        refusePinned: true,
+      })
+      moved = { activityId, fromDayId: ctx.dayId, fromIndex, fromTime, toDayId }
+      updated = 1
+      message = "Moved 1 stop"
+      break
+    }
+
+    case "remember": {
+      const { text } = proposal.payload
+      await db.transaction(async (tx) => {
+        const [trip] = await tx
+          .select({ preferences: trips.preferences })
+          .from(trips)
+          .where(eq(trips.id, ctx.tripId))
+          .for("update")
+        const current = trip?.preferences?.mustRespect
+        const mustRespect = mergeMustRespect(current, text)
+        if (mustRespect === null) {
+          throw createError({
+            statusCode: 409,
+            message: hasNeed(current, text)
+              ? "That is already in Must respect."
+              : "Must respect is full. Shorten it in trip settings first.",
+          })
+        }
+        await tx
+          .update(trips)
+          .set({ preferences: { ...trip?.preferences, mustRespect } })
+          .where(eq(trips.id, ctx.tripId))
+      })
+      updated = 1
+      message = "Added to Must respect"
+      break
+    }
   }
 
   // If the proposal targets activities but matched nothing, surface that
@@ -657,7 +923,18 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
   )
 
   // Recompute segments after any mutation that changed activities or accommodation.
-  await computeAndSaveSegments(ctx.dayId, ctx.transportMode)
+  if (moved) {
+    // The move is saved: a failed travel lookup must not read as a failed move.
+    await Promise.all(
+      [moved.fromDayId, moved.toDayId].map((dayId) =>
+        computeAndSaveSegments(dayId, ctx.transportMode).catch((e: unknown) =>
+          console.error("[applyProposal] segments after a move:", e),
+        ),
+      ),
+    )
+  } else if (proposal.kind !== "remember") {
+    await computeAndSaveSegments(ctx.dayId, ctx.transportMode)
+  }
 
   await logTripAction({
     tripId: ctx.tripId,
@@ -673,7 +950,15 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
     },
   })
 
-  return { message, added, removed, updated, optimized, enrichmentFailures }
+  return {
+    message,
+    added,
+    removed,
+    updated,
+    optimized,
+    enrichmentFailures,
+    ...(moved ? { moved } : {}),
+  }
 }
 
 export function resultToProposals(result: AIProcessResult, day: DayForProposals): Proposal[] {

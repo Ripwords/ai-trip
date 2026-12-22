@@ -269,6 +269,13 @@ describe("generationRunStore (postgres)", { skip: !enabled }, async () => {
         "ON CONFLICT DO NOTHING must leave the finished day finished",
       )
       assert.equal(after?.days.find((d) => d.dayId === dayIds[1])?.status, "pending")
+
+      await generationRunStore.reopenDays(run.id, [dayIds[0]!])
+      assert.equal(
+        await generationRunStore.claimDay(run.id, dayIds[0]!, new Date(), 60_000),
+        true,
+        "a reopened day can be drafted again",
+      )
     } finally {
       await generationRunStore.finishRun(run.id, "cancelled")
     }

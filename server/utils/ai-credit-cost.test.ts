@@ -275,7 +275,7 @@ describe("VERCEL_FUNCTION_MAX_DURATION_SECONDS", () => {
 
 describe("worstCaseThinkingCredits", () => {
   it("stays a single number, so the UI can state one price honestly", () => {
-    // AiDock's thinking chip says "A turn costs 3 credits" — flat, not a range.
+    // AiDock's thinking chip says "3 credits per message" — flat, not a range.
     // That is only true while the thinking ceiling fits inside ONE credit
     // bracket. If MAX_DISCUSS_STEPS_THINKING ever exceeds STEPS_PER_CREDIT, a
     // turn could bill 2 brackets (6 credits) and the copy would understate it,

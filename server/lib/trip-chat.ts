@@ -1,7 +1,10 @@
-import { and, desc, eq, notInArray, sql } from "drizzle-orm"
+import { randomUUID } from "node:crypto"
+import { DISMISS_REASONS, type DismissReason } from "../../shared/utils/dismiss-reasons"
+import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm"
 import { db } from "../db"
 import { itineraryDays, tripChatMessages } from "../db/schema"
 import type { Proposal } from "../../shared/utils/discuss-sse"
+import { latestDrafts } from "../../shared/utils/day-drafts"
 
 export type ChatMessageRole = "user" | "assistant"
 
@@ -60,6 +63,10 @@ export interface StoredDecision {
    * rows written before this column existed.
    */
   dayVersion?: string
+  /** The rows kept when only some were applied. Absent when all of them were. */
+  kept?: string[]
+  /** Why it was turned down, when the traveler said. */
+  reason?: DismissReason
 }
 
 /**
@@ -83,6 +90,8 @@ export interface StoredDecision {
 export interface ResolvedProposalState {
   state: ProposalState
   superseded: boolean
+  kept?: string[]
+  reason?: DismissReason
 }
 
 export interface StoredChatMessage {
@@ -123,7 +132,8 @@ export interface SetProposalStateArgs {
   userId: string
   messageId: string
   proposalId: string
-  state: PersistedProposalState
+  /** `pending` puts an undone draft back to waiting. */
+  state: ProposalState
   /**
    * The day's `itinerary_days.updated_at` AFTER the apply that this records. Read
    * server-side from the same column it will later be compared against — a
@@ -131,15 +141,20 @@ export interface SetProposalStateArgs {
    * inflated to keep a superseded Undo enabled.
    */
   dayVersion?: Date
+  kept?: string[]
+  reason?: DismissReason
 }
 
 /** The persistence port, injectable so the rules below are unit-testable. */
 export interface ChatStore {
   /** Insert every row in ONE statement — see persistChatTurn. */
   insertMessages: (rows: NewChatRow[]) => Promise<void>
-  /** Delete all but the newest `keep` rows of one thread. Returns rows removed. */
+  /**
+   * Delete all but the newest `keep` rows of one thread, sparing any day draft
+   * still waiting for an answer. Returns rows removed.
+   */
   pruneThread: (tripId: string, userId: string, keep: number) => Promise<number>
-  /** Newest `limit` rows of one thread, oldest-first. */
+  /** Newest `limit` rows of one thread plus its waiting day drafts, oldest-first. */
   listThread: (tripId: string, userId: string, limit: number) => Promise<StoredChatMessage[]>
   /** Delete one thread. Returns rows removed. */
   clearThread: (tripId: string, userId: string) => Promise<number>
@@ -203,6 +218,13 @@ export function resolveProposalStates(
     if (state === "dismissed") {
       // Terminal. The card stays hidden either way, and calling it superseded
       // would only invite a UI that explains something the user already closed.
+      const reason = DISMISS_REASONS.find((r) => r === decision?.reason)
+      out[p.id] = { state, superseded: false, ...(reason ? { reason } : {}) }
+      continue
+    }
+
+    if (p.kind === "remember") {
+      // About the trip, so no edit to a day can make it out of date.
       out[p.id] = { state, superseded: false }
       continue
     }
@@ -214,6 +236,7 @@ export function resolveProposalStates(
         // No day (deleted) or no watermark (written before this shipped) means
         // there is nothing to prove Undo is still safe against.
         superseded: !dayVersion || !appliedAt || dayVersion.getTime() > appliedAt.getTime(),
+        ...(Array.isArray(decision?.kept) ? { kept: decision.kept } : {}),
       }
       continue
     }
@@ -225,9 +248,12 @@ export function resolveProposalStates(
     // milliseconds. The applied branch above, where a millisecond decides
     // whether Undo is offered, deliberately compares two values of the SAME
     // column instead.
+    // A day draft is the exception: adding it fits it around whatever is there.
+    const outlivesEdits = p.draft === true && p.kind === "add-activities"
     out[p.id] = {
       state,
-      superseded: !dayVersion || dayVersion.getTime() > ctx.proposedAt.getTime(),
+      superseded:
+        !dayVersion || (!outlivesEdits && dayVersion.getTime() > ctx.proposedAt.getTime()),
     }
   }
   return out
@@ -262,12 +288,41 @@ function toStored(row: {
   }
 }
 
+/** Rows holding the draft each day is still waiting on, however old they are. */
+async function waitingDraftRowIds(tripId: string, userId: string): Promise<string[]> {
+  const rows = await db
+    .select({
+      id: tripChatMessages.id,
+      proposals: tripChatMessages.proposals,
+      states: tripChatMessages.proposalStates,
+    })
+    .from(tripChatMessages)
+    .where(
+      and(
+        threadWhere(tripId, userId),
+        sql`${tripChatMessages.proposals} @> '[{"draft": true}]'::jsonb`,
+      ),
+    )
+    .orderBy(asc(tripChatMessages.createdAt), asc(tripChatMessages.id))
+  const drafts = latestDrafts(
+    rows.map(({ id, proposals, states }) => ({
+      id,
+      proposals: proposals as Proposal[],
+      proposalStates: Object.fromEntries(
+        Object.entries(states).map(([key, decision]) => [key, decision.state]),
+      ),
+    })),
+  )
+  return [...drafts.values()].map((draft) => draft.messageId)
+}
+
 export const dbChatStore: ChatStore = {
   insertMessages: async (rows) => {
     if (rows.length === 0) return
     await db.insert(tripChatMessages).values(rows)
   },
   pruneThread: async (tripId, userId, keep) => {
+    const drafts = await waitingDraftRowIds(tripId, userId)
     const survivors = db
       .select({ id: tripChatMessages.id })
       .from(tripChatMessages)
@@ -276,20 +331,35 @@ export const dbChatStore: ChatStore = {
       .limit(keep)
     const removed = await db
       .delete(tripChatMessages)
-      .where(and(threadWhere(tripId, userId), notInArray(tripChatMessages.id, survivors)))
+      .where(
+        and(
+          threadWhere(tripId, userId),
+          notInArray(tripChatMessages.id, survivors),
+          notInArray(tripChatMessages.id, drafts),
+        ),
+      )
       .returning({ id: tripChatMessages.id })
     return removed.length
   },
   listThread: async (tripId, userId, limit) => {
-    // Newest `limit` rows, then flipped to oldest-first for rendering — the
-    // opposite order would return the OLDEST window on a long thread.
-    const rows = await db
-      .select()
+    const newest = db
+      .select({ id: tripChatMessages.id })
       .from(tripChatMessages)
       .where(threadWhere(tripId, userId))
       .orderBy(desc(tripChatMessages.createdAt), desc(tripChatMessages.id))
       .limit(limit)
-    return rows.toReversed().map(toStored)
+    const drafts = await waitingDraftRowIds(tripId, userId)
+    const rows = await db
+      .select()
+      .from(tripChatMessages)
+      .where(
+        and(
+          threadWhere(tripId, userId),
+          or(inArray(tripChatMessages.id, newest), inArray(tripChatMessages.id, drafts)),
+        ),
+      )
+      .orderBy(asc(tripChatMessages.createdAt), asc(tripChatMessages.id))
+    return rows.map(toStored)
   },
   clearThread: async (tripId, userId) => {
     const removed = await db
@@ -298,10 +368,13 @@ export const dbChatStore: ChatStore = {
       .returning({ id: tripChatMessages.id })
     return removed.length
   },
-  setProposalState: async ({ tripId, userId, messageId, proposalId, state, dayVersion }) => {
+  setProposalState: async (args) => {
+    const { tripId, userId, messageId, proposalId, state, dayVersion, kept, reason } = args
     const decision: StoredDecision = {
       state,
       ...(dayVersion ? { dayVersion: dayVersion.toISOString() } : {}),
+      ...(kept ? { kept } : {}),
+      ...(reason ? { reason } : {}),
     }
     const updated = await db
       .update(tripChatMessages)
@@ -357,6 +430,34 @@ export type PersistResult =
 
 function clamp(text: string): string {
   return text.length > CHAT_MESSAGE_MAX_CHARS ? text.slice(0, CHAT_MESSAGE_MAX_CHARS) : text
+}
+
+/**
+ * Stores a suggestion that no question asked for. Unlike a chat turn it throws
+ * when it can't: a draft nobody can find again must not be paid for.
+ */
+export async function persistDraft(
+  draft: { tripId: string; userId: string; content: string; proposals: Proposal[] },
+  store: ChatStore = dbChatStore,
+): Promise<string> {
+  const id = randomUUID()
+  await store.insertMessages([
+    {
+      id,
+      tripId: draft.tripId,
+      userId: draft.userId,
+      role: "assistant",
+      content: clamp(draft.content),
+      toolCallSummary: [],
+      proposals: draft.proposals,
+      proposalStates: {},
+      createdAt: new Date(),
+    },
+  ])
+  await store
+    .pruneThread(draft.tripId, draft.userId, CHAT_HISTORY_LIMIT)
+    .catch((e: unknown) => console.error("[trip-chat] failed to prune after a draft:", e))
+  return id
 }
 
 /**
@@ -488,6 +589,20 @@ export async function recordProposalState(
     console.error("[trip-chat] failed to record proposal state:", e)
     return { recorded: false, reason: "error" }
   }
+}
+
+/** Whether this card on the caller's own transcript has been applied before. */
+export async function wasApplied(args: {
+  tripId: string
+  userId: string
+  messageId: string
+  proposalId: string
+}): Promise<boolean> {
+  const [row] = await db
+    .select({ states: tripChatMessages.proposalStates })
+    .from(tripChatMessages)
+    .where(and(eq(tripChatMessages.id, args.messageId), threadWhere(args.tripId, args.userId)))
+  return row?.states?.[args.proposalId]?.state === "applied"
 }
 
 /** Delete the caller's own thread for a trip. Returns the number of rows removed. */

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { TripActivity, TripDay, TripResponse } from "~/types/trip"
 import type { Proposal } from "~/types/proposal"
+import type { DismissReason } from "#shared/utils/dismiss-reasons"
+import { proposalRowKeys, trimProposal } from "#shared/utils/proposal-rows"
 import type { RemovalImpact } from "~/utils/proposal-card"
 import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
@@ -12,20 +14,17 @@ import {
   isUpcomingFlight,
   type OrderableFlight,
 } from "#shared/utils/flight-order"
+import { latestDrafts, type DayDraft as WaitingDraft } from "#shared/utils/day-drafts"
 import type { DiscussSseEvent } from "#shared/utils/discuss-sse"
+import type {
+  ArrivedDraft,
+  DayDraftResponse,
+  KeepResult,
+} from "~/composables/useGenerateFullItinerary"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 import type { ExpenseListParams } from "#shared/utils/expense-list"
 
 definePageMeta({ layout: "app" })
-
-type TransportMode = "driving" | "walking" | "transit" | "bicycling"
-
-const transportModeOptions: { value: TransportMode; label: string; icon: string }[] = [
-  { value: "driving", label: "Drive", icon: "lucide:car" },
-  { value: "walking", label: "Walk", icon: "lucide:person-standing" },
-  { value: "transit", label: "Transit", icon: "lucide:train" },
-  { value: "bicycling", label: "Bike", icon: "lucide:bike" },
-]
 
 const route = useRoute()
 const tripId = route.params.id as string
@@ -66,17 +65,9 @@ useSeoMeta({
   description: tripDescription,
 })
 
-const { data: ideas, refresh: refreshIdeas } = useLazyFetch<
-  {
-    id: string
-    name: string
-    type: string | null
-    address: string | null
-    lat: number | null
-    lng: number | null
-    placeId: string | null
-  }[]
->(`/api/trips/${tripId}/ideas`)
+const { data: ideas, refresh: refreshIdeas } = useLazyFetch<SavedIdea[]>(
+  `/api/trips/${tripId}/ideas`,
+)
 
 /**
  * Filter/sort state for the expense list (#49). It is a query object rather
@@ -255,7 +246,7 @@ async function handleToggleParticipant(activityId: string, userId: string) {
 
 // Two separate AI loading signals so the chat doesn't hide the activity list.
 // - aiChatLoading: discuss endpoint is replying (chat-only; does not mutate the day)
-// - aiMutating: a flow that rewrites activities is in flight (fill-gaps / optimize / generate-full)
+// - aiMutating: a flow that rewrites activities is in flight (fill-gaps / optimize)
 // During `aiMutating` the DaySection stays visible but dims + goes readonly (so
 // the day never blanks out mid-rewrite), while the AiDock's typing indicator
 // binds to a computed OR of both so it lights up for any AI work.
@@ -423,7 +414,7 @@ const {
   withAction: toastWithAction,
   dismiss: dismissToast,
 } = useToast()
-const { remember: rememberDay, restore: restoreDay } = useDayUndo(tripId)
+const { remember: rememberDay, restore: restoreDay, canRestore } = useDayUndo(tripId)
 
 // Trip flights
 async function deleteTripFlight(flightId: string) {
@@ -507,11 +498,7 @@ if (import.meta.client) {
     if (sessionRestored) sessionStorage.setItem(storageKeyDay, val ?? "")
   })
 }
-const addActivityModal = ref<{
-  open: boolean
-  dayId: string
-  dayNumber: number
-}>({ open: false, dayId: "", dayNumber: 1 })
+const addActivityModal = ref({ open: false, dayId: "" })
 
 const TripMap = resolveComponent("TripMap") as ReturnType<typeof defineComponent>
 
@@ -529,67 +516,33 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
-const dayWeeks = computed(() => {
-  const groups: (typeof sortedDays.value)[] = []
-  for (let i = 0; i < sortedDays.value.length; i += 7) {
-    groups.push(sortedDays.value.slice(i, i + 7))
-  }
-  return groups
+// The check follows the plan, so a problem shows on its stop without being asked for.
+const tripReview = useTripReview(tripId, () => JSON.stringify(sortedDays.value))
+const {
+  hidden: hiddenFindings,
+  load: loadHiddenFindings,
+  hide: hideFinding,
+} = useHiddenFindings(tripId, sortedDays)
+onMounted(() => {
+  loadHiddenFindings()
+  void tripReview.check()
 })
-
-const dayStripRef = ref<HTMLElement | null>(null)
-
-async function scrollActiveDayIntoView() {
-  await nextTick()
-  if (!activeDayId.value || !dayStripRef.value) return
-  const el = dayStripRef.value.querySelector<HTMLElement>(`[data-day-id="${activeDayId.value}"]`)
-  el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" })
-}
-
-watch([activeDayId, activeTab], () => {
-  if (activeTab.value === "itinerary") scrollActiveDayIntoView()
-})
+// The server still has a stop whose delete is being held for Undo.
+const reviewFindings = computed(() =>
+  tripReview.findings.value.filter((f) => !f.activityIds?.some((id) => heldIds.value.has(id))),
+)
 
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === activeDayId.value) ?? null)
 
 const activeDayActivities = computed(() => activeDay.value?.activities ?? [])
 
-const activeTransportMode = computed<TransportMode>(
+const activeTransportMode = computed<TravelMode>(
   () => trip.value?.preferences?.transportMode ?? "driving",
 )
 
 const transportUpdating = ref(false)
 
-// Compact transport picker (mobile only — see the itinerary controls row).
-const showTransportMenu = ref(false)
-const transportMenuRef = ref<HTMLElement | null>(null)
-const activeTransportOption = computed(
-  () =>
-    transportModeOptions.find((m) => m.value === activeTransportMode.value) ??
-    transportModeOptions[0]!,
-)
-const activeTransportIcon = computed(() => activeTransportOption.value.icon)
-const activeTransportLabel = computed(() => activeTransportOption.value.label)
-
-function closeTransportMenuOnOutsideClick(e: MouseEvent) {
-  if (!showTransportMenu.value) return
-  if (!transportMenuRef.value?.contains(e.target as Node)) showTransportMenu.value = false
-}
-function closeTransportMenuOnEscape(e: KeyboardEvent) {
-  if (e.key === "Escape") showTransportMenu.value = false
-}
-onMounted(() => {
-  if (!import.meta.client) return
-  document.addEventListener("click", closeTransportMenuOnOutsideClick)
-  document.addEventListener("keydown", closeTransportMenuOnEscape)
-})
 onBeforeUnmount(() => void flushDelete())
-onUnmounted(() => {
-  if (!import.meta.client) return
-  document.removeEventListener("click", closeTransportMenuOnOutsideClick)
-  document.removeEventListener("keydown", closeTransportMenuOnEscape)
-})
-
 async function recomputeSegmentsForAllDays() {
   await Promise.all(
     sortedDays.value
@@ -748,7 +701,7 @@ const tripAirports = computed<AirportMarker[]>(() => {
 
 const activeDayAirports = computed<AirportMarker[]>(() => airportMarkers(activeDayFlights.value))
 
-async function handleTransportModeChange(mode: TransportMode) {
+async function handleTransportModeChange(mode: TravelMode) {
   if (mode === activeTransportMode.value || transportUpdating.value) return
   transportUpdating.value = true
   try {
@@ -758,14 +711,18 @@ async function handleTransportModeChange(mode: TransportMode) {
   }
 }
 
+// The server knows neither the traveler's date nor the stored day, so no day is
+// open until the page has mounted. Picking one earlier breaks hydration.
+const mounted = ref(false)
+onMounted(() => (mounted.value = true))
+
 // Set activeDayId: prioritize today's date > sessionStorage > first day
 watch(
-  sortedDays,
-  (days) => {
-    if (days.length === 0) return
+  [sortedDays, mounted],
+  ([days, isMounted]) => {
+    if (!isMounted || days.length === 0) return
 
-    // On first client-side run, auto-select today's day or restore from sessionStorage
-    if (import.meta.client && !sessionRestored) {
+    if (!sessionRestored) {
       sessionRestored = true
 
       // Priority 1: If one of the days matches today, jump to it
@@ -805,7 +762,7 @@ watch(
     for (const day of days) {
       if (enrichAttemptedDays.has(day.id)) continue
 
-      const hasUnenriched = day.activities.some((a) => a.lat == null || a.lng == null)
+      const hasUnenriched = day.activities.some(needsLocation)
       if (!hasUnenriched) continue
 
       enrichAttemptedDays.add(day.id)
@@ -845,6 +802,22 @@ const { data: chatHistory, refresh: refreshChatHistory } = useLazyFetch(
   { server: false },
 )
 
+/** Applied moves, by card. Undone by moving back, which keeps comments and votes. */
+const appliedMoves = sessionMap<MovedStop>(`plantrip:undo-moves:${tripId}`)
+/** Which applied cards this tab can undo, or already has. */
+const cardUndo = sessionMap<"undoable" | "undone">(`plantrip:undo-cards:${tripId}`)
+
+function restoredUndo(proposals: Proposal[]) {
+  const pick = (test: (p: Proposal) => boolean) =>
+    Object.fromEntries(proposals.filter(test).map((p) => [p.id, true]))
+  return {
+    proposalUndoable: pick(
+      (p) => cardUndo.get(p.id) === "undoable" && (appliedMoves.has(p.id) || canRestore(p.dayId)),
+    ),
+    proposalUndone: pick((p) => cardUndo.get(p.id) === "undone"),
+  }
+}
+
 // Hydrate the dock once, when history lands. Guarded on an empty thread so a
 // slow history response can never clobber a turn the user already started —
 // and so a later `refresh()` doesn't wipe the live conversation.
@@ -853,6 +826,7 @@ watch(
   (rows) => {
     if (!rows || rows.length === 0 || aiMessages.value.length > 0) return
     aiMessages.value = rows.map((r) => ({
+      ...restoredUndo(r.proposals ?? []),
       id: r.id,
       role: r.role,
       content: r.content,
@@ -863,10 +837,6 @@ watch(
       // button along with it. `superseded` carries the guard that reasoning was
       // really reaching for: a card whose day has changed since is shown, and
       // explained, but not actionable.
-      //
-      // Note what is NOT restored: `proposalUndoable`. Undo posts a snapshot
-      // held in this page's memory (`useDayUndo`), so nothing applied in an
-      // earlier session can be undone and the dock must not offer it.
       // The transcript row id — identical to the local id for a restored
       // message, and filled in from the `done` frame for a live one.
       serverId: r.id,
@@ -876,6 +846,9 @@ watch(
       proposalSuperseded: Object.fromEntries(
         Object.entries(r.proposalStates).map(([pid, s]) => [pid, s.superseded]),
       ),
+      proposalKept: Object.fromEntries(
+        Object.entries(r.proposalStates).flatMap(([pid, s]) => (s.kept ? [[pid, s.kept]] : [])),
+      ),
       timestamp: new Date(r.createdAt).getTime(),
     }))
   },
@@ -883,17 +856,31 @@ watch(
 )
 
 const {
-  run: runFullItinerary,
-  running: generatingItinerary,
-  currentDayIndex: generatingDayIndex,
-  totalDays: generatingDayTotal,
-  currentDayLabel: generatingDayLabel,
-  errorMessage: generateErrorMessage,
-  noticeMessage: generateNoticeMessage,
-  added: generatedStops,
-  clearAdded: clearGeneratedStops,
-  discardRun: discardGenerationRun,
-} = useGenerateFullItinerary(tripId)
+  phase: generatePhase,
+  sheetOpen: generateSheetOpen,
+  loading: generateLoading,
+  offer: generateOffer,
+  errorMessage: generateError,
+  noticeMessage: generateNotice,
+  creditsRemaining: generateCredits,
+  rows: outlineRows,
+  targets: draftTargets,
+  currentIndex: draftIndex,
+  cancelling: draftCancelling,
+  pausing: draftPausing,
+  outcomes: draftOutcomes,
+  doneText: draftedMessage,
+  canRetry: canRetryDrafts,
+  open: openGenerate,
+  close: closeGenerate,
+  start: startOutline,
+  draft: draftDays,
+  cancel: cancelDrafting,
+  retry: retryDrafts,
+  keepAll: keepAllDrafts,
+  dismiss: dismissDrafted,
+} = useGenerateFullItinerary(tripId, { onDraft: pushDraft, keepDraft })
+const draftingDays = computed(() => generatePhase.value === "drafting")
 
 async function refreshAiUsage() {
   try {
@@ -939,6 +926,31 @@ function makeMessageId() {
 }
 
 let aiAbort: AbortController | null = null
+
+function focusStopMenu(stopId: string) {
+  const stop = document.getElementById(`activity-${stopId}`)
+  // Viewers have no menu.
+  const target =
+    stop?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ??
+    stop?.querySelector<HTMLElement>("a, button")
+  target?.focus()
+}
+
+async function handleHideFinding(finding: ReviewFinding, stopId: string) {
+  hideFinding(finding, stopId)
+  await nextTick()
+  // The button that was pressed is gone, unless another problem took its place.
+  focusStopMenu(stopId)
+}
+
+function handleSuggestFix(finding: ReviewFinding) {
+  aiDockRef.value?.open()
+  if (aiChatLoading.value) {
+    toastInfo("Wait for this reply to finish, then ask again.")
+    return
+  }
+  void handleAiSubmit(fixRequest(finding))
+}
 
 async function handleAiSubmit(text: string) {
   if (!trip.value) return
@@ -999,9 +1011,7 @@ async function handleAiSubmit(text: string) {
     if (!res.ok || !res.body) {
       // Pre-flight rejection (429 limit, 400 injection) — no stream was opened.
       const detail = await res.json().catch(() => null)
-      throw new Error(
-        (detail as { message?: string } | null)?.message ?? "AI is unavailable right now",
-      )
+      throw new Error(discussErrorText(res.status, res.headers, detail))
     }
 
     streamOpened = true
@@ -1132,19 +1142,50 @@ function serverMessageId(messageId: string): string | undefined {
   return aiMessages.value.find((m) => m.id === messageId)?.serverId
 }
 
-/**
- * Mark a proposal undoable for the rest of THIS page's life.
- *
- * Undo posts a snapshot that `useDayUndo` keeps in memory, so the offer is
- * exactly as durable as this page: a reload leaves the Applied stamp (which is
- * persisted) with no Undo beside it, and the dock says why instead of showing
- * a button that would do nothing.
- */
+/** Rows left ticked per card. Absent until the traveler changes one. */
+const proposalTicks = ref<Record<string, string[]>>({})
+
+/** The card with only the rows the traveler left ticked, or null when none are. */
+function chosenPart(proposal: Proposal): Proposal | null {
+  const day = trip.value?.days.find((d) => d.id === proposal.dayId)
+  return trimProposal(proposal, tickedKeys(proposal, day, proposalTicks.value[proposal.id]))
+}
+
+function patchMessage(messageId: string, patch: (m: ChatMessage) => Partial<ChatMessage>) {
+  aiMessages.value = aiMessages.value.map((m) => (m.id === messageId ? { ...m, ...patch(m) } : m))
+}
+
 function markProposalUndoable(messageId: string, proposalId: string) {
-  aiMessages.value = aiMessages.value.map((m) =>
-    m.id === messageId
-      ? { ...m, proposalUndoable: { ...m.proposalUndoable, [proposalId]: true } }
-      : m,
+  patchMessage(messageId, (m) => ({
+    proposalUndoable: { ...m.proposalUndoable, [proposalId]: true },
+  }))
+  cardUndo.set(proposalId, "undoable")
+}
+
+interface MovedStop {
+  activityId: string
+  fromDayId: string
+  fromIndex: number
+  fromTime: string | null
+  toDayId: string
+}
+
+async function markUndone(isUndone: (p: Proposal, m: ChatMessage) => boolean) {
+  const undone = aiMessages.value.flatMap((message) =>
+    (message.proposals ?? [])
+      .filter((p) => message.proposalStates?.[p.id] === "applied" && isUndone(p, message))
+      .map((proposal) => ({ message, proposal })),
+  )
+  await Promise.all(
+    undone.map(async ({ message, proposal }) => {
+      const waiting =
+        proposal.draft === true && (await saveCardState(message.id, proposal.id, "pending"))
+      if (waiting) cardUndo.delete(proposal.id)
+      else cardUndo.set(proposal.id, "undone")
+      aiMessages.value = aiMessages.value.map((m) =>
+        m.id === message.id ? withCardUndone(m, proposal.id, waiting ? "waiting" : "undone") : m,
+      )
+    }),
   )
 }
 
@@ -1156,7 +1197,9 @@ function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
   aiMessages.value = aiMessages.value.map((m) => {
     const lapsed = (m.proposals ?? []).filter(
       (p) =>
-        p.dayId === dayId && m.proposalStates?.[p.id] === "applied" && !exceptIds.includes(p.id),
+        touchedDays(p).includes(dayId) &&
+        m.proposalStates?.[p.id] === "applied" &&
+        !exceptIds.includes(p.id),
     )
     if (lapsed.length === 0) return m
     return {
@@ -1176,25 +1219,28 @@ function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
  * a toast about bookkeeping would be noise — the cost is that it comes back
  * pending after a reload.
  */
-async function persistDismissal(messageId: string, proposalId: string) {
+async function persistDismissal(messageId: string, proposalId: string, reason?: DismissReason) {
+  await saveCardState(messageId, proposalId, "dismissed", reason)
+}
+
+/** False when the server still holds the old answer. */
+async function saveCardState(
+  messageId: string,
+  proposalId: string,
+  state: "dismissed" | "pending",
+  reason?: DismissReason,
+): Promise<boolean> {
   const serverId = serverMessageId(messageId)
-  if (!serverId) return
+  if (!serverId) return true
   try {
     await $fetch(`/api/trips/${tripId}/chat/proposal-state`, {
       method: "POST",
-      body: { messageId: serverId, proposalId, state: "dismissed" },
+      body: { messageId: serverId, proposalId, state, reason },
     })
+    return true
   } catch {
-    /* ignore */
+    return false
   }
-}
-
-function friendlyApplyError(e: unknown): string {
-  const msg = e instanceof Error ? e.message : ""
-  if (/409/.test(msg))
-    return "That change no longer fits the day — it may have changed since. Refresh and try again."
-  if (/422/.test(msg)) return "Couldn't find that place on Google Maps."
-  return "Couldn't apply that change. Please try again."
 }
 
 async function applyOneProposal(
@@ -1203,22 +1249,32 @@ async function applyOneProposal(
 ): Promise<{ ok: boolean; message?: string; error?: string; enrichmentFailures: number }> {
   const day = trip.value?.days.find((d) => d.id === proposal.dayId)
   const before = day && captureDay(day)
+  const rows = proposalRowKeys(proposal)
+  const chosen = tickedKeys(proposal, day, proposalTicks.value[proposal.id])
+  const keep = chosen.length < rows.length ? chosen : undefined
   setProposalState(messageId, proposal.id, "applying")
   try {
     const result = await $fetch<{
       message?: string
       enrichmentFailures?: number
       dayContent: string | null
+      moved?: MovedStop
     }>(`/api/trips/${tripId}/proposals/apply`, {
       method: "POST",
       // The route records the apply against this row — including the day's
       // new version, which it reads server-side — so the Applied stamp
       // survives a reload and Undo can tell "nothing changed since" from
       // "someone edited this day after you applied".
-      body: { proposal, chatMessageId: serverMessageId(messageId) },
+      body: { proposal, chatMessageId: serverMessageId(messageId), keep },
     })
     setProposalState(messageId, proposal.id, "applied")
-    if (before) {
+    if (keep) {
+      patchMessage(messageId, (m) => ({ proposalKept: { ...m.proposalKept, [proposal.id]: keep } }))
+    }
+    if (result.moved) {
+      appliedMoves.set(proposal.id, result.moved)
+      markProposalUndoable(messageId, proposal.id)
+    } else if (before && proposal.kind !== "remember") {
       rememberDay(proposal.dayId, before, result.dayContent)
       markProposalUndoable(messageId, proposal.id)
     }
@@ -1229,25 +1285,34 @@ async function applyOneProposal(
     }
   } catch (e: unknown) {
     setProposalState(messageId, proposal.id, "pending")
-    return { ok: false as const, error: friendlyApplyError(e), enrichmentFailures: 0 }
+    return { ok: false as const, error: applyErrorText(e), enrichmentFailures: 0 }
   }
 }
 
-/** Names of the stops a removal would still remove. */
+/** The stops these cards would take off the plan, counting only ticked rows. */
 function removalStops(proposals: Proposal[]) {
   const ids = new Set(
-    proposals.flatMap((p) => (p.kind === "remove-activities" ? p.payload.activityIds : [])),
+    proposals.flatMap((proposal) => {
+      const p = chosenPart(proposal)
+      if (p?.kind === "remove-activities") return p.payload.activityIds
+      return p?.kind === "swap-activity" ? [p.payload.activityId] : []
+    }),
   )
   return (trip.value?.days ?? []).flatMap((d) => d.activities).filter((a) => ids.has(a.id))
 }
 
-/** The confirm text for a removal, or null when nothing would be removed. */
+/**
+ * The confirm text for a removal, or null when there is nothing to warn about.
+ * A swap warns only when it would lose something Undo can't bring back.
+ */
 async function removalWarning(proposals: Proposal[]): Promise<string | null> {
   const stops = removalStops(proposals)
   if (stops.length === 0) return null
   const impact = await $fetch<RemovalImpact>(`/api/trips/${tripId}/activities/removal-impact`, {
     query: { ids: stops.map((s) => s.id).join(",") },
   }).catch(() => null)
+  const losesNothing = impact && !impact.comments && !impact.votes && !impact.expenses
+  if (losesNothing && !proposals.some((p) => p.kind === "remove-activities")) return null
   return removalConfirmText(
     stops.map((s) => s.name),
     impact,
@@ -1255,13 +1320,19 @@ async function removalWarning(proposals: Proposal[]): Promise<string | null> {
 }
 
 async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
+  const text = `${appliedProposalText(chosenPart(proposal) ?? proposal, dayLabels.value[proposal.dayId] ?? "the day", dayLabels.value)}.`
   const warning = await removalWarning([proposal])
   if (warning) {
     const removing = removalStops([proposal]).length
+    const swap = proposal.kind === "swap-activity"
     const ok = await confirm({
-      title: removing === 1 ? "Remove this stop?" : `Remove ${removing} stops?`,
+      title: swap
+        ? "Swap this stop?"
+        : removing === 1
+          ? "Remove this stop?"
+          : `Remove ${removing} stops?`,
       message: warning,
-      confirmText: "Remove",
+      confirmText: swap ? "Swap" : "Remove",
       destructive: true,
     })
     if (!ok) return
@@ -1269,26 +1340,46 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
   const res = await applyOneProposal(messageId, proposal)
   if (res.error) toastError(res.error)
   await refresh()
-  if (res.ok) {
-    lapseAppliedCards(proposal.dayId, [proposal.id])
-    // Take the user to the day that changed — a proposal can target a day
-    // other than the one on screen, so otherwise the apply looks like a no-op.
-    if (proposal.dayId !== activeDayId.value) activeDayId.value = proposal.dayId
-    const dayLabel = dayLabels.value[proposal.dayId] ?? "the day"
-    toastWithAction(
-      res.enrichmentFailures > 0
-        ? (res.message ?? "Some places couldn't be located.")
-        : `${appliedProposalText(proposal, dayLabel)}.`,
-      { label: "Undo", onClick: () => handleAiUndo(proposal.dayId) },
-    )
+  if (!res.ok) return
+  if (proposal.kind === "remember") {
+    toastSuccess(text)
+    return
   }
+  const changed = touchedDays(proposal)
+  changed.forEach((dayId) => lapseAppliedCards(dayId, [proposal.id]))
+  // A card can target a day other than the one on screen, and the change
+  // would otherwise look like it did nothing.
+  if (!changed.includes(activeDayId.value ?? "")) activeDayId.value = proposal.dayId
+  const partial = res.enrichmentFailures > 0 || proposal.draft
+  toastWithAction(partial ? (res.message ?? text) : text, {
+    label: "Undo",
+    onClick: () => handleUndoProposal(proposal),
+  })
+}
+
+/** True when it was put back. `quiet` leaves the success message to the caller. */
+async function handleUndoProposal(proposal: Proposal, { quiet = false } = {}): Promise<boolean> {
+  const moved = appliedMoves.get(proposal.id)
+  if (!moved) return handleAiUndo(proposal.dayId, { quiet })
+  let ok = false
+  try {
+    await moveStop(moved.activityId, moved.fromDayId, moved.fromIndex, moved.fromTime)
+    appliedMoves.delete(proposal.id)
+    await markUndone((p) => p.id === proposal.id)
+    ok = true
+    if (!quiet) toastSuccess(`Moved back to ${dayLabels.value[moved.fromDayId] ?? "its day"}.`)
+  } catch (e: unknown) {
+    toastError(`Could not move it back. ${moveProblem(e)}`)
+  }
+  await refresh()
+  return ok
 }
 
 async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   // The dock filters out cards a later edit has superseded, so a group can
   // arrive empty. Nothing to confirm and nothing to apply.
   if (proposals.length === 0) return
-  const dayIds = [...new Set(proposals.map((p) => p.dayId))]
+  const dayIds = [...new Set(proposals.flatMap(touchedDays))]
   const warning = await removalWarning(proposals)
   if (dayIds.length >= 3 || warning) {
     const ok = await confirm({
@@ -1303,11 +1394,18 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   let locateFailures = 0
   const errors: string[] = []
   const changedDayIds = new Set<string>()
-  for (const p of proposals) {
+  const undoable: Proposal[] = []
+  // Moves go last, so each day's Undo snapshot is of the day before any of this.
+  const ordered = [
+    ...proposals.filter((p) => p.kind !== "move-activity"),
+    ...proposals.filter((p) => p.kind === "move-activity"),
+  ]
+  for (const p of ordered) {
     const res = await applyOneProposal(messageId, p)
     if (res.ok) {
       applied++
-      changedDayIds.add(p.dayId)
+      touchedDays(p).forEach((dayId) => changedDayIds.add(dayId))
+      if (p.kind !== "remember") undoable.push(p)
     }
     if (res.error) errors.push(res.error)
     locateFailures += res.enrichmentFailures
@@ -1332,20 +1430,38 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
     toastError(summary)
     return
   }
-  toastWithAction(
-    summary,
-    { label: "Undo all", onClick: () => changedDays.forEach((d) => handleAiUndo(d)) },
-    applied === proposals.length ? "success" : "info",
-  )
+  const tone = applied === proposals.length ? "success" : "info"
+  if (undoable.length === 0) {
+    toastInfo(summary)
+    return
+  }
+  toastWithAction(summary, { label: "Undo all", onClick: () => undoGroup(undoable) }, tone)
+}
+
+/** Newest first, so a day is back as its snapshot expects before it is restored. */
+async function undoGroup(applied: Proposal[]) {
+  const restored = new Set<string>()
+  let undone = 0
+  let failed = 0
+  for (const p of applied.toReversed()) {
+    if (!appliedMoves.has(p.id)) {
+      if (restored.has(p.dayId)) continue
+      restored.add(p.dayId)
+    }
+    if (await handleUndoProposal(p, { quiet: true })) undone++
+    else failed++
+  }
+  if (undone > 0)
+    toastSuccess(failed > 0 ? "The other changes were undone." : "All changes undone.")
 }
 
 function handleAiDismissGroup(messageId: string, proposalIds: string[]) {
   proposalIds.forEach((id) => handleAiDismissProposal(messageId, id))
 }
 
-function handleAiDismissProposal(messageId: string, proposalId: string) {
+function handleAiDismissProposal(messageId: string, proposalId: string, reason?: DismissReason) {
   setProposalState(messageId, proposalId, "dismissed")
-  void persistDismissal(messageId, proposalId)
+  void persistDismissal(messageId, proposalId, reason)
 }
 
 async function handleReordered(dayId: string, outOfOrder: boolean) {
@@ -1378,12 +1494,21 @@ async function handleUpdateTimes(dayId: string) {
   }
 }
 
-async function handleAiUndo(dayId: string) {
+async function handleAiUndo(dayId: string, { quiet = false } = {}): Promise<boolean> {
   try {
     const outcome = await restoreDay(dayId)
     if (outcome === "restored") {
+      await markUndone(
+        (p, m) =>
+          p.dayId === dayId &&
+          p.kind !== "remember" &&
+          p.kind !== "move-activity" &&
+          m.proposalUndoable?.[p.id] === true &&
+          m.proposalSuperseded?.[p.id] !== true,
+      )
       await refresh()
-      toastSuccess("Reverted.")
+      if (!quiet) toastSuccess("Change undone.")
+      return true
     } else if (outcome === "changed") {
       lapseAppliedCards(dayId)
       await refresh()
@@ -1391,23 +1516,27 @@ async function handleAiUndo(dayId: string) {
         `${dayLabels.value[dayId] ?? "That day"} has changed since, so nothing was undone. Your later edits are safe.`,
       )
     } else {
-      // No snapshot for this day in this page's memory. The dock only offers
+      // No snapshot for this day in this tab. The dock only offers
       // Undo where one exists, so reaching here means the offer and the store
       // disagreed — say so rather than no-op silently.
-      toastError("Undo is only available until you leave the page.")
+      toastError("Undo only works in the tab where you applied it.")
     }
   } catch {
     toastError("Couldn't undo. Please try again.")
   }
+  return false
 }
 
 async function handleQuickFillGaps() {
   if (!activeDay.value) return
   const dayId = activeDay.value.id
+  if (draftingDays.value && draftTargets.value.some((row) => row.dayId === dayId)) {
+    toastInfo(`${dayLabels.value[dayId]} is already in this round of drafts.`)
+    return
+  }
   aiMutating.value = true
-  let content: string
   try {
-    const data = await $fetch<{ message: string; addedIds: string[] }>(
+    const { message, proposal, messageId } = await $fetch<DayDraftResponse>(
       `/api/trips/${tripId}/days/${dayId}/ai`,
       {
         method: "POST",
@@ -1418,59 +1547,83 @@ async function handleQuickFillGaps() {
         },
       },
     )
-    content = data.message
-    await refresh()
-    if (data.addedIds.length > 0) {
-      toastWithAction(content, { label: "Undo", onClick: () => undoFill(data.addedIds) })
+    if (proposal && messageId) {
+      pushDraft({ message, proposal, messageId })
     } else {
-      toastInfo(content)
+      toastInfo(message)
+      pushSystemMessage(message)
     }
   } catch (e: unknown) {
     const err = e as { data?: { message?: string } }
-    content = humanMessage(err.data?.message, "Couldn't fill this day. Please try again.")
-    toastError(content)
+    const message = humanMessage(err.data?.message, "Couldn't fill this day. Please try again.")
+    toastError(message)
+    pushSystemMessage(message)
   } finally {
     aiMutating.value = false
     await refreshAiUsage()
   }
+}
+
+function pushSystemMessage(content: string) {
   aiMessages.value = [
     ...aiMessages.value,
     { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
   ]
 }
 
-/** Removes exactly the stops the AI added. Everything else on the plan stays as it is now. */
-async function removeAddedStops(activityIds: string[]): Promise<boolean> {
-  try {
-    await $fetch(`/api/trips/${tripId}/activities/remove-added`, {
-      method: "POST",
-      body: { activityIds },
-    })
-    await refresh()
-    return true
-  } catch {
-    toastError("Couldn't undo. Please try again.")
-    return false
-  }
+function pushDraft({ message, proposal, messageId }: ArrivedDraft) {
+  aiMessages.value = [
+    ...aiMessages.value,
+    {
+      id: makeMessageId(),
+      serverId: messageId,
+      role: "assistant",
+      content: message,
+      proposals: [proposal],
+      timestamp: Date.now(),
+    },
+  ]
 }
 
-async function undoFill(activityIds: string[]) {
-  if (await removeAddedStops(activityIds)) toastSuccess("Added stops removed.")
+const dayDrafts = computed(() => latestDrafts(aiMessages.value))
+const activeDraft = computed(() => dayDrafts.value.get(activeDayId.value ?? ""))
+const activeDraftApplying = computed(() => {
+  const draft = activeDraft.value
+  const message = aiMessages.value.find((m) => m.id === draft?.messageId)
+  return message?.proposalStates?.[draft?.proposal.id ?? ""] === "applying"
+})
+
+/** The draft panel is gone once answered, so focus goes to the day it was on. */
+async function focusDay() {
+  await nextTick()
+  dayPanelRef.value?.focus({ preventScroll: true })
 }
 
-const undoingGenerated = ref(false)
+async function handleAddDraft({ messageId, proposal }: WaitingDraft) {
+  await handleAiApplyProposal(messageId, proposal)
+  if (!activeDraft.value) await focusDay()
+}
 
-async function handleUndoGenerated() {
-  undoingGenerated.value = true
-  try {
-    if (!(await removeAddedStops(generatedStops.value.ids))) return
-    clearGeneratedStops()
-    toastSuccess("Generated stops removed.")
-    // The stops are already gone, so a run that can't be closed isn't a failed undo.
-    await discardGenerationRun().catch(() => {})
-  } finally {
-    undoingGenerated.value = false
-  }
+const DISCARD_UNDO_MS = 8000
+
+/** Kept from the server until Undo runs out, so a mis-tap never costs a paid draft. */
+function handleDiscardDraft({ messageId, proposal }: WaitingDraft) {
+  setProposalState(messageId, proposal.id, "dismissed")
+  const save = setTimeout(() => void persistDismissal(messageId, proposal.id), DISCARD_UNDO_MS)
+  toastWithAction(
+    `Suggestions for ${dayLabels.value[proposal.dayId] ?? "the day"} discarded.`,
+    {
+      label: "Undo",
+      onClick: () => {
+        clearTimeout(save)
+        setProposalState(messageId, proposal.id, "pending")
+        void focusDay()
+      },
+    },
+    "success",
+    DISCARD_UNDO_MS,
+  )
+  void focusDay()
 }
 
 // "Optimize route" is a canned chat turn, not a separate one-click mutation, so
@@ -1482,34 +1635,104 @@ async function handleUndoGenerated() {
 async function handleQuickOptimizeRoute() {
   if (!activeDay.value || aiChatLoading.value) return
   await handleAiSubmit(
-    "Optimize the route for this day — reorder the stops to minimise travel time and remove any back-and-forth. If a stop is stranded far from where I sleep tonight, lay out my options instead of forcing it.",
+    `Optimize the route for ${dayLabels.value[activeDay.value.id] ?? "this day"}.`,
   )
 }
 
-async function handleGenerateFullItinerary() {
-  aiMutating.value = true
-  const say = (content: string) => {
-    aiMessages.value = [
-      ...aiMessages.value,
-      { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
-    ]
-  }
-  try {
-    const didRun = await runFullItinerary(sortedDays.value, aiUsage.value?.remaining ?? undefined)
-    if (generateErrorMessage.value) toastError(generateErrorMessage.value)
-    if (!didRun) return
+const draftDayIds = computed(() => new Set(dayDrafts.value.keys()))
+const emptyDays = computed(() => sortedDays.value.filter((d) => d.activities.length === 0))
 
-    if (generateNoticeMessage.value) say(generateNoticeMessage.value)
-    say(generateErrorMessage.value || "Generated full itinerary.")
-  } catch {
-    const message = "Couldn't finish generating. Please try again."
-    say(message)
-    toastError(message)
+async function handleGenerateFullItinerary() {
+  if (draftingDays.value) {
+    toastInfo("Your days are already being drafted.")
+    return
+  }
+  const undrafted = emptyDays.value.filter((d) => !draftDayIds.value.has(d.id))
+  await openGenerate(undrafted.map((d) => d.id))
+  await refreshAiUsage()
+}
+
+async function handleStartOutline() {
+  await startOutline()
+  await refreshAiUsage()
+}
+
+const aiDockRef = ref<{ tuckAway: () => boolean; open: () => void } | null>(null)
+
+async function handleDraftDays() {
+  // The button that opened the sheet goes with the panel, so focus needs a new home.
+  if (aiDockRef.value?.tuckAway()) void focusDay()
+  await draftDays()
+  await refreshAiUsage()
+}
+
+async function handleRetryDrafts() {
+  await retryDrafts()
+  await refreshAiUsage()
+}
+
+/** Days drafted in the last round that are still waiting for an answer. */
+const waitingDrafted = computed(() =>
+  draftOutcomes.value.filter((o) => o.result === "drafted" && draftDayIds.value.has(o.dayId)),
+)
+const showGenerateBar = computed(() => {
+  if (draftingDays.value) return true
+  if (generatePhase.value !== "done") return false
+  const drafted = draftOutcomes.value.some((o) => o.result === "drafted")
+  return waitingDrafted.value.length > 0 || canRetryDrafts.value || !drafted
+})
+
+/** The next waiting day after the one on screen, wrapping round to the first. */
+async function handleReviewDrafts() {
+  const current = sortedDays.value.findIndex((d) => d.id === activeDayId.value) + 1
+  const waiting = waitingDrafted.value
+  const next = waiting.find((o) => o.dayNumber > current) ?? waiting[0]
+  if (!next) return
+  handleNavigateToDay(next.dayId)
+  await nextTick()
+  dayPanelRef.value?.scrollIntoView({ behavior: "smooth", block: "start" })
+  await focusDay()
+}
+
+const keepingDrafts = ref(false)
+let keptDrafts: Proposal[] = []
+let keepErrors: string[] = []
+let keepUnlocated = 0
+
+async function keepDraft(dayId: string): Promise<KeepResult> {
+  const waiting = dayDrafts.value.get(dayId)
+  if (!waiting) return "gone"
+  const result = await applyOneProposal(waiting.messageId, waiting.proposal)
+  if (!result.ok) {
+    if (result.error) keepErrors.push(result.error)
+    return "failed"
+  }
+  keepUnlocated += result.enrichmentFailures
+  keptDrafts.push(waiting.proposal)
+  return "kept"
+}
+
+async function handleKeepAllDrafts() {
+  if (keepingDrafts.value) return
+  keepingDrafts.value = true
+  keptDrafts = []
+  keepErrors = []
+  keepUnlocated = 0
+  try {
+    const { kept, failed } = await keepAllDrafts()
+    const applied = keptDrafts
+    await refresh()
+    applied.forEach((p) => lapseAppliedCards(p.dayId, [p.id]))
+    const text = keptText({ kept, failed, unlocated: keepUnlocated, errors: keepErrors })
+    if (applied.length === 0) {
+      if (text) toastError(text)
+      return
+    }
+    const tone = failed.length === 0 ? "success" : "info"
+    toastWithAction(text, { label: "Undo all", onClick: () => undoGroup(applied) }, tone)
+    await focusDay()
   } finally {
-    // Days are saved one by one, so a run that stopped early still changed the plan.
-    if (generatedStops.value.ids.length > 0) await refresh()
-    aiMutating.value = false
-    await refreshAiUsage()
+    keepingDrafts.value = false
   }
 }
 
@@ -1526,13 +1749,11 @@ watch(
 )
 
 async function handleAiClear() {
-  const hasPending = aiMessages.value.some((m) =>
-    Object.values(m.proposalStates ?? {}).includes("pending"),
-  )
-  if (hasPending) {
+  const warning = clearWarning(aiMessages.value)
+  if (warning) {
     const ok = await confirm({
       title: "Clear conversation?",
-      message: "Unapplied suggestions will be lost.",
+      message: warning,
       confirmText: "Clear",
     })
     if (!ok) return
@@ -1551,7 +1772,10 @@ async function handleAiClear() {
 
 // The day id travels with the event: by the time a blur fires, the open day
 // may already be a different one.
+let notesErrorToast: number | null = null
 async function handleUpdateDayNotes(dayId: string, notes: string | null) {
+  if (notesErrorToast !== null) dismissToast(notesErrorToast)
+  notesErrorToast = null
   try {
     await $fetch(`/api/trips/${tripId}/days/${dayId}/notes`, {
       method: "PUT",
@@ -1564,7 +1788,7 @@ async function handleUpdateDayNotes(dayId: string, notes: string | null) {
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to update day notes:", e)
-    toastError("Could not save the day notes. Please try again.")
+    notesErrorToast = toastError("Could not save the day notes. Please try again.")
   }
 }
 
@@ -1573,42 +1797,160 @@ const isViewer = computed(() => tripRole.value === "viewer")
 
 const activeDayHasActivities = computed(() => (activeDay.value?.activities.length ?? 0) > 0)
 
-function handleEditActivity(activity: TripActivity) {
+const editingDayId = ref("")
+const editFocusTime = ref(false)
+
+function handleEditActivity(activity: TripActivity, focusTime = false) {
   editingActivity.value = activity
+  editingDayId.value = findDayForActivity(activity.id) ?? ""
+  editFocusTime.value = focusTime
   editModalOpen.value = true
 }
 
-async function handleSaveActivity(data: {
-  name: string
-  description: string | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
+async function handleSaveActivity(edit: {
+  changes: Partial<TripActivity>
+  toDayId: string | null
 }) {
-  if (!editingActivity.value) return
+  const activity = editingActivity.value
+  if (!activity) return
+  const fromDayId = editingDayId.value
 
   savingActivity.value = true
   try {
-    await $fetch(`/api/trips/${tripId}/activities/${editingActivity.value.id}`, {
-      method: "PUT",
-      body: data,
-    })
-    editModalOpen.value = false
-
-    // Recompute travel segments for the affected day
-    const affectedDayId = findDayForActivity(editingActivity.value.id)
-    editingActivity.value = null
-    if (affectedDayId) {
-      await recomputeSegments(affectedDayId)
+    if (Object.keys(edit.changes).length > 0) {
+      await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, {
+        method: "PUT",
+        body: edit.changes,
+      })
     }
-    await refresh()
   } catch (e: unknown) {
     console.error("Failed to update activity:", e)
-    toastError("Could not save your changes. Please try again.")
-  } finally {
     savingActivity.value = false
+    // The sheet stays open with everything they typed.
+    toastError("Could not save your changes. Please try again.")
+    return
+  }
+  editModalOpen.value = false
+  savingActivity.value = false
+
+  if (edit.toDayId) {
+    await handleMoveActivity({ ...activity, ...edit.changes }, edit.toDayId)
+    return
+  }
+  await refresh()
+  const stops = trip.value?.days.find((d) => d.id === fromDayId)?.activities ?? []
+  if ("suggestedTime" in edit.changes && timesOutOfOrder(stops)) {
+    toastWithAction("Saved. The day is now out of time order.", {
+      label: "Move it into place",
+      onClick: () => handleMoveIntoPlace(activity.id, fromDayId),
+    })
+  } else {
+    toastSuccess("Saved.")
+  }
+}
+
+async function handlePinActivity(activity: TripActivity) {
+  const dayId = findDayForActivity(activity.id)
+  if (!dayId) return
+  const locked = !activity.locked
+  const setPin = (value: boolean) =>
+    editDay(dayId, (day) => ({
+      activities: day.activities.map((a) => (a.id === activity.id ? { ...a, locked: value } : a)),
+    }))
+  setPin(locked)
+  try {
+    await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, {
+      method: "PUT",
+      body: { locked },
+    })
+    toastSuccess(
+      locked ? `Pinned. AI can't move or remove ${activity.name}.` : `Unpinned ${activity.name}.`,
+    )
+    await refresh()
+  } catch (e: unknown) {
+    console.error("Failed to pin activity:", e)
+    setPin(!locked)
+    toastError(`Could not ${locked ? "pin" : "unpin"} ${activity.name}. Please try again.`)
+  }
+}
+
+/** Without an index the server slots the stop in by its time. */
+function moveStop(
+  activityId: string,
+  itineraryDayId: string,
+  index?: number,
+  suggestedTime?: string | null,
+) {
+  return $fetch<{ fromDayId: string; fromIndex: number; toDayId: string }>(
+    `/api/trips/${tripId}/activities/${activityId}/move`,
+    { method: "POST", body: { itineraryDayId, index, suggestedTime } },
+  )
+}
+
+function dayName(dayId: string): string {
+  const day = sortedDays.value.find((d) => d.id === dayId)
+  return day ? dayLabel(day.date) : "that day"
+}
+
+async function handleMoveActivity(activity: TripActivity, toDayId: string) {
+  const fromDayId = findDayForActivity(activity.id)
+  if (!fromDayId) return
+  editDay(fromDayId, (day) => ({
+    activities: day.activities.filter((a) => a.id !== activity.id),
+  }))
+  try {
+    const moved = await moveStop(activity.id, toDayId)
+    await refresh()
+    toastWithAction(`Moved ${activity.name} to ${dayName(toDayId)}.`, {
+      label: "Undo",
+      onClick: () => undoMove(activity, moved.fromDayId, moved.fromIndex),
+    })
+  } catch (e: unknown) {
+    await refresh()
+    toastError(`Could not move ${activity.name}. ${moveProblem(e)}`)
+  }
+}
+
+function moveProblem(e: unknown): string {
+  const status = (e as { statusCode?: number } | null)?.statusCode
+  if (status === 400) return "That day already has 30 stops, which is the most a day can hold."
+  if (status === 404 || status === 409) return "Someone else just moved or deleted it."
+  return "It's still where it was. Please try again."
+}
+
+async function undoMove(activity: TripActivity, dayId: string, index: number) {
+  try {
+    await moveStop(activity.id, dayId, index)
+    toastSuccess(`${activity.name} is back on ${dayName(dayId)}.`)
+  } catch (e: unknown) {
+    toastError(`Could not move ${activity.name} back. ${moveProblem(e)}`)
+  }
+  await refresh()
+}
+
+async function handleMoveIntoPlace(activityId: string, dayId: string) {
+  try {
+    await moveStop(activityId, dayId)
+  } catch (e: unknown) {
+    toastError(`Could not move it. ${moveProblem(e)}`)
+  }
+  await refresh()
+}
+
+async function handleShiftActivity(activity: TripActivity, dayId: string, toIndex: number) {
+  editDay(dayId, (day) => ({
+    activities: day.activities.filter((a) => a.id !== activity.id).toSpliced(toIndex, 0, activity),
+  }))
+  await nextTick()
+  // Moving the card drops focus; keep it so the stop can be moved again.
+  focusStopMenu(activity.id)
+  try {
+    await moveStop(activity.id, dayId, toIndex)
+    const stops = trip.value?.days.find((d) => d.id === dayId)?.activities ?? []
+    await handleReordered(dayId, timesOutOfOrder(stops))
+  } catch (e: unknown) {
+    await refresh()
+    toastError(`Could not move ${activity.name}. ${moveProblem(e)}`)
   }
 }
 
@@ -1619,7 +1961,10 @@ function handleDeleteActivity(activity: TripActivity) {
     tripId,
     activityId: activity.id,
     onSent: () => dismissToast(toastId),
-    onSettled: () => refresh(),
+    onSettled: async () => {
+      await refresh()
+      await tripReview.check()
+    },
     onError: async () => {
       await refresh()
       // The server can fail after the row is gone. Only say so if the stop is back.
@@ -1636,35 +1981,57 @@ function handleDeleteActivity(activity: TripActivity) {
   )
 }
 
-function handleActivityClick(activity: TripActivity) {
+const wideScreen = useWideScreen()
+
+// Below lg the day shows as a list or a map, never both.
+const dayView = ref<"list" | "map">("list")
+// Loading a map is billed, so a phone loads it on the first look and then keeps it.
+const mapWanted = ref(false)
+watchEffect(() => {
+  if (wideScreen.value || dayView.value === "map") mapWanted.value = true
+})
+
+const dayPanelRef = ref<HTMLElement | null>(null)
+watch(
+  dayView,
+  (view) => {
+    if (view === "map" && !wideScreen.value) {
+      dayPanelRef.value?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  },
+  { flush: "post" },
+)
+
+async function handleActivityClick(activity: TripActivity) {
   highlightedActivityId.value = activity.id
-  if (tripMapRef.value && activity.lat && activity.lng) {
-    tripMapRef.value.centerOnActivity(activity)
+  // Below lg the map is not beside the list, so a tap there would seem to do nothing.
+  if (!wideScreen.value && !isViewer.value && !aiMutating.value) {
+    handleEditActivity(activity)
+    return
   }
+  if (activity.lat == null || activity.lng == null) return
+  dayView.value = "map"
+  await nextTick()
+  tripMapRef.value?.centerOnActivity(activity)
 }
 
-function handleAccommodationFocus(point: { lat: number; lng: number }) {
-  if (tripMapRef.value) {
-    tripMapRef.value.centerOnPoint(point)
-  }
+async function handleAccommodationFocus(point: { lat: number; lng: number }) {
+  dayView.value = "map"
+  await nextTick()
+  tripMapRef.value?.centerOnPoint(point)
 }
 
-function handleMarkerClick(activity: TripActivity) {
+async function handleMarkerClick(activity: TripActivity) {
   highlightedActivityId.value = activity.id
-
-  const el = document.getElementById(`activity-${activity.id}`)
-  if (el) {
-    el.scrollIntoView({ behavior: "smooth", block: "center" })
-  }
+  dayView.value = "list"
+  await nextTick()
+  document
+    .getElementById(`activity-${activity.id}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "center" })
 }
 
 function handleAddActivity(dayId: string) {
-  const day = sortedDays.value.find((d) => d.id === dayId)
-  addActivityModal.value = {
-    open: true,
-    dayId,
-    dayNumber: day?.dayNumber ?? 1,
-  }
+  addActivityModal.value = { open: true, dayId }
 }
 
 function handleActivityAdded(payload: {
@@ -1673,7 +2040,7 @@ function handleActivityAdded(payload: {
   dayId: string
 }) {
   editDay(payload.dayId, (day) => ({
-    activities: [...day.activities.filter((a) => a.id !== payload.activity.id), payload.activity],
+    activities: withAddedStop(day.activities, payload.activity),
     travelSegments: payload.segments,
   }))
   // Sending a held delete starts a refresh that may predate this save.
@@ -1787,16 +2154,6 @@ function findDayForActivity(activityId: string): string | null {
     }
   }
   return null
-}
-
-async function recomputeSegments(dayId: string) {
-  try {
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/segments`, {
-      method: "POST",
-    })
-  } catch (e: unknown) {
-    console.error("Failed to recompute segments:", e)
-  }
 }
 </script>
 
@@ -2051,6 +2408,26 @@ async function recomputeSegments(dayId: string) {
         <TripDetailTabs v-model="activeTab" />
       </div>
 
+      <GenerateBar
+        v-if="showGenerateBar && !isViewer"
+        class="mt-3"
+        :drafting="draftingDays"
+        :day-number="draftTargets[draftIndex]?.dayNumber ?? 1"
+        :position="draftIndex + 1"
+        :total="draftTargets.length"
+        :cancelling="draftCancelling"
+        :pausing="draftPausing"
+        :done-text="draftedMessage"
+        :can-retry="canRetryDrafts"
+        :waiting="waitingDrafted.length"
+        :keeping="keepingDrafts"
+        @cancel="cancelDrafting"
+        @retry="handleRetryDrafts"
+        @review="handleReviewDrafts"
+        @keep-all="handleKeepAllDrafts"
+        @dismiss="dismissDrafted"
+      />
+
       <!-- Itinerary tab -->
       <!-- Overview tab -->
       <div v-if="activeTab === 'overview'" class="mt-6">
@@ -2067,223 +2444,46 @@ async function recomputeSegments(dayId: string) {
       </div>
 
       <div v-else-if="activeTab === 'itinerary'" class="mt-3 sm:mt-6">
-        <!-- Day strip + controls in one band -->
-        <div class="flex items-center gap-2 sm:gap-3">
-          <ClientOnly>
-            <div
-              ref="dayStripRef"
-              class="-mx-1 min-w-0 flex-1 overflow-x-auto px-1 pb-1 scrollbar-hide"
-            >
-              <div class="flex min-w-max items-center gap-1">
-                <template v-for="(week, weekIdx) in dayWeeks" :key="weekIdx">
-                  <div
-                    v-if="weekIdx > 0"
-                    class="mx-1.5 h-8 w-px shrink-0 bg-sand-200/70 dark:bg-white/10"
-                    aria-hidden="true"
-                  />
-                  <button
-                    v-for="day in week"
-                    :key="day.id"
-                    :data-day-id="day.id"
-                    type="button"
-                    class="relative flex h-12 w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terra-400"
-                    :class="
-                      day.id === activeDayId
-                        ? 'bg-cta text-white shadow-sm'
-                        : day.date === todayDate
-                          ? 'text-terra-600 hover:bg-sand-100'
-                          : 'text-sand-600 hover:bg-sand-100'
-                    "
-                    @click="activeDayId = day.id"
-                  >
-                    <NuxtTime
-                      class="font-display text-base leading-none tabular-nums"
-                      :datetime="day.date + 'T00:00:00Z'"
-                      time-zone="UTC"
-                      locale="en-US"
-                      day="numeric"
-                    />
-                    <NuxtTime
-                      class="text-[9px] font-medium uppercase tracking-[0.12em] opacity-70"
-                      :datetime="day.date + 'T00:00:00Z'"
-                      time-zone="UTC"
-                      locale="en-US"
-                      weekday="short"
-                    />
-                    <span
-                      v-if="day.date === todayDate && day.id !== activeDayId"
-                      class="absolute bottom-1 h-1 w-1 rounded-full bg-terra-500"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </template>
-              </div>
-            </div>
-          </ClientOnly>
-
-          <div class="h-8 w-px shrink-0 bg-sand-200/70 dark:bg-white/10" aria-hidden="true" />
-
-          <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-            <!-- Mobile: the four-way segmented control ate ~180px of a 390px
-                 row, leaving only about three dates visible. Dates are the
-                 primary control here, so on small screens this collapses to a
-                 single button that opens the same options with real labels. -->
-            <div ref="transportMenuRef" class="relative sm:hidden">
-              <button
-                type="button"
-                :disabled="transportUpdating"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg bg-sand-100/60 px-2 text-sand-700 transition disabled:opacity-50 focus-ring dark:bg-white/[0.04]"
-                aria-haspopup="menu"
-                :aria-expanded="showTransportMenu"
-                :aria-label="`Travel times: ${activeTransportLabel}. Change mode`"
-                @click.stop="showTransportMenu = !showTransportMenu"
-              >
-                <Icon :name="activeTransportIcon" class="h-4 w-4" />
-                <Icon name="lucide:chevron-down" class="h-3 w-3 text-sand-500" />
-              </button>
-              <Transition
-                enter-active-class="duration-150 ease-out"
-                enter-from-class="opacity-0 scale-95"
-                enter-to-class="opacity-100 scale-100"
-                leave-active-class="duration-100 ease-in"
-                leave-from-class="opacity-100 scale-100"
-                leave-to-class="opacity-0 scale-95"
-              >
-                <div
-                  v-if="showTransportMenu"
-                  role="menu"
-                  class="absolute right-0 top-full z-30 mt-1 w-44 origin-top-right rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
-                >
-                  <button
-                    v-for="mode in transportModeOptions"
-                    :key="mode.value"
-                    type="button"
-                    role="menuitemradio"
-                    :aria-checked="activeTransportMode === mode.value"
-                    class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm transition hover:bg-sand-50 focus-ring"
-                    :class="
-                      activeTransportMode === mode.value
-                        ? 'font-medium text-sand-900'
-                        : 'text-sand-700'
-                    "
-                    @click="
-                      () => {
-                        handleTransportModeChange(mode.value)
-                        showTransportMenu = false
-                      }
-                    "
-                  >
-                    <Icon :name="mode.icon" class="h-4 w-4 text-sand-500" />
-                    {{ mode.label }}
-                    <Icon
-                      v-if="activeTransportMode === mode.value"
-                      name="lucide:check"
-                      class="ml-auto h-3.5 w-3.5 text-terra-500"
-                    />
-                  </button>
-                </div>
-              </Transition>
-            </div>
-
-            <div
-              class="hidden items-center gap-0.5 rounded-lg bg-sand-100/60 p-0.5 sm:flex dark:bg-white/[0.04]"
-            >
-              <button
-                v-for="mode in transportModeOptions"
-                :key="mode.value"
-                type="button"
-                :disabled="transportUpdating"
-                :title="`${mode.label} travel time`"
-                :aria-label="`Use ${mode.label.toLowerCase()} travel times`"
-                :aria-pressed="activeTransportMode === mode.value"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition disabled:opacity-50 focus-ring"
-                :class="
-                  activeTransportMode === mode.value
-                    ? 'bg-cta text-white shadow-sm'
-                    : 'text-sand-500 hover:bg-sand-200/60 hover:text-sand-700'
-                "
-                @click="handleTransportModeChange(mode.value)"
-              >
-                <Icon :name="mode.icon" class="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <a
-              v-if="activeDayMapsUrl"
-              :href="activeDayMapsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="hidden items-center gap-1.5 text-xs font-medium text-sand-500 transition hover:text-terra-600 md:inline-flex"
-              title="Open this day's route in Google Maps"
-            >
-              <Icon name="lucide:navigation" class="h-3.5 w-3.5" />
-              Open in Maps
-            </a>
-            <a
-              v-if="activeDayMapsUrl"
-              :href="activeDayMapsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-sand-500 transition hover:bg-sand-100 hover:text-terra-600 md:hidden focus-ring"
-              :title="`Open this day's route in Google Maps`"
-              :aria-label="`Open this day's route in Google Maps`"
-            >
-              <Icon name="lucide:navigation" class="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </div>
+        <DayStrip
+          :days="sortedDays"
+          :active-day-id="activeDayId"
+          :today="todayDate"
+          :draft-day-ids="draftDayIds"
+          @select="activeDayId = $event"
+        />
 
         <!-- Active day content -->
-        <div v-if="activeDay" class="mt-4">
-          <div class="flex flex-col gap-6 lg:flex-row">
-            <!-- Left: Ideas + Accommodation + Activities -->
-            <div
-              class="flex-1 space-y-4 pb-24 lg:max-h-[calc(100dvh-320px)] lg:overflow-y-auto lg:pr-4 lg:pb-6 scrollbar-thin"
-            >
-              <GeneratedStopsBar
-                v-if="generatedStops.ids.length > 0 && !generatingItinerary"
-                :stops="generatedStops.ids.length"
-                :days="generatedStops.dayIds.length"
-                :undoing="undoingGenerated"
+        <div
+          v-if="activeDay"
+          ref="dayPanelRef"
+          tabindex="-1"
+          class="mt-3 scroll-mt-20 focus:outline-none"
+        >
+          <DayHeading
+            v-model:view="dayView"
+            :day="activeDay"
+            :mode="activeTransportMode"
+            :saving-mode="transportUpdating"
+            :readonly="isViewer"
+            :directions-url="activeDayMapsUrl"
+            @update:mode="handleTransportModeChange"
+          />
+
+          <div class="mt-3 lg:flex lg:gap-6">
+            <!-- Left: stay, stops, notes, saved ideas -->
+            <div class="min-w-0 flex-1 space-y-4 lg:block" :class="{ hidden: dayView === 'map' }">
+              <DayDraft
+                v-if="activeDraft && !isViewer"
+                :key="activeDraft.proposal.id"
+                :proposal="activeDraft.proposal"
+                :day="activeDay"
+                :day-label="dayLabels[activeDay.id] ?? 'this day'"
+                :ticked="proposalTicks[activeDraft.proposal.id]"
+                :applying="activeDraftApplying"
                 :locked="aiMutating"
-                @undo="handleUndoGenerated"
-                @keep="clearGeneratedStops"
-              />
-
-              <!-- Empty itinerary -->
-              <section
-                v-if="!hasActivities && !isViewer"
-                class="flex flex-col items-start gap-3 rounded-2xl border border-sand-200 bg-white p-5"
-              >
-                <div>
-                  <h2 class="text-sm font-semibold text-sand-900">Nothing planned yet</h2>
-                  <p class="mt-1 text-sm text-sand-600">
-                    Let the AI plan every day of this trip, then refine it day by day.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  :disabled="generatingItinerary || aiMutating"
-                  class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
-                  @click="handleGenerateFullItinerary"
-                >
-                  <Icon
-                    :name="generatingItinerary ? 'lucide:loader-2' : 'lucide:wand-2'"
-                    class="h-4 w-4"
-                    :class="{ 'animate-spin': generatingItinerary }"
-                  />
-                  Generate whole trip
-                </button>
-              </section>
-
-              <!-- Ideas bucket (hidden for viewers) -->
-              <IdeasBucket
-                v-if="!isViewer"
-                :trip-id="tripId"
-                :ideas="ideas ?? []"
-                :days="sortedDays.map((d) => ({ id: d.id, dayNumber: d.dayNumber, date: d.date }))"
-                :active-day-id="activeDayId"
-                @refresh="handleIdeasRefresh"
+                @add="handleAddDraft(activeDraft)"
+                @discard="handleDiscardDraft(activeDraft)"
+                @tick="proposalTicks = { ...proposalTicks, [activeDraft.proposal.id]: $event }"
               />
 
               <!-- Accommodation (hidden for viewers) -->
@@ -2292,24 +2492,13 @@ async function recomputeSegments(dayId: string) {
                 ref="accommodationSectionRef"
                 :trip-id="tripId"
                 :day-id="activeDay.id"
-                :accommodation-name="activeDay.accommodationName"
-                :accommodation-address="activeDay.accommodationAddress"
-                :accommodation-lat="activeDay.accommodationLat"
-                :accommodation-lng="activeDay.accommodationLng"
-                :accommodation-place-id="activeDay.accommodationPlaceId"
+                :days="sortedDays"
+                :near="searchNear(sortedDays, activeDay.id)"
                 :previous-stay-name="activeDayStartLocation?.name ?? null"
                 :arrival-flight="activeDayArrivalFlight"
                 :departure-flight="activeDayDepartureFlight"
                 @focus-map="handleAccommodationFocus"
                 @editing="stayEditorOpen = $event"
-                :days="
-                  sortedDays.map((d) => ({
-                    id: d.id,
-                    dayNumber: d.dayNumber,
-                    date: d.date,
-                    accommodationName: d.accommodationName,
-                  }))
-                "
                 @updated="refresh"
               />
 
@@ -2320,7 +2509,7 @@ async function recomputeSegments(dayId: string) {
               <div class="relative">
                 <div
                   v-if="aiMutating"
-                  class="pointer-events-none absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-sand-900/85 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.14em] text-sand-50"
+                  class="pointer-events-none absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-sand-900/85 px-2.5 py-1 text-sm font-medium text-sand-50"
                 >
                   <Icon name="lucide:loader-2" class="h-3 w-3 animate-spin" />
                   Updating
@@ -2341,24 +2530,98 @@ async function recomputeSegments(dayId: string) {
                     :readonly="isViewer || aiMutating"
                     :participants-map="participantsMap ?? undefined"
                     :members="tripMembers?.filter((m) => m.status === 'active')"
-                    @edit-activity="handleEditActivity"
+                    :days="sortedDays"
+                    :findings="reviewFindings"
+                    :hidden-findings="hiddenFindings"
+                    :can-suggest-fix="!isViewer"
+                    @suggest-fix="handleSuggestFix"
+                    @hide-finding="handleHideFinding"
+                    @edit-activity="handleEditActivity($event)"
+                    @edit-activity-time="handleEditActivity($event, true)"
+                    @move-activity="handleMoveActivity"
+                    @shift-activity="
+                      (stop, toIndex) => handleShiftActivity(stop, activeDay!.id, toIndex)
+                    "
+                    @pin-activity="handlePinActivity"
                     @delete-activity="handleDeleteActivity"
                     @click-activity="handleActivityClick"
                     @add-activity="handleAddActivity"
                     @reordered="handleReordered"
                     @update-notes="handleUpdateDayNotes"
                     @toggle-participant="handleToggleParticipant"
-                  />
+                  >
+                    <template v-if="!hasActivities && !isViewer" #empty>
+                      <section class="rounded-2xl border border-sand-200 bg-white p-5">
+                        <h3 class="text-base font-semibold text-sand-900">Start with one place</h3>
+                        <p class="mt-1 text-sm text-sand-600">
+                          Add somewhere you already want to go, or let AI draft every day for you to
+                          change.
+                        </p>
+                        <div class="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            :disabled="aiMutating"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
+                            @click="handleAddActivity(activeDay.id)"
+                          >
+                            <Icon name="lucide:plus" class="h-4 w-4" />
+                            Add a place
+                          </button>
+                          <button
+                            type="button"
+                            :disabled="draftingDays || aiMutating"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-5 text-sm font-medium text-sand-800 transition hover:bg-sand-100 disabled:opacity-50 focus-ring"
+                            @click="handleGenerateFullItinerary"
+                          >
+                            <Icon name="lucide:wand-2" class="h-4 w-4" />
+                            Let AI draft the trip
+                          </button>
+                        </div>
+                      </section>
+                    </template>
+                  </DaySection>
                 </div>
+              </div>
+
+              <!-- Ideas bucket (hidden for viewers) -->
+              <IdeasBucket
+                v-if="!isViewer"
+                :trip-id="tripId"
+                :ideas="ideas ?? []"
+                :days="sortedDays"
+                :active-day-id="activeDay.id"
+                @refresh="handleIdeasRefresh"
+              />
+
+              <!-- Leaves room on its right for the AI button, which floats there below lg.
+                   Floating it over a waiting draft would cover the draft's own buttons. -->
+              <div
+                v-if="!isViewer && activeDay.activities.length && !stayEditorOpen"
+                class="mr-25 sm:mr-46 lg:mr-0"
+                :class="
+                  !activeDraft &&
+                  'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 sm:bottom-6'
+                "
+              >
+                <button
+                  type="button"
+                  :disabled="aiMutating"
+                  class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 text-sm font-medium text-white shadow-lg transition hover:bg-cta-hover disabled:bg-sand-300 focus-ring"
+                  @click="handleAddActivity(activeDay.id)"
+                >
+                  <Icon name="lucide:plus" class="h-4 w-4" />
+                  Add to {{ dayLabel(activeDay.date) }}
+                </button>
               </div>
             </div>
 
             <!-- Right: Map -->
-            <div class="order-first lg:order-none lg:w-[480px] lg:shrink-0">
+            <div class="lg:block lg:w-[480px] lg:shrink-0" :class="{ hidden: dayView !== 'map' }">
               <div
-                class="h-[250px] overflow-hidden rounded-2xl shadow-lg sm:h-[300px] lg:sticky lg:top-8 lg:h-[calc(100dvh-320px)]"
+                class="h-[60dvh] min-h-80 overflow-hidden rounded-2xl shadow-lg lg:sticky lg:top-24 lg:h-[calc(100dvh-26rem)] lg:min-h-112"
               >
                 <TripMap
+                  v-if="mapWanted"
                   ref="tripMapRef"
                   :activities="activeDayActivities"
                   :start-accommodation="activeDayStartLocation"
@@ -2376,12 +2639,20 @@ async function recomputeSegments(dayId: string) {
       <!-- Review tab -->
       <div v-else-if="activeTab === 'review'" class="mt-8 max-w-3xl">
         <ItineraryReviewPanel
-          :trip-id="tripId"
+          :findings="reviewFindings"
+          :checked="tripReview.checked.value"
+          :checking="tripReview.checking.value"
+          :check-failed="tripReview.checkFailed.value"
+          :has-stops="hasActivities"
           :days="sortedDays"
-          initial-scope="trip"
-          :initial-day-id="activeDayId ?? undefined"
+          :deeper="tripReview.deeper.value"
+          :deeper-is-old="tripReview.deeperIsOld.value"
+          :deeper-loading="tripReview.deeperLoading.value"
+          :deeper-error="tripReview.deeperError.value"
           :can-edit="!isViewer"
           @fix="handleReviewFix"
+          @check="tripReview.check()"
+          @ask-deeper="tripReview.askDeeper()"
         />
       </div>
 
@@ -2485,44 +2756,23 @@ async function recomputeSegments(dayId: string) {
       @trip-info-saved="handleTripUpdated"
     />
 
-    <Transition
-      enter-active-class="transition duration-200"
-      enter-from-class="opacity-0 translate-y-1"
-      leave-active-class="transition duration-150"
-      leave-to-class="opacity-0 translate-y-1"
-    >
-      <div
-        v-if="generatingItinerary"
-        class="pointer-events-none fixed left-1/2 top-20 z-[80] -translate-x-1/2 md:top-auto md:bottom-28"
-        role="status"
-        aria-live="polite"
-      >
-        <div
-          class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm text-sand-800 shadow-lg ring-1 ring-black/5"
-        >
-          <span class="size-2 animate-pulse rounded-full bg-terra-500" />
-          <span class="truncate max-w-[70vw]">
-            Generating {{ generatingDayLabel || `day ${generatingDayIndex + 1}` }}
-            <span class="opacity-60"
-              >({{ generatingDayIndex + 1 }} of {{ generatingDayTotal }})</span
-            >
-          </span>
-        </div>
-      </div>
-    </Transition>
-
     <!-- AI dock -->
     <AiDock
       v-if="trip && activeTab === 'itinerary' && activeDay && !isViewer"
+      ref="aiDockRef"
       v-model:input="aiInput"
       :messages="aiMessages"
       :loading="aiLoading"
       :usage-remaining="aiUsage?.remaining ?? null"
       :has-activities="activeDayHasActivities"
+      :day-name="dayLabels[activeDay.id] ?? 'this day'"
+      :day-date="dayLabel(activeDay.date)"
       :destination="trip.destination"
       :starters="aiStarters"
       :day-labels="dayLabels"
       :days="trip.days"
+      :must-respect="trip.preferences?.mustRespect"
+      :ticks="proposalTicks"
       :button-hidden="stayEditorOpen"
       :thinking="thinkingEnabled"
       :thinking-available="aiUsage?.thinkingAvailable ?? false"
@@ -2532,7 +2782,8 @@ async function recomputeSegments(dayId: string) {
       @dismiss-proposal="handleAiDismissProposal"
       @apply-group="handleAiApplyGroup"
       @dismiss-group="handleAiDismissGroup"
-      @undo="handleAiUndo"
+      @undo="handleUndoProposal"
+      @tick="(id, keys) => (proposalTicks = { ...proposalTicks, [id]: keys })"
       @cancel="handleAiCancel"
       @fill-gaps="handleQuickFillGaps"
       @optimize-route="handleQuickOptimizeRoute"
@@ -2541,11 +2792,30 @@ async function recomputeSegments(dayId: string) {
       @clear="handleAiClear"
     />
 
+    <GenerateSheet
+      v-if="trip && !isViewer"
+      v-model:rows="outlineRows"
+      :open="generateSheetOpen"
+      :phase="generatePhase"
+      :loading="generateLoading"
+      :offer="generateOffer"
+      :credits-left="generateCredits"
+      :drafts-waiting="emptyDays.length > 0"
+      :error-message="generateError"
+      :notice-message="generateNotice"
+      @close="closeGenerate"
+      @start="handleStartOutline"
+      @draft="handleDraftDays"
+    />
+
     <!-- Edit modal -->
     <LazyEditActivityModal
       :activity="editingActivity"
       :open="editModalOpen"
       :currency-code="trip?.currencyCode ?? 'USD'"
+      :day-id="editingDayId"
+      :days="sortedDays"
+      :focus-time="editFocusTime"
       :saving="savingActivity"
       @save="handleSaveActivity"
       @close="editModalOpen = false"
@@ -2556,8 +2826,9 @@ async function recomputeSegments(dayId: string) {
       :open="addActivityModal.open"
       :trip-id="tripId"
       :day-id="addActivityModal.dayId"
-      :day-number="addActivityModal.dayNumber"
+      :days="sortedDays"
       @added="handleActivityAdded"
+      @saved="refreshIdeas()"
       @close="addActivityModal.open = false"
     />
   </div>

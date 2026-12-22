@@ -97,7 +97,7 @@ export function placeNewStops(params: { existing: ExistingStop[]; candidates: Ne
   return { placed, skipped }
 }
 
-interface FillRow {
+export interface FillRow {
   id: string
   suggestedTime: string | null
   sortOrder: number
@@ -171,37 +171,28 @@ export function planFill(params: {
   }
 }
 
-/** Fill may only add. Whatever else the model returns for existing stops is ignored. */
-export function additionsOnly<
-  T extends {
-    removals: unknown[]
-    updates: unknown[]
-    orderedActivities?: unknown[]
-    shouldOptimize: boolean
-  },
->(result: T): T {
-  return {
-    ...result,
-    removals: [],
-    updates: [],
-    orderedActivities: undefined,
-    shouldOptimize: false,
-  }
-}
-
 export function fillMessage(params: {
-  date: string
+  dayNumber: number
   added: number
   skippedNames: string[]
   unlocatedNames: string[]
+  closedNames?: string[]
+  repeatNames?: string[]
 }): string {
-  const date = new Date(`${params.date}T00:00:00`)
-  const day = `${date.toLocaleDateString("en-US", { weekday: "short" })} ${date.getDate()}`
-  if (params.added === 0) return `Nothing fits in ${day}'s free time. No credit used.`
-  const parts = [`Added ${params.added} stop${params.added === 1 ? "" : "s"} to ${day}.`]
-  if (params.skippedNames.length > 0) parts.push(`No room for ${params.skippedNames.join(", ")}.`)
-  if (params.unlocatedNames.length > 0) {
-    parts.push(`Couldn't find ${params.unlocatedNames.join(", ")} on Google Maps.`)
+  const { dayNumber, added, skippedNames, unlocatedNames } = params
+  const { closedNames = [], repeatNames = [] } = params
+  if (added === 0) return `Nothing new fits Day ${dayNumber}. No credit used.`
+  const parts = [
+    `${added} stop${added === 1 ? "" : "s"} suggested for Day ${dayNumber}. Nothing is saved yet.`,
+  ]
+  if (skippedNames.length > 0) parts.push(`No room for ${skippedNames.join(", ")}.`)
+  if (closedNames.length > 0) {
+    const are = closedNames.length === 1 ? "is" : "are"
+    parts.push(`${closedNames.join(", ")} ${are} usually closed that day.`)
+  }
+  if (repeatNames.length > 0) parts.push(`Already in the trip: ${repeatNames.join(", ")}.`)
+  if (unlocatedNames.length > 0) {
+    parts.push(`Couldn't find ${unlocatedNames.join(", ")} on Google Maps.`)
   }
   return parts.join(" ")
 }

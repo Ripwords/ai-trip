@@ -20,6 +20,7 @@ const STOP_FIELDS = [
   "sortOrder",
   "notes",
   "actualCost",
+  "locked",
 ] as const satisfies readonly (keyof typeof activities.$inferSelect)[]
 
 const STAY_FIELDS = [

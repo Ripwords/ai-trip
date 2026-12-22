@@ -11,6 +11,6 @@ export default defineEventHandler(async (event) => {
 
   return db.query.tripIdeas.findMany({
     where: eq(tripIdeas.tripId, id),
-    orderBy: [asc(tripIdeas.sortOrder)],
+    orderBy: [asc(tripIdeas.sortOrder), asc(tripIdeas.createdAt)],
   })
 })

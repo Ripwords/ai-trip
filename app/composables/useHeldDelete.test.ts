@@ -123,6 +123,10 @@ describe("needsHeldFlush", () => {
     expect(needsHeldFlush("/api/ai/usage", "POST")).toBe(false)
   })
 
+  it("lets the automatic check run without cutting Undo short", () => {
+    expect(needsHeldFlush("/api/trips/t/review", "POST")).toBe(false)
+  })
+
   it("does not make the held delete wait for itself", async () => {
     let own = true
     respond = () => {

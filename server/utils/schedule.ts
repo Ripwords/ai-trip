@@ -7,6 +7,8 @@ interface ScheduleActivity {
   openingMinutes?: number | null
   /** Intended start (minutes since midnight) — the slot the AI/traveler picked. */
   preferredMinutes?: number | null
+  /** A pinned stop starts exactly here, and the others go around it. */
+  fixedMinutes?: number | null
 }
 
 interface TravelTime {
@@ -19,6 +21,13 @@ interface ScheduledActivity {
   id: string
   suggestedTime: string
   sortOrder: number
+}
+
+export function timeToMinutes(time: string | null | undefined): number | null {
+  if (!time) return null
+  const m = time.match(/^(\d{1,2}):(\d{2})/)
+  if (!m) return null
+  return parseInt(m[1]!, 10) * 60 + parseInt(m[2]!, 10)
 }
 
 /**
@@ -34,6 +43,8 @@ interface ScheduledActivity {
  * 6. If an activity has `preferredMinutes`, it never starts earlier than that —
  *    intentional gaps (a 19:30 dinner after a 14:00 beach) survive instead of
  *    being packed back-to-back
+ * 7. A stop with `fixedMinutes` keeps that time; one that would run into it
+ *    goes after it
  *
  * This ensures no overlaps regardless of what the AI suggested.
  */
@@ -56,43 +67,53 @@ export function computeSchedule(params: {
 
   if (activities.length === 0) return []
 
+  const fixed = activities
+    .filter((a) => a.fixedMinutes != null)
+    .toSorted((a, b) => a.fixedMinutes! - b.fixedMinutes!)
   const result: ScheduledActivity[] = []
-  let currentMinutes = startHour * 60 + startMinute + Math.ceil(startTravelTimeMinutes)
+  let previous: { id: string; endMinutes: number } | null = null
 
-  for (let i = 0; i < activities.length; i++) {
-    const activity = activities[i]!
-
-    // Add travel time from previous activity, then snap to the next 5-minute slot
-    // so transitions don't leave odd start times like 09:48 or 10:33.
-    if (i > 0) {
-      const prevId = activities[i - 1]!.id
-      const travel = travelTimes.find((t) => t.fromId === prevId && t.toId === activity.id)
-      const travelMinutes = travel ? Math.ceil(travel.durationMinutes) : 0
-      currentMinutes += travelMinutes + bufferMinutes
-      currentMinutes = Math.ceil(currentMinutes / 5) * 5
-    }
-
-    // Never start before the intended slot — pushing later (overlap/travel)
-    // is fine, pulling an evening activity into the morning is not.
-    if (activity.preferredMinutes != null && currentMinutes < activity.preferredMinutes) {
-      currentMinutes = activity.preferredMinutes
-    }
-
-    // If activity has opening hours, don't schedule before it opens
-    if (activity.openingMinutes != null && currentMinutes < activity.openingMinutes) {
-      currentMinutes = activity.openingMinutes
-    }
-
+  const place = (activity: ScheduleActivity, startMinutes: number) => {
     result.push({
       id: activity.id,
-      suggestedTime: minutesToTime(currentMinutes),
-      sortOrder: i,
+      suggestedTime: minutesToTime(startMinutes),
+      sortOrder: result.length,
     })
-
-    // Advance clock by activity duration
-    const duration = activity.estimatedDurationMinutes ?? 60
-    currentMinutes += duration
+    const endMinutes = startMinutes + (activity.estimatedDurationMinutes ?? 60)
+    previous = { id: activity.id, endMinutes: Math.max(endMinutes, previous?.endMinutes ?? 0) }
   }
+
+  const earliestStart = (activity: ScheduleActivity): number => {
+    let minutes = startHour * 60 + startMinute + Math.ceil(startTravelTimeMinutes)
+    // Add travel time from previous activity, then snap to the next 5-minute slot
+    // so transitions don't leave odd start times like 09:48 or 10:33.
+    if (previous) {
+      const fromId = previous.id
+      const travel = travelTimes.find((t) => t.fromId === fromId && t.toId === activity.id)
+      minutes =
+        previous.endMinutes + (travel ? Math.ceil(travel.durationMinutes) : 0) + bufferMinutes
+      minutes = Math.ceil(minutes / 5) * 5
+    }
+    // Never start before the intended slot — pushing later (overlap/travel)
+    // is fine, pulling an evening activity into the morning is not. The same
+    // goes for a place that has not opened yet.
+    return Math.max(minutes, activity.preferredMinutes ?? 0, activity.openingMinutes ?? 0)
+  }
+
+  for (const activity of activities) {
+    if (activity.fixedMinutes != null) continue
+    let start = earliestStart(activity)
+    while (
+      fixed[0] &&
+      start + (activity.estimatedDurationMinutes ?? 60) + bufferMinutes > fixed[0].fixedMinutes!
+    ) {
+      const pinned = fixed.shift()!
+      place(pinned, pinned.fixedMinutes!)
+      start = earliestStart(activity)
+    }
+    place(activity, start)
+  }
+  for (const pinned of fixed) place(pinned, pinned.fixedMinutes!)
 
   return result
 }

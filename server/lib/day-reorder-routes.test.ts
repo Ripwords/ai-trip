@@ -94,7 +94,7 @@ describe("PUT reorder (B10)", () => {
 describe("PUT reorder times", () => {
   let sets: Record<string, unknown>[] = []
 
-  function installOwnDay(): void {
+  function installOwnDay(locked = false): void {
     sets = []
     db.query.itineraryDays.findFirst = (async () => ({
       date: "2027-01-11",
@@ -106,7 +106,7 @@ describe("PUT reorder times", () => {
     })) as unknown as typeof db.query.itineraryDays.findFirst
     // No coordinates, so neither travel times nor segments reach Google.
     db.query.activities.findMany = (async () => [
-      { id: A2, name: "B", sortOrder: 0, suggestedTime: "15:00", lat: null, lng: null },
+      { id: A2, name: "B", sortOrder: 0, suggestedTime: "15:00", lat: null, lng: null, locked },
       { id: A1, name: "A", sortOrder: 1, suggestedTime: "09:00", lat: null, lng: null },
     ]) as unknown as typeof db.query.activities.findMany
     const update = () => ({
@@ -121,6 +121,12 @@ describe("PUT reorder times", () => {
     db.transaction = (async (run: (tx: unknown) => Promise<unknown>) =>
       run(writer)) as unknown as typeof db.transaction
   }
+
+  it("leaves a pinned stop's time alone and fits the others around it", async () => {
+    installOwnDay(true)
+    await call({ updateTimes: true })
+    assert.deepEqual(sets.slice(2), [{ sortOrder: 0, suggestedTime: "09:00" }, { sortOrder: 1 }])
+  })
 
   const call = (extra: object) =>
     reorder(

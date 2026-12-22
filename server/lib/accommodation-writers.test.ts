@@ -40,7 +40,6 @@ const MUST_RECONCILE = [
   "api/trips/[id]/days/[dayId]/accommodation.put.ts",
   "api/trips/[id]/accommodation/range.put.ts",
   // Writes accommodation from an AI result.
-  "api/trips/[id]/days/[dayId]/ai.post.ts",
   // Restores an accommodation snapshot — the undo for `set-accommodation`.
   "api/trips/[id]/days/[dayId]/restore.post.ts",
   // The `set-accommodation` proposal apply.

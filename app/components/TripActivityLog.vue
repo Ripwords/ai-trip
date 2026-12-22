@@ -48,6 +48,7 @@ const actionIcons: Record<string, string> = {
   ai_prompt: "lucide:sparkles",
   activity_added: "lucide:plus-circle",
   activity_removed: "lucide:minus-circle",
+  activity_moved: "lucide:calendar-days",
   expense_added: "lucide:wallet",
   member_invited: "lucide:user-plus",
   member_removed: "lucide:user-minus",

@@ -118,4 +118,6 @@ export interface TripPreferences {
    * which treats null and absent identically.
    */
   partySize?: number | null
+  /** Needs no suggestion may break. A hard constraint; see server/lib/must-respect.ts. */
+  mustRespect?: string | null
 }

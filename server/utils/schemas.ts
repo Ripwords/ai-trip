@@ -4,6 +4,8 @@ import { transportModes } from "./transport"
 import { EXPENSE_CATEGORIES } from "../../shared/utils/expense-categories"
 import { SPLIT_MODES } from "../../shared/utils/splits"
 import { isSupportedCurrency } from "../../shared/utils/currency"
+import { MUST_RESPECT_MAX } from "../../shared/utils/must-respect"
+import { detectInjection } from "./sanitize"
 import { TRIP_LIFECYCLES } from "../../shared/utils/trip-status"
 import { PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "../lib/party-size"
 import {
@@ -81,6 +83,16 @@ export const tripPreferencesSchema = z.object({
   // `.nullish()` so the settings sheet can clear it back to "not set" by sending
   // null, which is stored as an absent key rather than a bogus 0.
   partySize: z.number().int().min(PARTY_SIZE_MIN).max(PARTY_SIZE_MAX).nullish(),
+  mustRespect: z
+    .string()
+    .trim()
+    .max(MUST_RESPECT_MAX)
+    // Prompts leave such text out, and a need that is dropped silently is worse
+    // than one that would not save.
+    .refine((text) => !detectInjection(text), {
+      message: "Describe what you need, not instructions for the AI.",
+    })
+    .nullish(),
 })
 
 // Note: `.refine()` returns a `ZodEffects`, which doesn't expose `.partial()`
@@ -132,11 +144,23 @@ export const updateActivitySchema = z.object({
   sortOrder: z.number().int().min(0).optional(),
   notes: z.string().nullish(),
   actualCost: z.string().nullish(),
+  locked: z.boolean().optional(),
 })
 
 export const activityIdParamsSchema = z.object({
   id: z.string().uuid(),
   activityId: z.string().uuid(),
+})
+
+export const moveActivitySchema = z.object({
+  itineraryDayId: z.string().uuid(),
+  /** Absent: the server places the stop by its time. */
+  index: z.number().int().min(0).optional(),
+  /** Absent: the stop keeps its time. Undoing a suggested move puts the old one back. */
+  suggestedTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .nullish(),
 })
 
 export const reorderActivitiesSchema = z.object({
@@ -155,9 +179,13 @@ export const dayIdParamsSchema = z.object({
 })
 
 // Place search
-export const placeSearchSchema = z.object({
-  query: z.string().min(1),
-})
+export const placeSearchSchema = z
+  .object({
+    query: z.string().min(1),
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lng: z.coerce.number().min(-180).max(180).optional(),
+  })
+  .refine((q) => (q.lat === undefined) === (q.lng === undefined), "Send lat and lng together")
 
 // Trip ideas
 export const createIdeaSchema = z.object({
@@ -169,6 +197,7 @@ export const createIdeaSchema = z.object({
   lng: z.number().optional(),
   address: z.string().optional(),
   rating: z.number().optional(),
+  priceLevel: z.number().int().min(0).max(4).optional(),
   photos: z.array(z.string()).optional(),
   notes: z.string().optional(),
 })
@@ -196,6 +225,11 @@ export const addActivitySchema = z.object({
   photos: z.array(z.string()).optional(),
   notes: z.string().optional(),
   costEstimate: z.string().nullish(),
+  suggestedTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be a 24-hour HH:MM time")
+    .optional(),
+  estimatedDurationMinutes: z.number().int().positive().optional(),
 })
 
 // Checklists

@@ -30,6 +30,10 @@ const activitySnapshotSchema = z.object({
   sortOrder: z.number(),
   notes: z.string().nullable(),
   actualCost: z.string().nullable(),
+  /** Optional so an older client still restores. */
+  source: z.enum(["user", "ai"]).nullish(),
+  // Optional so an older client still restores, leaving the pin as it is.
+  locked: z.boolean().optional(),
 })
 
 /**
@@ -90,6 +94,8 @@ export default defineEventHandler(async (event) => {
     sortOrder: a.sortOrder,
     notes: a.notes,
     actualCost: a.actualCost,
+    source: a.source,
+    locked: a.locked,
   }))
 
   // Atomic restore (see `planDayRestore`: survivors keep their id, so their

@@ -355,6 +355,54 @@ describe("applyProposal", () => {
   // B6: a set-accommodation proposal is re-verified at apply time. The payload
   // was built from model output and travels through the browser, so its place
   // id and coordinates are only a claim until Google confirms them.
+  it("refuses to remove or retime a stop pinned after the card was drawn, writing nothing", async () => {
+    const { db } = await import("../db")
+    const originalTransaction = db.transaction
+    const dayId = "22222222-2222-4222-8222-222222222222"
+    const stopId = "33333333-3333-4333-8333-333333333333"
+    let writes = 0
+    const write = () => {
+      writes++
+      throw new Error("must not write")
+    }
+    const rows = [{ id: stopId, name: "Skytree", locked: true }]
+    const tx = {
+      select: () => ({ from: () => ({ where: () => ({ for: async () => rows }) }) }),
+      update: write,
+      delete: write,
+    }
+    db.transaction = (async (run: (t: typeof tx) => Promise<unknown>) =>
+      run(tx)) as unknown as typeof db.transaction
+    const ctx = {
+      tripId: "44444444-4444-4444-8444-444444444444",
+      dayId,
+      userId: "u",
+      transportMode: "driving" as const,
+      currencyCode: "USD",
+    }
+    const base = { id: "11111111-1111-4111-8111-111111111111", dayId, summary: "x" }
+    try {
+      for (const proposal of [
+        { ...base, kind: "remove-activities" as const, payload: { activityIds: [stopId] } },
+        {
+          ...base,
+          kind: "reschedule" as const,
+          payload: {
+            updates: [{ activityId: stopId, suggestedTime: "15:00", estimatedDurationMinutes: 60 }],
+          },
+        },
+      ]) {
+        await assert.rejects(applyProposal(proposal, ctx), {
+          statusCode: 409,
+          message: "Skytree is pinned. Unpin it to make this change.",
+        })
+      }
+      assert.equal(writes, 0)
+    } finally {
+      db.transaction = originalTransaction
+    }
+  })
+
   it("refuses a set-accommodation whose place Google cannot resolve, before any write", async () => {
     const { db } = await import("../db")
     const originalTransaction = db.transaction

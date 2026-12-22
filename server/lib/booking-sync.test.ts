@@ -305,29 +305,21 @@ describe("upsertStayBooking", () => {
 })
 
 describe("detachStayBooking", () => {
-  it("clears the link and flips the row back to manual without deleting it", async () => {
+  // Which rows the delete matches is SQL, so booking-sync.db.test.ts covers it.
+  it("drops an untouched booking, then flips any other back to manual", async () => {
     const { tx, ops } = makeFakeTx()
     await detachStayBooking(tx, "stay-1")
 
-    assert.equal(ops.length, 1)
-    assert.equal(ops[0]!.op, "update")
-    assert.equal(ops[0]!.table, reservations)
-    assert.equal(ops[0]!.values.stayId, null)
-    assert.equal(ops[0]!.values.source, "manual")
-    // Stamped so the Bookings tab can say "no longer linked" rather than
-    // letting the row silently pass for hand-typed.
-    assert.ok(ops[0]!.values.detachedAt instanceof Date)
-  })
-
-  it("issues no delete — a paid PNR is never destroyed by an unlink", async () => {
-    const { tx, ops } = makeFakeTx()
-    await detachStayBooking(tx, "stay-1")
-    // The fake DOES have a `delete`, so this asserts behaviour rather than the
-    // absence of a method. It also must not insert a replacement row.
     assert.deepEqual(
       ops.map((o) => o.op),
-      ["update"],
+      ["delete", "update"],
     )
+    assert.equal(ops[1]!.table, reservations)
+    assert.equal(ops[1]!.values.stayId, null)
+    assert.equal(ops[1]!.values.source, "manual")
+    // Stamped so the Bookings tab can say "no longer linked" rather than
+    // letting the row silently pass for hand-typed.
+    assert.ok(ops[1]!.values.detachedAt instanceof Date)
   })
 })
 

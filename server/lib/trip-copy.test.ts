@@ -23,6 +23,8 @@ function activity(id: string, sortOrder: number) {
     sortOrder,
     notes: "Meet Sam at the gate, door code 4411",
     actualCost: "18.50",
+    source: "user" as const,
+    locked: true,
   }
 }
 
@@ -95,6 +97,8 @@ describe("planTripCopy", () => {
       estimatedDurationMinutes: 60,
       tags: ["temple"],
       sortOrder: 0,
+      source: "user",
+      locked: true,
     })
   })
 

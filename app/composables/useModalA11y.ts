@@ -1,4 +1,5 @@
 import type { MaybeRefOrGetter, Ref } from "vue"
+import { innerLayerHasEscape, isTopDialog, popDialog, pushDialog } from "~/utils/escape-layer"
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -14,6 +15,7 @@ export function useModalA11y(
   containerRef: Ref<HTMLElement | null>,
   opts: { isOpen: MaybeRefOrGetter<boolean>; onClose: () => void },
 ) {
+  const id = Symbol("dialog")
   let previouslyFocused: HTMLElement | null = null
 
   function focusableNodes(): HTMLElement[] {
@@ -25,7 +27,9 @@ export function useModalA11y(
   }
 
   function onKeydown(e: KeyboardEvent) {
+    if (!isTopDialog(id)) return
     if (e.key === "Escape") {
+      if (innerLayerHasEscape(e.target)) return
       e.stopPropagation()
       opts.onClose()
       return
@@ -54,11 +58,13 @@ export function useModalA11y(
       if (!import.meta.client) return
       if (open) {
         previouslyFocused = document.activeElement as HTMLElement | null
+        pushDialog(id)
         document.addEventListener("keydown", onKeydown, true)
         await nextTick()
         const nodes = focusableNodes()
         ;(nodes[0] ?? containerRef.value)?.focus()
       } else {
+        popDialog(id)
         document.removeEventListener("keydown", onKeydown, true)
         previouslyFocused?.focus?.()
         previouslyFocused = null
@@ -68,6 +74,7 @@ export function useModalA11y(
   )
 
   onScopeDispose(() => {
+    popDialog(id)
     if (import.meta.client) document.removeEventListener("keydown", onKeydown, true)
   })
 }

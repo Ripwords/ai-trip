@@ -1,6 +1,7 @@
 export interface DayRef {
   id: string
   dayNumber: number
+  date?: string
 }
 
 type Resolved<T> = { ok: true } & T

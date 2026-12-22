@@ -1,28 +1,8 @@
 <script setup lang="ts">
 import { placeStyle } from "~/utils/place-colors"
+import type { TripActivity as Activity } from "~/types/trip"
 import type { VoteState } from "~/utils/activity-votes"
-
-interface Activity {
-  id: string
-  name: string
-  type: string
-  description: string | null
-  placeId: string | null
-  lat: number | null
-  lng: number | null
-  address: string | null
-  rating: string | null
-  priceLevel: number | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
-  photos: string[] | null
-  openingHours: string[] | null
-  tags: string[]
-  sortOrder: number
-}
+import type { ReviewFinding } from "~/types/review"
 
 function formatPriceLevel(level: number): string {
   return "$".repeat(Math.min(level, 4))
@@ -37,10 +17,7 @@ function getGoogleMapsUrl(activity: Activity): string {
   if (activity.lat && activity.lng) {
     return `https://www.google.com/maps/search/?api=1&query=${activity.lat},${activity.lng}`
   }
-  if (activity.address) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.address)}`
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.name)}`
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.address ?? activity.name)}`
 }
 
 interface Participant {
@@ -67,12 +44,25 @@ const props = defineProps<{
   commentsOpen?: boolean
   participants?: Participant[]
   members?: Member[]
+  /** Days this stop can move to. */
+  otherDays?: { id: string; date: string }[]
+  isFirst?: boolean
+  isLast?: boolean
+  /** The worst problem the check found here, and how to say it in a few words. */
+  finding?: { problem: ReviewFinding; line: string } | null
+  canSuggestFix?: boolean
 }>()
 
 const { format: formatCurrency } = useCurrencyFormat(() => props.currencyCode)
 
 const emit = defineEmits<{
   edit: [activity: Activity]
+  editTime: [activity: Activity]
+  suggestFix: [finding: ReviewFinding]
+  hideFinding: [finding: ReviewFinding]
+  move: [activity: Activity, toDayId: string]
+  shift: [activity: Activity, by: -1 | 1]
+  pin: [activity: Activity]
   delete: [activity: Activity]
   click: [activity: Activity]
   vote: [activityId: string, vote: "up" | "down"]
@@ -81,7 +71,6 @@ const emit = defineEmits<{
 }>()
 
 const showParticipantPicker = ref(false)
-const cardRef = ref<HTMLElement | null>(null)
 
 const tags = computed(() => visibleTags(props.activity.tags))
 const canAssign = computed(() => (props.members?.length ?? 0) > 1)
@@ -90,6 +79,7 @@ const canAssign = computed(() => (props.members?.length ?? 0) > 1)
 // One trigger instead of three always-visible buttons. Keyboard: Enter/Space
 // opens it on the first item, arrows/Home/End move, Esc or Tab closes.
 const menuOpen = ref(false)
+const choosingDay = ref(false)
 const menuWrapRef = ref<HTMLElement | null>(null)
 const menuTriggerRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
@@ -108,6 +98,7 @@ function focusMenuItem(index: number) {
 
 function openMenu() {
   showParticipantPicker.value = false
+  choosingDay.value = false
   menuOpen.value = true
   nextTick(() => {
     // Keep the whole menu reachable; the scroll margin clears the phone tab bar.
@@ -130,7 +121,8 @@ function onMenuKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     if (!menuOpen.value) return
     e.preventDefault()
-    closeMenu(true)
+    if (choosingDay.value) showDays(false)
+    else closeMenu(true)
     return
   }
   if (!menuOpen.value) {
@@ -158,11 +150,27 @@ function onMenuKeydown(e: KeyboardEvent) {
   }
 }
 
-function menuAction(action: "edit" | "assign" | "delete") {
+function showDays(show: boolean) {
+  choosingDay.value = show
+  nextTick(() => {
+    menuRef.value?.scrollIntoView({ block: "nearest" })
+    focusMenuItem(0)
+  })
+}
+
+function menuAction(action: "edit" | "up" | "down" | "pin" | "assign" | "delete") {
   closeMenu(action !== "assign")
   if (action === "edit") emit("edit", props.activity)
+  else if (action === "up") emit("shift", props.activity, -1)
+  else if (action === "down") emit("shift", props.activity, 1)
+  else if (action === "pin") emit("pin", props.activity)
   else if (action === "delete") emit("delete", props.activity)
   else showParticipantPicker.value = true
+}
+
+function moveTo(dayId: string) {
+  closeMenu(false)
+  emit("move", props.activity, dayId)
 }
 
 function onPickerKeydown(e: KeyboardEvent) {
@@ -206,19 +214,13 @@ function formatDuration(minutes: number): string {
 
 <template>
   <div
-    ref="cardRef"
-    role="button"
-    tabindex="0"
-    :aria-label="`Focus ${activity.name} on the map`"
-    class="group relative rounded-2xl border bg-white transition cursor-pointer hover:shadow-md focus-ring"
+    class="group relative rounded-2xl border bg-white transition cursor-pointer hover:shadow-md"
     :class="
       highlighted
         ? 'border-terra-500 bg-terra-50 shadow-md'
         : 'border-sand-200 hover:border-sand-300'
     "
     @click="emit('click', activity)"
-    @keydown.enter.prevent="emit('click', activity)"
-    @keydown.space.prevent="emit('click', activity)"
   >
     <!-- ─────────────────────────── CONTENT ─────────────────────────── -->
     <!-- Hero image block removed — Place Photos API was the dominant cost
@@ -230,7 +232,7 @@ function formatDuration(minutes: number): string {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span
-            class="flex h-7 w-7 items-center justify-center rounded-full bg-cta text-xs font-bold text-white shadow-sm"
+            class="flex h-7 w-7 items-center justify-center rounded-full bg-cta text-sm font-bold text-white shadow-sm"
           >
             {{ index + 1 }}
           </span>
@@ -240,6 +242,9 @@ function formatDuration(minutes: number): string {
           <button
             v-if="!readonly"
             class="drag-handle relative flex h-7 w-7 cursor-grab items-center justify-center rounded-full bg-sand-100 text-sand-500 transition before:absolute before:-inset-2 before:content-[''] hover:bg-sand-200 active:cursor-grabbing"
+            type="button"
+            tabindex="-1"
+            aria-hidden="true"
             title="Drag to reorder"
             @click.stop
           >
@@ -247,7 +252,7 @@ function formatDuration(minutes: number): string {
           </button>
         </div>
         <span
-          class="inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
+          class="inline-flex items-center rounded-full px-2.5 py-1 text-sm font-medium"
           :class="placeStyle(activity.type).badge"
         >
           {{ formatType(activity.type) }}
@@ -256,8 +261,22 @@ function formatDuration(minutes: number): string {
 
       <!-- Title row -->
       <div class="mt-3 flex items-start justify-between gap-2">
-        <h4 class="text-[17px] font-bold leading-tight text-sand-900 sm:text-base">
-          {{ activity.name }}
+        <h4 class="min-w-0 text-[17px] font-bold leading-tight text-sand-900 sm:text-base">
+          <button
+            type="button"
+            class="rounded text-left [overflow-wrap:anywhere] focus-ring"
+            @click.stop="emit('click', activity)"
+          >
+            {{ activity.name }}
+          </button>
+          <Icon
+            v-if="activity.locked"
+            name="lucide:pin"
+            role="img"
+            aria-label="Pinned"
+            aria-hidden="false"
+            class="ml-1.5 inline-block h-4 w-4 align-[-0.125em] text-sand-500"
+          />
         </h4>
         <div
           v-if="!readonly"
@@ -283,59 +302,150 @@ function formatDuration(minutes: number): string {
             :id="menuId"
             ref="menuRef"
             role="menu"
-            :aria-label="`Actions for ${activity.name}`"
-            class="absolute right-0 top-full z-40 mt-1 w-44 scroll-mb-24 sm:scroll-mb-4 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
+            :aria-label="choosingDay ? `Move ${activity.name} to` : `Actions for ${activity.name}`"
+            class="absolute right-0 top-full z-40 mt-1 max-h-80 w-56 overflow-y-auto overscroll-contain scroll-mb-24 sm:scroll-mb-4 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
           >
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
-              @click="menuAction('edit')"
-            >
-              <Icon name="lucide:edit" class="h-4 w-4 text-sand-400" />
-              Edit
-            </button>
-            <button
-              v-if="canAssign"
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
-              @click="menuAction('assign')"
-            >
-              <Icon name="lucide:user-plus" class="h-4 w-4 text-sand-400" />
-              Assign people
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
-              @click="menuAction('delete')"
-            >
-              <Icon name="lucide:trash-2" class="h-4 w-4" />
-              Delete
-            </button>
+            <template v-if="!choosingDay">
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('edit')"
+              >
+                <Icon name="lucide:edit" class="h-4 w-4 text-sand-400" />
+                Edit
+              </button>
+              <button
+                v-if="!isFirst"
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('up')"
+              >
+                <Icon name="lucide:arrow-up" class="h-4 w-4 text-sand-400" />
+                Move up
+              </button>
+              <button
+                v-if="!isLast"
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('down')"
+              >
+                <Icon name="lucide:arrow-down" class="h-4 w-4 text-sand-400" />
+                Move down
+              </button>
+              <button
+                v-if="otherDays?.length"
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="showDays(true)"
+              >
+                <Icon name="lucide:calendar-days" class="h-4 w-4 text-sand-400" />
+                Move to another day
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('pin')"
+              >
+                <Icon
+                  :name="activity.locked ? 'lucide:pin-off' : 'lucide:pin'"
+                  class="h-4 w-4 text-sand-400"
+                />
+                {{ activity.locked ? "Unpin" : "Pin" }}
+              </button>
+              <button
+                v-if="canAssign"
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('assign')"
+              >
+                <Icon name="lucide:user-plus" class="h-4 w-4 text-sand-400" />
+                Assign people
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                @click="menuAction('delete')"
+              >
+                <Icon name="lucide:trash-2" class="h-4 w-4" />
+                Delete
+              </button>
+            </template>
+            <template v-else>
+              <button
+                v-for="d in otherDays"
+                :key="d.id"
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="moveTo(d.id)"
+              >
+                <Icon name="lucide:calendar-days" class="h-4 w-4 text-sand-400" />
+                {{ dayLabel(d.date) }}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="showDays(false)"
+              >
+                <Icon name="lucide:arrow-left" class="h-4 w-4 text-sand-400" />
+                Back
+              </button>
+            </template>
           </div>
         </div>
       </div>
 
       <!-- Time + duration -->
       <div
-        v-if="activity.suggestedTime || activity.estimatedDurationMinutes"
+        v-if="!readonly || activity.suggestedTime || activity.estimatedDurationMinutes"
         class="mt-2 flex flex-wrap items-center gap-2"
       >
-        <span
-          v-if="activity.suggestedTime"
-          class="inline-flex items-center gap-1.5 rounded-full bg-sand-100 px-2.5 py-1 text-xs font-semibold text-sand-700"
+        <button
+          v-if="!readonly"
+          type="button"
+          class="relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold text-sand-700 transition before:absolute before:-inset-x-1 before:-inset-y-2 before:content-[''] focus-ring"
+          :class="
+            activity.suggestedTime
+              ? 'bg-sand-100 hover:bg-sand-200'
+              : 'border border-dashed border-sand-300 hover:border-terra-400'
+          "
+          :aria-label="
+            activity.suggestedTime
+              ? `Change time, ${formatTime12h(activity.suggestedTime)}`
+              : `Add a time for ${activity.name}`
+          "
+          @click.stop="emit('editTime', activity)"
         >
-          <Icon name="lucide:clock" class="h-3 w-3" />
+          <Icon name="lucide:clock" class="h-3.5 w-3.5" />
+          {{ activity.suggestedTime ? formatTime12h(activity.suggestedTime) : "Add time" }}
+        </button>
+        <span
+          v-else-if="activity.suggestedTime"
+          class="inline-flex items-center gap-1.5 rounded-full bg-sand-100 px-2.5 py-1 text-sm font-semibold text-sand-700"
+        >
+          <Icon name="lucide:clock" class="h-3.5 w-3.5" />
           {{ formatTime12h(activity.suggestedTime) }}
         </span>
         <span
           v-if="activity.estimatedDurationMinutes"
-          class="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-1 text-[11px] font-semibold text-sand-700"
+          class="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-1 text-sm font-semibold text-sand-700"
         >
           <Icon name="lucide:hourglass" class="h-3 w-3" />
           {{ formatDuration(activity.estimatedDurationMinutes) }}
@@ -353,20 +463,21 @@ function formatDuration(minutes: number): string {
         <span
           v-for="tag in tags.shown"
           :key="tag"
-          class="rounded-full bg-sand-100 px-2 py-0.5 text-[10px] text-sand-500"
+          class="rounded-full bg-sand-100 px-2 py-0.5 text-sm text-sand-600"
         >
           {{ tag }}
         </span>
         <span
           v-if="tags.hidden"
-          class="rounded-full px-1 py-0.5 text-[10px] text-sand-500"
-          :title="activity.tags.slice(2).join(', ')"
+          class="rounded-full px-1 py-0.5 text-sm text-sand-600"
+          :title="activity.tags?.slice(2).join(', ')"
           >+{{ tags.hidden }}</span
         >
       </div>
 
       <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-sand-500">
         <a
+          v-if="activity.lat != null || activity.address"
           :href="getGoogleMapsUrl(activity)"
           target="_blank"
           rel="noopener noreferrer"
@@ -403,7 +514,7 @@ function formatDuration(minutes: number): string {
           }}</span>
           <span
             v-if="activity.priceLevel != null && activity.priceLevel > 0"
-            class="text-xs font-medium text-forest-600"
+            class="text-sm font-medium text-forest-600"
             :title="`Price level ${activity.priceLevel} of 4`"
             >{{ formatPriceLevel(activity.priceLevel) }}</span
           >
@@ -480,6 +591,43 @@ function formatDuration(minutes: number): string {
         </div>
       </div>
 
+      <div
+        v-if="finding"
+        data-stop-finding
+        class="mt-2 flex flex-wrap items-center gap-x-3 rounded-lg px-3 text-sm"
+        :class="
+          finding.problem.severity === 'critical'
+            ? 'bg-red-50 text-red-700'
+            : 'bg-amber-50 text-amber-800'
+        "
+        @click.stop
+        @keydown.stop
+      >
+        <p class="flex min-w-0 flex-1 basis-40 items-center gap-2 py-2">
+          <Icon name="lucide:alert-triangle" class="h-4 w-4 shrink-0" />
+          <span class="min-w-0">{{ finding.line }}</span>
+        </p>
+        <div class="-ml-2 flex items-center">
+          <button
+            v-if="canSuggestFix"
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-medium underline-offset-4 hover:underline focus-ring"
+            @click="emit('suggestFix', finding.problem)"
+          >
+            <Icon name="lucide:sparkles" class="h-4 w-4" />
+            Suggest a fix
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-lg px-2 underline-offset-4 hover:underline focus-ring"
+            :aria-label="`Hide: ${finding.line}`"
+            @click="emit('hideFinding', finding.problem)"
+          >
+            Hide
+          </button>
+        </div>
+      </div>
+
       <!-- Collaboration: vote + comment (only for group trips) -->
       <div
         v-if="isCollaborative"
@@ -489,7 +637,7 @@ function formatDuration(minutes: number): string {
       >
         <button
           type="button"
-          class="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-xs transition hover:text-forest-600 focus-ring"
+          class="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-sm transition hover:text-forest-600 focus-ring"
           :class="votes?.myVote === 'up' ? 'font-medium text-forest-600' : 'text-sand-500'"
           :aria-pressed="votes?.myVote === 'up'"
           :aria-label="`Vote for ${activity.name}`"
@@ -500,7 +648,7 @@ function formatDuration(minutes: number): string {
         </button>
         <button
           type="button"
-          class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-xs transition hover:text-red-600 focus-ring"
+          class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-sm transition hover:text-red-600 focus-ring"
           :class="votes?.myVote === 'down' ? 'font-medium text-red-600' : 'text-sand-500'"
           :aria-pressed="votes?.myVote === 'down'"
           :aria-label="`Vote against ${activity.name}`"
@@ -511,7 +659,7 @@ function formatDuration(minutes: number): string {
         </button>
         <button
           type="button"
-          class="-mr-2 ml-auto inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs transition hover:text-ocean-600 focus-ring"
+          class="-mr-2 ml-auto inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm transition hover:text-ocean-600 focus-ring"
           :class="commentsOpen ? 'text-ocean-600' : 'text-sand-500'"
           :aria-expanded="commentsOpen"
           :aria-controls="commentsOpen ? `activity-comments-${activity.id}` : undefined"

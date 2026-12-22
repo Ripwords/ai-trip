@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { countries, countryByAlpha2, countryFlag } from "#shared/utils/countries"
+import { countryByAlpha2, countryFlag } from "#shared/utils/countries"
+import { matchCountries } from "~/utils/match-countries"
 
 const props = withDefaults(
   defineProps<{
     modelValue: string | null
     placeholder?: string
     id?: string
+    /** The id of the message saying what is wrong with this field. */
+    errorId?: string
   }>(),
   {
     placeholder: "Select a country",
     id: undefined,
+    errorId: undefined,
   },
 )
 
@@ -21,6 +25,7 @@ const searchQuery = ref("")
 const isOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const searchInputRef = ref<HTMLInputElement | null>(null)
+const openerRef = ref<HTMLButtonElement | null>(null)
 const listboxId = useId()
 const optionId = (index: number) => `${listboxId}-opt-${index}`
 
@@ -28,13 +33,7 @@ const selected = computed(() =>
   props.modelValue ? (countryByAlpha2.get(props.modelValue) ?? null) : null,
 )
 
-const filteredCountries = computed(() => {
-  if (!searchQuery.value) return countries
-  const q = searchQuery.value.toLowerCase()
-  return countries.filter(
-    (c) => c.name.toLowerCase().includes(q) || c.alpha2.toLowerCase().includes(q),
-  )
-})
+const filteredCountries = computed(() => matchCountries(searchQuery.value))
 
 const { activeIndex, onKeydown, reset } = useListboxNav({
   itemCount: () => filteredCountries.value.length,
@@ -42,12 +41,14 @@ const { activeIndex, onKeydown, reset } = useListboxNav({
     const country = filteredCountries.value[index]
     if (country) select(country.alpha2)
   },
-  onClose: () => {
-    isOpen.value = false
-  },
+  onClose: close,
 })
 
-watch(searchQuery, () => reset())
+watch(searchQuery, (query) => {
+  reset()
+  // Enter takes the top match, so typing a name is enough.
+  if (query.trim() && filteredCountries.value.length) activeIndex.value = 0
+})
 
 async function open() {
   isOpen.value = true
@@ -56,10 +57,15 @@ async function open() {
   searchInputRef.value?.focus()
 }
 
-function select(alpha2: string) {
-  emit("update:modelValue", alpha2)
+function close() {
   isOpen.value = false
   searchQuery.value = ""
+  openerRef.value?.focus()
+}
+
+function select(alpha2: string) {
+  emit("update:modelValue", alpha2)
+  close()
 }
 
 function handleClickOutside(e: MouseEvent) {
@@ -75,12 +81,15 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
 <template>
   <div ref="dropdownRef" class="relative">
     <button
+      ref="openerRef"
       :id="id"
       type="button"
       aria-haspopup="listbox"
       :aria-expanded="isOpen"
       :aria-controls="listboxId"
-      class="focus-ring flex min-h-11 w-full items-center justify-between rounded-xl border border-sand-200 bg-white px-4 py-2.5 text-left text-sm transition hover:border-sand-300"
+      :aria-describedby="errorId"
+      :class="errorId ? 'border-red-600' : 'border-sand-200 hover:border-sand-300'"
+      class="focus-ring flex min-h-11 w-full items-center justify-between rounded-xl border bg-white px-4 py-2.5 text-left text-sm transition"
       @click.stop="isOpen ? (isOpen = false) : open()"
     >
       <span :class="selected ? 'text-sand-900' : 'text-sand-700'">
@@ -117,7 +126,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             :aria-controls="listboxId"
             :aria-activedescendant="activeIndex >= 0 ? optionId(activeIndex) : undefined"
             placeholder="Search countries..."
-            class="w-full rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 placeholder-sand-400 focus:border-terra-400 focus:outline-none"
+            class="w-full rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-base text-sand-900 placeholder-sand-500 focus:border-terra-400 focus:outline-none"
             @keydown="onKeydown"
           />
         </div>
@@ -128,7 +137,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             :key="c.alpha2"
             role="option"
             :aria-selected="c.alpha2 === modelValue"
-            class="cursor-pointer px-4 py-2 text-sm text-sand-700 transition hover:bg-sand-50"
+            class="cursor-pointer flex min-h-11 items-center px-4 py-2 text-sm text-sand-700 transition hover:bg-sand-50"
             :class="{
               'bg-terra-50 text-terra-700': c.alpha2 === modelValue,
               'bg-sand-100': i === activeIndex,
@@ -137,7 +146,6 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             @mousemove="activeIndex = i"
           >
             {{ countryFlag(c.alpha2) }} {{ c.name }}
-            <span class="ml-1 text-xs text-sand-500">{{ c.alpha2 }}</span>
           </li>
           <li v-if="!filteredCountries.length" class="px-4 py-3 text-center text-sm text-sand-500">
             No countries found
