@@ -52,7 +52,6 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
 const NOT_YET = new Set<string>([
   "components/ExpenseTracker.vue",
   "components/FlightGlobe.vue",
-  "components/ReservationTracker.vue",
   "components/TripOverview.vue",
   "components/TripOverviewMap.vue",
   "pages/index.vue",

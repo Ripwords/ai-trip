@@ -174,3 +174,18 @@ export function buildBookingBody(
   }
   return body
 }
+
+/** A stored instant as the wall-clock text a datetime-local field holds, so saving it changes nothing. */
+export function toLocalInput(iso: string | null): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+/**
+ * Stays and date-only bookings are stored at UTC midnight and must be read in UTC, or anyone west
+ * of it sees the day before. Everything else was typed as a local time.
+ */
+export function bookingZone(iso: string): "UTC" | undefined {
+  return new Date(iso).getTime() % 86_400_000 === 0 ? "UTC" : undefined
+}
