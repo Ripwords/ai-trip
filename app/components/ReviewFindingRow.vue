@@ -23,14 +23,9 @@ const fix = computed(() => reviewFix(props.finding, props.canEdit))
       </h4>
       <p class="mt-1 text-sm text-sand-700">{{ finding.message }}</p>
       <p class="mt-1 text-sm text-sand-600">{{ finding.recommendation }}</p>
-      <button
-        v-if="fix"
-        type="button"
-        class="mt-2 inline-flex min-h-11 items-center rounded-xl border border-sand-300 px-4 text-sm font-medium text-sand-700 transition hover:bg-sand-50 focus-ring"
-        @click="emit('fix', finding)"
-      >
+      <AppButton v-if="fix" class="mt-2" @click="emit('fix', finding)">
         {{ fix.label }}
-      </button>
+      </AppButton>
     </div>
   </li>
 </template>

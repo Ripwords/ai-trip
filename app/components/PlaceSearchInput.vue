@@ -93,13 +93,7 @@ defineExpose({ focus: () => input.value?.focus() })
     >
       <template v-if="status === 'failed'">
         The search didn't work.
-        <button
-          type="button"
-          class="min-h-11 rounded-lg px-2 font-medium text-sand-800 underline focus-ring"
-          @click="retry"
-        >
-          Try again
-        </button>
+        <AppButton look="quiet" @click="retry"> Try again </AppButton>
       </template>
       <template v-else>No match for "{{ query.trim() }}".</template>
     </div>
@@ -117,7 +111,7 @@ defineExpose({ focus: () => input.value?.focus() })
         type="button"
         role="option"
         :aria-selected="index === activeIndex"
-        class="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-sand-100"
+        class="flex min-h-11 w-full items-start gap-3 px-3 py-2.5 focus-ring text-left hover:bg-sand-100"
         :class="index === activeIndex ? 'bg-sand-100' : ''"
         @click="handleSelect(place)"
       >

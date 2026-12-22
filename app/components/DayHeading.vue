@@ -26,7 +26,7 @@ const VIEWS = [
 
 const menuOpen = ref(false)
 const menu = ref<HTMLElement | null>(null)
-const opener = ref<HTMLButtonElement | null>(null)
+const opener = ref<{ focus: () => void } | null>(null)
 
 const menuItems = () => [
   ...(menu.value?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
@@ -106,20 +106,20 @@ function onFocusOut(event: FocusEvent) {
         @keydown.down.prevent="stepMenu(1)"
         @keydown.up.prevent="stepMenu(-1)"
       >
-        <button
+        <AppButton
           ref="opener"
-          type="button"
+          look="quiet"
+          :icon="current.icon"
+          class="!px-3"
           :disabled="savingMode"
-          class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring disabled:opacity-50"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
           @click="menuOpen ? closeMenu() : openMenu()"
         >
-          <Icon :name="current.icon" class="h-4 w-4" />
           <span class="sr-only">Travel times by</span>
           {{ current.label }}
           <Icon name="lucide:chevron-down" class="h-4 w-4 text-sand-500" />
-        </button>
+        </AppButton>
         <div
           v-if="menuOpen"
           role="menu"

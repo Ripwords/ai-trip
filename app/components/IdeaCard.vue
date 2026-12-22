@@ -43,15 +43,14 @@ const mapsUrl = computed(() => {
           <span class="truncate">{{ idea.address }}</span>
         </a>
       </div>
-      <button
-        type="button"
-        class="focus-ring -mr-1 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-sand-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
-        :aria-label="`Delete ${idea.name}`"
+      <AppButton
+        look="quiet-danger"
+        icon="lucide:trash-2"
+        class="-mr-1 -mt-1 shrink-0"
+        :label="`Delete ${idea.name}`"
         :disabled="busy"
         @click="emit('delete')"
-      >
-        <Icon name="lucide:trash-2" class="h-4 w-4" />
-      </button>
+      />
     </div>
 
     <div class="mt-1 flex items-center gap-2">
@@ -63,15 +62,16 @@ const mapsUrl = computed(() => {
       >
         <option v-for="day in days" :key="day.id" :value="day.id">{{ dayLabel(day.date) }}</option>
       </select>
-      <button
-        type="button"
-        class="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-lg border border-sand-300 bg-white px-4 text-sm font-medium text-sand-800 hover:bg-sand-50 disabled:opacity-50"
+      <AppButton
+        class="shrink-0"
+        :loading="busy"
+        loading-text="Adding…"
         :aria-label="`Add ${idea.name} to ${selectedDay ? dayLabel(selectedDay.date) : 'this day'}`"
-        :disabled="busy || !selectedDay"
+        :disabled="!selectedDay"
         @click="emit('promote', selectedDayId)"
       >
-        {{ busy ? "Adding…" : "Add to day" }}
-      </button>
+        Add to day
+      </AppButton>
     </div>
   </li>
 </template>

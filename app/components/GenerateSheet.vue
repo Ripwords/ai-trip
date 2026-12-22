@@ -71,14 +71,7 @@ useBodyScrollLock(() => props.open)
         <h2 :id="headingId" class="min-w-0 font-display text-lg text-sand-900">
           {{ outlineReady ? "Check the outline" : "Draft the empty days" }}
         </h2>
-        <button
-          type="button"
-          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-600 transition hover:bg-sand-100 focus-ring"
-          aria-label="Close"
-          @click="emit('close')"
-        >
-          <Icon name="lucide:x" class="h-4 w-4" />
-        </button>
+        <AppButton look="quiet" icon="lucide:x" label="Close" @click="emit('close')" />
       </div>
 
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">
@@ -165,31 +158,25 @@ useBodyScrollLock(() => props.open)
           {{ cost.text }}
         </p>
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            class="min-h-11 rounded-full px-4 text-sm text-sand-700 transition hover:bg-sand-100 focus-ring"
-            @click="emit('close')"
-          >
+          <AppButton look="quiet" @click="emit('close')">
             {{ offer === "nothing" || offer === "no-credits" ? "Close" : "Cancel" }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="outlineReady"
-            type="button"
+            look="primary"
             :disabled="!cost.affordable"
             :aria-describedby="costId"
-            class="min-h-11 rounded-full bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
             @click="emit('draft')"
           >
             {{ ticked === 0 ? "Draft days" : `Draft ${ticked} ${ticked === 1 ? "day" : "days"}` }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-else-if="offer !== 'nothing' && offer !== 'no-credits'"
-            type="button"
-            class="min-h-11 rounded-full bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+            look="primary"
             @click="emit('start')"
           >
             {{ offer === "buy" ? "Write the outline · 1 credit" : "Try again" }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </div>
