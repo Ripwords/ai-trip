@@ -1,4 +1,4 @@
-import { PARTY_SIZE_HINT, parsePartySize } from "../../shared/utils/party-size"
+import { PARTY_SIZE_HINT, parsePartySize } from "#shared/utils/party-size"
 
 export interface NewTripForm {
   countryCode: string | null

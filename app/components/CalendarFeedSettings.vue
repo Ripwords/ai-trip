@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CalendarFeedStatus } from "../../shared/utils/calendar-feed"
+import type { CalendarFeedStatus } from "#shared/utils/calendar-feed"
 
 const { data: feed, error, refresh } = await useFetch<CalendarFeedStatus>("/api/user/calendar-feed")
 const { confirm } = useConfirm()

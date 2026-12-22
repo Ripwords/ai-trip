@@ -1,4 +1,4 @@
-import type { CountryInfo } from "../../shared/utils/countries"
+import type { CountryInfo } from "#shared/utils/countries"
 import { matchCountries } from "./match-countries"
 import type { VisaRule } from "./visa-answer"
 
