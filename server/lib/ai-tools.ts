@@ -748,13 +748,20 @@ export function createDiscussTools(
             : "MUST RESPECT is full. Tell the user to shorten it in trip settings.",
         }
       }
-      return collect({
+      const result = collect({
         id: randomUUID(),
         kind: "remember",
         dayId,
         summary: input.summary,
         payload: { text: input.text },
       })
+      return result.ok
+        ? {
+            ok: true,
+            status:
+              "Shown as a card. The need is NOT saved until the traveler applies the card, so say you can remember it, never that it is noted, added or in the list.",
+          }
+        : result
     },
   })
 

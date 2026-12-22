@@ -630,6 +630,7 @@ describe("createDiscussTools", () => {
     const tools = createDiscussTools({ ...activeCtx(), activeDayId: "" }, collector)
     const result = await runTool(tools.proposeMustRespect, { summary: "x", text: "Vegetarian" })
     assert.equal(result.ok, true)
+    assert.match(JSON.stringify(result), /not saved until the traveler applies/i)
     assert.ok(collector[0]?.kind === "remember")
     assert.equal(collector[0].payload.text, "Vegetarian")
     assert.equal(collector[0].dayId, ACTIVE_DAY)
