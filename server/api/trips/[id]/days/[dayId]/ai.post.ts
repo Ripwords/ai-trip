@@ -208,9 +208,7 @@ export default defineEventHandler(async (event) => {
     })
     const transportMode = normalizeTransportMode(trip.preferences?.transportMode)
     const otherDayActivities = [
-      ...allTripDays
-        .filter((d) => d.id !== dayId)
-        .flatMap((d) => d.activities),
+      ...allTripDays.filter((d) => d.id !== dayId).flatMap((d) => d.activities),
       ...draftedStops(await loadChatHistory(id, session.user.id).catch(() => []), dayId),
     ]
 

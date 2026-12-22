@@ -1,7 +1,13 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { describeToolCall, joinStepText, mapChunk, type StreamChunkLike } from "./discuss-stream"
+import {
+  describeToolCall,
+  joinStepText,
+  replyText,
+  mapChunk,
+  type StreamChunkLike,
+} from "./discuss-stream"
 
 function toolCall(toolName: string, args: Record<string, unknown> = {}): StreamChunkLike {
   return { type: "tool-call", toolCallId: "tc1", toolName, input: args }
@@ -118,6 +124,38 @@ describe("mapChunk reasoning deltas", () => {
     const reasoning = mapChunk({ type: "reasoning-delta", text: "hmm" })
     const text = mapChunk({ type: "text-delta", text: "hmm" })
     assert.notDeepEqual(reasoning, text)
+  })
+})
+
+describe("replyText", () => {
+  const search = ["searchPlaces"]
+
+  it("leaves out what was said while looking things up", () => {
+    const steps = [
+      { text: "Both are closed. Let me check alternatives.", tools: search },
+      { text: "Two options.", tools: [] },
+    ]
+    assert.equal(replyText(steps), "Two options.")
+  })
+
+  it("keeps words that came with a card, and a long answer given before a lookup", () => {
+    const long = "A real answer. ".repeat(20).trim()
+    const steps = [
+      { text: long, tools: search },
+      { text: "Here's a swap.", tools: ["proposeSwapActivity"] },
+      { text: "Book ahead.", tools: [] },
+    ]
+    assert.equal(replyText(steps), `${long}\n\nHere's a swap.\n\nBook ahead.`)
+  })
+
+  it("keeps the lookup note when nothing follows it", () => {
+    assert.equal(
+      replyText([
+        { text: "Let me check.", tools: search },
+        { text: " ", tools: [] },
+      ]),
+      "Let me check.",
+    )
   })
 })
 

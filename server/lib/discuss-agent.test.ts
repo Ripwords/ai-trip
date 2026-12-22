@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { DISCUSS_SYSTEM_PROMPT, discussModel, fallbackDiscussMessage } from "./discuss-agent"
+import {
+  DISCUSS_SYSTEM_PROMPT,
+  discussModel,
+  fallbackDiscussMessage,
+  NO_CARD_NOTE,
+} from "./discuss-agent"
 
 describe("discuss agent config", () => {
   it("exposes a model factory, not a Mastra agent", () => {
@@ -107,6 +112,30 @@ describe("discuss agent config", () => {
 })
 
 describe("fallbackDiscussMessage", () => {
+  it("corrects a reply that talks about a card when none was made", () => {
+    for (const claim of [
+      "The swap card replaces the museum on Day 2; say the word and I'll apply it.",
+      "It's on the card for 19:00.",
+      "I'd take Mori, the swap card is ready.",
+      "Card's on the screen.",
+    ]) {
+      const { message } = fallbackDiscussMessage(claim, 0)
+      assert.equal(message, `${claim}\n\n${NO_CARD_NOTE}`)
+      assert.equal(fallbackDiscussMessage(claim, 1).message, claim)
+    }
+  })
+
+  it("leaves an offer to make a card, and other cards, alone", () => {
+    for (const text of [
+      "Shall I put it on a card?",
+      "Pick one and I'll put it on a card.",
+      "The Suica card is handy for trains.",
+      "The museum takes card payments.",
+    ]) {
+      assert.equal(fallbackDiscussMessage(text, 0).message, text)
+    }
+  })
+
   it("passes a non-empty reply through untouched with no refund", () => {
     const r = fallbackDiscussMessage("Here's my take on Day 3.", 0)
     assert.equal(r.message, "Here's my take on Day 3.")
@@ -172,6 +201,16 @@ describe("what the copilot may claim", () => {
 
   it("puts tonight on the open day, near that evening's stops", () => {
     assert.match(DISCUSS_SYSTEM_PROMPT, /"tonight", "today" and "dinner" mean the OPEN day/)
+  })
+
+  it("offers as many open places as the traveler asked for", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /usuallyClosedOn/)
+    assert.match(DISCUSS_SYSTEM_PROMPT, /asks for two places, name two that are open/)
+    assert.match(DISCUSS_SYSTEM_PROMPT, /never name the ones you ruled out/)
+  })
+
+  it("only says there is a card when one was made this turn", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /only when a propose tool returned ok in this turn/)
   })
 
   it("does not guess at step-free access", () => {

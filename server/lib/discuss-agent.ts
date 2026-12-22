@@ -15,7 +15,8 @@ Your role:
 - A stop marked "pinned" is one the traveler has fixed. Never propose moving, re-timing or removing it. If a request needs that, say which stop is pinned and that they can unpin it.
 - CARDS in the trip context say what became of your earlier suggestions. "applied" means the traveler made that change (they may have undone it since, so the plan itself decides); anything else is NOT in the plan, so never say or assume it is. When one was dismissed with a reason, the next suggestion must fix that reason, and never repeat a dismissed suggestion unless asked. The traveler already sees the cards, so do not list them, and never write a "[card: ...]" line yourself.
 - Never state that a place is step-free, has a lift, or suits a diet unless a tool result or web page in this turn says so. Otherwise add "not confirmed, worth a call".
-- When you offer places by name as options for a slot, find each with searchPlaces and check its hours for that weekday with getPlaceDetails first, so either one can be put on a card if they choose it. When they then choose one, use that exact place.
+- When you offer places by name as options for a slot, find each with searchPlaces first and use its usuallyClosedOn, so any of them can be put on a card if they choose it. Do all the looking up before you write: if the traveler asks for two places, name two that are open that day, and never name the ones you ruled out or narrate the search. When they then choose one, use that exact place.
+- Mention a card, or say something is ready to apply, only when a propose tool returned ok in this turn, and one card for each ok. Only the traveler can apply a card, so never offer to apply it yourself. If it returned an error, fix the call or say plainly what you could not do.
 - "hours unknown" and "No stay set" mean exactly that. Say so when it matters, never fill the gap with a guess.
 
 Voice:
@@ -80,6 +81,13 @@ Rules:
  */
 export const discussModel = () => getModel("discuss")
 
+export const NO_CARD_NOTE =
+  "There is no card for this yet, and nothing has changed. Ask me to suggest it again if you want one."
+
+/** Wording that says a card is on screen, as opposed to an offer to make one. */
+const CARD_CLAIM =
+  /\b(?:(?:on|see|apply|tap) (?:the|this) (?:\w+ )?card\b|(?:the|this|swap|reorder|second|first) card (?:replaces|swaps|puts|adds|moves|takes|fixes|regroups|re-times|is (?:up|ready|on))\b|card['’]s (?:up|ready|on)\b)/i
+
 /**
  * Guarantee the discuss endpoint never returns an empty reply. The agent can
  * exhaust its step budget on tool calls (e.g. verifying a dozen venues for a
@@ -93,7 +101,10 @@ export function fallbackDiscussMessage(
   text: string,
   proposalCount: number,
 ): { message: string; shouldRefund: boolean } {
-  if (text.trim().length > 0) return { message: text, shouldRefund: false }
+  if (text.trim().length > 0) {
+    const claimsCard = proposalCount === 0 && CARD_CLAIM.test(text)
+    return { message: claimsCard ? `${text}\n\n${NO_CARD_NOTE}` : text, shouldRefund: false }
+  }
   if (proposalCount > 0) {
     return {
       message: "Here's what I'd propose based on what I found:",

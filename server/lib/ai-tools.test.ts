@@ -551,8 +551,20 @@ describe("createDiscussTools", () => {
       const tools = createDiscussTools(datedCtx(), [], depsWith(closedMondays))
       const found = await runToolRaw(tools.searchPlaces, { query: "Teien" })
       assert.match(JSON.stringify(found), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
+      assert.doesNotMatch(JSON.stringify(found), /not checked/)
+      assert.match(JSON.stringify(found), /Closed on the open day/)
       const details = await runToolRaw(tools.getPlaceDetails, { placeId: "teien" })
       assert.match(JSON.stringify(details), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
+    })
+
+    it("marks the other results as not checked, so they aren't offered unseen", async () => {
+      const deps = {
+        ...depsWith(closedMondays),
+        searchPlace: async () => [place([]), { ...place([]), placeId: "other", name: "Other" }],
+      }
+      const tools = createDiscussTools(datedCtx(), [], deps)
+      const found = await runToolRaw(tools.searchPlaces, { query: "museum" })
+      assert.match(JSON.stringify(found), /"name":"Other".*"hours":"not checked/)
     })
 
     it("says which day a new card is for", async () => {
@@ -564,6 +576,31 @@ describe("createDiscussTools", () => {
       })
       assert.match(JSON.stringify(result), /Card for Day 2, not the open day \(Day 1\)/)
     })
+  })
+
+  it("refuses to swap in a place that is already on the day", async () => {
+    const [A, B] = [
+      "33333333-3333-4333-8333-333333333333",
+      "44444444-4444-4444-8444-444444444444",
+    ] as const
+    const original = db.query.activities.findMany
+    db.query.activities.findMany = (async () => [
+      { id: A, name: "Ueno Park", locked: false, suggestedTime: "09:00", placeId: null },
+      { id: B, name: "Afuri Ramen", locked: false, suggestedTime: "11:00", placeId: null },
+    ]) as unknown as typeof original
+    try {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      const result = await runToolRaw(tools.proposeSwapActivity, {
+        summary: "x",
+        replace: { id: A, name: "Ueno Park" },
+        activity: sampleActivity,
+      })
+      assert.match(JSON.stringify(result), /already on this day/)
+      assert.equal(collector.length, 0)
+    } finally {
+      db.query.activities.findMany = original
+    }
   })
 
   it("refuses a reorder that would leave the day's times out of order", async () => {

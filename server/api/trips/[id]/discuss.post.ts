@@ -38,7 +38,7 @@ import { aiProviderOptions, thinkingAvailable } from "../../../lib/ai-config"
 import type { FlightPromptInput } from "../../../lib/ai"
 import { stampGroup } from "../../../lib/proposal-targeting"
 import type { Proposal } from "../../../lib/proposals"
-import { joinStepText, mapChunk, toSseFrame } from "../../../lib/discuss-stream"
+import { joinStepText, mapChunk, replyText, toSseFrame } from "../../../lib/discuss-stream"
 import { loadChatHistory, persistChatTurn } from "../../../lib/trip-chat"
 
 const discussBodySchema = z.object({
@@ -416,6 +416,7 @@ export default defineEventHandler(async (event) => {
       })
 
       let newStep = false
+      const steps: { text: string; tools: string[] }[] = [{ text: "", tools: [] }]
       for await (const chunk of result.fullStream) {
         // Mastra enqueues provider/model failures as an ordinary `error` chunk and lets
         // the stream close cleanly rather than rejecting. Without this, the loop
@@ -434,7 +435,9 @@ export default defineEventHandler(async (event) => {
         if (chunk.type === "finish-step") {
           stepsUsed++
           newStep = true
+          steps.push({ text: "", tools: [] })
         }
+        if (chunk.type === "tool-call") steps.at(-1)?.tools.push(chunk.toolName)
         const mapped = mapChunk(chunk)
         if (!mapped) continue
         if (mapped.type === "tool") {
@@ -450,6 +453,8 @@ export default defineEventHandler(async (event) => {
           const delta = joinStepText(streamedText, mapped.delta, newStep)
           newStep = false
           streamedText += delta
+          const step = steps.at(-1)
+          if (step) step.text += mapped.delta
           await stream.push(toSseFrame({ event: "text", data: { delta } }))
         }
       }
@@ -474,7 +479,7 @@ export default defineEventHandler(async (event) => {
         return
       }
 
-      const final = fallbackDiscussMessage(streamedText, proposalCollector.length)
+      const final = fallbackDiscussMessage(replyText(steps), proposalCollector.length)
       // shouldRefund is exactly !streamedAny: fallbackDiscussMessage refunds iff
       // text.trim() is empty AND there are no proposals, which is the precise
       // negation of streamedAny's OR above (same trim(), same proposal check) —

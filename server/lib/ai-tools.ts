@@ -13,6 +13,7 @@ import { resolvePlace, type EnrichDeps } from "./enrich"
 import { proposalSchema, verifyAccommodation, type Proposal } from "./proposals"
 import { resolveTargetDay, resolveTargetDays, type DayRef } from "./proposal-targeting"
 import { orderDayActivities } from "../utils/schedule"
+import { filterDuplicateActivities } from "../utils/activity-dedup"
 import { closedDays } from "./closed-days"
 import { timesOutOfOrder } from "../../shared/utils/times-out-of-order"
 import type { TransportMode } from "../utils/transport"
@@ -37,13 +38,13 @@ async function validateActivityIds(
   | {
       ok: true
       names: Record<string, string>
-      stops: { id: string; suggestedTime: string | null }[]
+      stops: { id: string; name: string; suggestedTime: string | null; placeId: string | null }[]
     }
   | { ok: false; error: string }
 > {
   const rows = await db.query.activities.findMany({
     where: eq(activities.itineraryDayId, dayId),
-    columns: { id: true, name: true, locked: true, suggestedTime: true },
+    columns: { id: true, name: true, locked: true, suggestedTime: true, placeId: true },
     orderBy: [asc(activities.sortOrder)],
   })
   const known = new Map(rows.map((r) => [r.id, r.name]))
@@ -110,6 +111,7 @@ export function createTripTools(
 ) {
   const usuallyClosedOn = (openingHours: string[] | null | undefined) =>
     closedDays(ctx.days, openingHours).map((d) => `Day ${d.dayNumber} (${d.weekday})`)
+  const openDays = ctx.days.filter((d) => d.id === ctx.activeDayId)
 
   const searchPlaces = tool({
     description:
@@ -135,7 +137,14 @@ export function createTripTools(
           address: c.formattedAddress ?? null,
           lat: c.lat,
           lng: c.lng,
-          ...(i === 0 && details && { usuallyClosedOn: usuallyClosedOn(details.openingHours) }),
+          ...(i > 0
+            ? { hours: "not checked, look this one up by name before offering it" }
+            : details && {
+                usuallyClosedOn: usuallyClosedOn(details.openingHours),
+                ...(closedDays(openDays, details.openingHours).length > 0 && {
+                  note: "Closed on the open day. If this is for that day, search for another place and don't name this one.",
+                }),
+              }),
         })),
       }
     },
@@ -661,6 +670,13 @@ export function createDiscussTools(
       if (!idCheck.ok) return idCheck
       const misnamed = misnamedError([input.replace], idCheck.names)
       if (misnamed) return { ok: false, error: misnamed }
+      const others = idCheck.stops.filter((s) => s.id !== input.replace.id)
+      if (filterDuplicateActivities([input.activity], others).fresh.length === 0) {
+        return {
+          ok: false,
+          error: `"${input.activity.name}" is already on this day, so this would not add anything. Pick a different place, or suggest removing "${input.replace.name}" instead.`,
+        }
+      }
       const closed = await closedError([input.activity], [target.dayId])
       if (closed) return { ok: false, error: closed }
       return collect({
