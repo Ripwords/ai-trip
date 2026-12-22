@@ -331,6 +331,14 @@ describe("dashboard briefing", () => {
     assert.ok(briefing.chips.some((chip) => chip.label === "Layover: SG"))
   })
 
+  it("doesn't repeat the countdown or the listed tasks as a sentence", () => {
+    const briefing = buildPreTripBriefing({ trip: trip(), today, flights: [], passports: [] })
+
+    assert.ok(briefing)
+    assert.ok(briefing.signals.some((signal) => signal.tone === "warn"))
+    assert.equal(briefing.summary, "")
+  })
+
   it("states the next flight's departure in the departure airport's local time", () => {
     const kixToTpe = {
       id: "flight-kix",
@@ -396,5 +404,19 @@ describe("getCountdownTrip", () => {
     ]
     const flights = [{ tripId: "cancelled" }, { tripId: "today" }, { tripId: "sooner" }]
     assert.equal(getCountdownTrip(trips, flights, "2026-12-09")?.id, "sooner")
+  })
+
+  it("does not ask for a passport while the saved ones are unknown", () => {
+    const today = new Date(2026, 5, 1)
+    const trip = {
+      id: "trip-1",
+      destination: "Singapore",
+      startDate: "2026-06-04",
+      endDate: "2026-06-08",
+    }
+    const keys = (passports: [] | null) =>
+      buildPreTripBriefing({ trip, today, passports })?.signals.map((signal) => signal.key)
+    assert.ok(keys([])?.includes("passport-missing"))
+    assert.ok(!keys(null)?.includes("passport-missing"))
   })
 })

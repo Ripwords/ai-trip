@@ -97,7 +97,7 @@ const uniqueMapPoints = computed(() => {
       <p class="passport-metric-label">Travel history</p>
       <span v-if="passport.countryFlags.length" class="text-base text-sand-900" aria-hidden="true">
         {{ passport.countryFlags.slice(0, 10).join(" ") }}
-        <span v-if="passport.countryFlags.length > 10" class="ml-1 text-xs text-sand-500">
+        <span v-if="passport.countryFlags.length > 10" class="ml-1 text-sm text-sand-500">
           +{{ passport.countryFlags.length - 10 }}
         </span>
       </span>
@@ -114,8 +114,7 @@ const uniqueMapPoints = computed(() => {
       <div class="flex items-baseline gap-1.5">
         <dt class="passport-metric-label">Distance</dt>
         <dd class="text-sm font-semibold text-sand-900">
-          {{ formattedDistance
-          }}<span class="ml-0.5 text-[10px] font-normal text-sand-500">km</span>
+          {{ formattedDistance }}<span class="ml-0.5 text-sm font-normal text-sand-500">km</span>
         </dd>
       </div>
     </dl>
@@ -170,7 +169,7 @@ const uniqueMapPoints = computed(() => {
           </svg>
           <p
             v-if="passport.routeSegments.length === 0"
-            class="absolute inset-x-0 bottom-3 text-center text-xs text-sand-600"
+            class="absolute inset-x-0 bottom-3 text-center text-sm text-sand-600"
           >
             No mappable routes yet
           </p>
@@ -214,7 +213,7 @@ const uniqueMapPoints = computed(() => {
             aria-hidden="true"
           >
             {{ passport.countryFlags.slice(0, 24).join(" ") }}
-            <span v-if="passport.countryFlags.length > 24" class="ml-1 text-xs text-sand-600">
+            <span v-if="passport.countryFlags.length > 24" class="ml-1 text-sm text-sand-600">
               +{{ passport.countryFlags.length - 24 }}
             </span>
           </p>
@@ -245,7 +244,7 @@ const uniqueMapPoints = computed(() => {
 
         <p
           v-if="flightsError || visitedError"
-          class="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700"
+          class="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700"
         >
           <template v-if="flightsError">Couldn't load flights. </template>
           <template v-if="visitedError">Couldn't load visited countries.</template>
@@ -295,7 +294,7 @@ const uniqueMapPoints = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-sand-600);
 }
@@ -321,7 +320,7 @@ const uniqueMapPoints = computed(() => {
 
 .passport-metric-unit {
   margin-left: 0.25rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--color-sand-600);
   font-family: var(--font-sans);
 }

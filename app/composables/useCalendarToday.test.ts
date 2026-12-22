@@ -31,4 +31,21 @@ describe("useCalendarToday", () => {
     })
     assert.equal(today.value, todayCalendarDate(NOW))
   })
+
+  it("moves on when the page stays open past midnight", () => {
+    let clock = new Date(2026, 9, 11, 23, 59)
+    let tick: (() => void) | undefined
+    const today = useCalendarToday({
+      hydrating: false,
+      now: () => clock,
+      everyMinute: (fn) => {
+        tick = fn
+      },
+    })
+    assert.equal(today.value, "2026-10-11")
+    clock = new Date(2026, 9, 12, 0, 0)
+    assert.ok(tick, "keeps checking the date")
+    tick()
+    assert.equal(today.value, "2026-10-12")
+  })
 })
