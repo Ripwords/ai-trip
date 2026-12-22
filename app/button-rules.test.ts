@@ -21,6 +21,7 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   "components/TravelHistory.vue": { count: 2, why: "year chips" },
   "components/TripPickerModal.vue": { count: 1, why: "trips to pick from" },
   "layouts/app.vue": { count: 2, why: "the account pill and a row in its menu" },
+  "pages/settings.vue": { count: 1, why: "the three themes, one of them on" },
 }
 
 /** Files that have not moved to AppButton yet. */
@@ -30,7 +31,6 @@ const NOT_YET = new Set<string>([
   "components/ActivityComments.vue",
   "components/AddActivityModal.vue",
   "components/AiDock.vue",
-  "components/CalendarFeedSettings.vue",
   "components/ChecklistPanel.vue",
   "components/CountryCombobox.vue",
   "components/DayDraft.vue",
@@ -46,7 +46,6 @@ const NOT_YET = new Set<string>([
   "components/IdeaCard.vue",
   "components/IdeasBucket.vue",
   "components/ItineraryReviewPanel.vue",
-  "components/PassportManager.vue",
   "components/PlaceSearchInput.vue",
   "components/ProposalCard.vue",
   "components/ReservationTracker.vue",
@@ -64,7 +63,6 @@ const NOT_YET = new Set<string>([
   "pages/index.vue",
   "pages/oauth/consent.vue",
   "pages/recap/[year].vue",
-  "pages/settings.vue",
   "pages/shared/[token].vue",
   "pages/sign-in.vue",
   "pages/trips/[id].vue",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { countries, countryFlag } from "#shared/utils/countries"
+import { countryByAlpha2, countryFlag } from "#shared/utils/countries"
+import { buildPassportRenewal } from "../utils/passport-renewal"
 
 interface Passport {
   id: string
@@ -10,340 +11,209 @@ interface Passport {
   isDefault: boolean
 }
 
-const { data: passports, refresh } = await useFetch<Passport[]>("/api/user/passports")
+const { data: passports, error, refresh } = await useFetch<Passport[]>("/api/user/passports")
+const toast = useToast()
+const { confirm } = useConfirm()
 
-// Add form field ids for label association
-const countryFieldId = useId()
-const numberFieldId = useId()
-const expiryFieldId = useId()
-
-// Add form state
-const newCountryCode = ref("")
-const newPassportNumber = ref("")
-const newExpiryDate = ref("")
-const adding = ref(false)
-
-// Edit state
-const editingId = ref<string | null>(null)
-const editPassportNumber = ref("")
-const editExpiryDate = ref("")
-const savingEdit = ref(false)
-
-// Visibility toggle for passport numbers
-const visibleNumbers = ref<Set<string>>(new Set())
-
-const countryOptions = computed(() =>
-  countries
-    .map((c) => ({ value: c.alpha2, label: `${countryFlag(c.alpha2)} ${c.name}` }))
-    .sort((a, b) => a.label.localeCompare(b.label)),
+useKeepLastLoaded(passports, error, () =>
+  toast.error("Couldn't refresh your passports. Showing the last loaded list."),
 )
 
+/** The passport whose form is open, "new" while adding one, or null. */
+const openForm = ref<string | null>(null)
+const root = ref<HTMLElement | null>(null)
+const visibleNumbers = ref<Set<string>>(new Set())
+const changingDefault = ref<string | null>(null)
+
 function countryName(code: string): string {
-  return countries.find((c) => c.alpha2 === code)?.name ?? code
+  return countryByAlpha2.get(code)?.name ?? code
 }
 
 function maskPassportNumber(num: string): string {
-  if (num.length <= 4) return "****"
+  if (num.length <= 4) return "••••"
   return "•".repeat(num.length - 4) + num.slice(-4)
 }
 
+/** How the expiry reads when it needs attention; null while there is time. */
+function expiryWarning(passport: Passport): string | null {
+  const { tone, headline } = buildPassportRenewal(passport)
+  return passport.expiryDate && (tone === "warn" || tone === "danger") ? headline : null
+}
+
 function toggleVisibility(id: string) {
-  if (visibleNumbers.value.has(id)) {
-    visibleNumbers.value.delete(id)
-  } else {
-    visibleNumbers.value.add(id)
-  }
+  if (!visibleNumbers.value.delete(id)) visibleNumbers.value.add(id)
 }
 
-function startEditing(passport: Passport) {
-  editingId.value = passport.id
-  editPassportNumber.value = passport.passportNumber ?? ""
-  editExpiryDate.value = passport.expiryDate ?? ""
+async function closeForm() {
+  const opener = openForm.value
+  openForm.value = null
+  await nextTick()
+  root.value?.querySelector<HTMLElement>(`[data-opens="${opener}"]`)?.focus()
 }
 
-function cancelEditing() {
-  editingId.value = null
-}
-
-async function saveEdit(id: string) {
-  savingEdit.value = true
-  try {
-    await $fetch(`/api/user/passports/${id}`, {
-      method: "PATCH",
-      body: {
-        passportNumber: editPassportNumber.value || null,
-        expiryDate: editExpiryDate.value || null,
-      },
-    })
-    editingId.value = null
-    await refresh()
-  } finally {
-    savingEdit.value = false
-  }
-}
-
-async function addPassport() {
-  if (!newCountryCode.value) return
-  adding.value = true
-  try {
-    await $fetch("/api/user/passports", {
-      method: "POST",
-      body: {
-        countryCode: newCountryCode.value,
-        passportNumber: newPassportNumber.value || null,
-        expiryDate: newExpiryDate.value || null,
-      },
-    })
-    newCountryCode.value = ""
-    newPassportNumber.value = ""
-    newExpiryDate.value = ""
-    await refresh()
-  } catch (e: unknown) {
-    console.error("Failed to add passport:", e)
-  } finally {
-    adding.value = false
-  }
-}
-
-async function setDefault(id: string) {
-  await $fetch(`/api/user/passports/${id}`, {
-    method: "PATCH",
-    body: { isDefault: true },
-  })
+async function onSaved() {
   await refresh()
+  await closeForm()
+  toast.success("Passport saved")
 }
 
-const { confirm } = useConfirm()
+async function setDefault(passport: Passport) {
+  if (changingDefault.value) return
+  const name = countryName(passport.countryCode)
+  changingDefault.value = passport.id
+  try {
+    await $fetch(`/api/user/passports/${passport.id}`, {
+      method: "PATCH",
+      body: { isDefault: true },
+    })
+    await refresh()
+    toast.success(`Visa rules now use your ${name} passport`)
+  } catch (e: unknown) {
+    console.error("Failed to change the default passport:", e)
+    toast.error(`Couldn't make your ${name} passport the default. Please try again.`)
+  } finally {
+    changingDefault.value = null
+  }
+}
 
-async function removePassport(id: string) {
+async function removePassport(passport: Passport) {
+  const name = countryName(passport.countryCode)
   const ok = await confirm({
-    title: "Remove passport",
-    message: "Are you sure you want to remove this passport?",
-    confirmText: "Remove",
+    title: `Remove your ${name} passport?`,
+    message: "Its number, expiry date and renewal reminders will be deleted.",
+    confirmText: "Remove passport",
     destructive: true,
   })
   if (!ok) return
-  await $fetch(`/api/user/passports/${id}`, { method: "DELETE" })
+  try {
+    await $fetch(`/api/user/passports/${passport.id}`, { method: "DELETE" })
+  } catch (e: unknown) {
+    console.error("Failed to remove passport:", e)
+    toast.error(`Couldn't remove your ${name} passport. Please try again.`)
+    return
+  }
   await refresh()
-}
-
-function isExpiringSoon(date: string): boolean {
-  const expiry = new Date(date)
-  const sixMonths = new Date()
-  sixMonths.setMonth(sixMonths.getMonth() + 6)
-  return expiry <= sixMonths
+  toast.success(`${name} passport removed`)
 }
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- Existing passports -->
-    <div v-if="passports?.length" class="space-y-3">
-      <div
-        v-for="passport in passports"
-        :key="passport.id"
-        class="rounded-xl border border-sand-200 p-4"
-      >
-        <!-- View mode -->
-        <template v-if="editingId !== passport.id">
-          <div class="flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-medium text-sand-900">
-                  {{ countryFlag(passport.countryCode) }} {{ countryName(passport.countryCode) }}
-                </span>
-              </div>
-              <div class="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
-                <span v-if="passport.passportNumber" class="flex items-center gap-1 text-sand-600">
-                  <Icon name="lucide:hash" class="h-3 w-3 text-sand-600" />
-                  <span class="font-mono">
-                    {{
-                      visibleNumbers.has(passport.id)
-                        ? passport.passportNumber
-                        : maskPassportNumber(passport.passportNumber)
-                    }}
-                  </span>
-                  <button
-                    type="button"
-                    :aria-label="
-                      visibleNumbers.has(passport.id)
-                        ? 'Hide passport number'
-                        : 'Show passport number'
-                    "
-                    class="focus-ring -my-2 ml-0.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-600 hover:text-sand-900"
-                    @click="toggleVisibility(passport.id)"
-                  >
-                    <Icon
-                      :name="visibleNumbers.has(passport.id) ? 'lucide:eye-off' : 'lucide:eye'"
-                      class="h-3 w-3"
-                    />
-                  </button>
-                </span>
-                <span
-                  v-if="passport.expiryDate"
-                  class="flex items-center gap-1"
-                  :class="isExpiringSoon(passport.expiryDate) ? 'text-red-700' : 'text-sand-600'"
-                >
-                  <Icon name="lucide:calendar" class="h-3 w-3" />
-                  Exp
-                  <NuxtTime
-                    :datetime="passport.expiryDate + 'T00:00:00Z'"
-                    time-zone="UTC"
-                    locale="en-US"
-                    month="short"
-                    year="numeric"
-                  />
-                  <span
-                    v-if="isExpiringSoon(passport.expiryDate)"
-                    class="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700"
-                  >
-                    Expiring soon
-                  </span>
-                </span>
-              </div>
-            </div>
-            <div class="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                aria-label="Edit passport"
-                class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 hover:bg-sand-50 hover:text-sand-700"
-                @click="startEditing(passport)"
-              >
-                <Icon name="lucide:pencil" class="h-3.5 w-3.5" />
-              </button>
-              <button
-                v-if="!passport.isDefault"
-                type="button"
-                aria-label="Set as default"
-                class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 hover:bg-sand-50 hover:text-amber-600"
-                @click="setDefault(passport.id)"
-              >
-                <Icon name="lucide:star" class="h-3.5 w-3.5" />
-              </button>
-              <div
-                v-else
-                class="inline-flex min-h-11 min-w-11 items-center justify-center"
-                aria-label="Default passport"
-                role="img"
-              >
-                <Icon name="lucide:star" class="h-3.5 w-3.5 fill-current text-amber-500" />
-              </div>
-              <button
-                type="button"
-                aria-label="Remove passport"
-                class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 hover:bg-red-50 hover:text-red-700"
-                @click="removePassport(passport.id)"
-              >
-                <Icon name="lucide:trash-2" class="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </template>
+  <div ref="root">
+    <div
+      v-if="!passports"
+      role="alert"
+      class="flex flex-wrap items-center justify-between gap-3 text-sm text-sand-700"
+    >
+      <p class="min-w-0">Couldn't load your passports.</p>
+      <AppButton @click="refresh()">Try again</AppButton>
+    </div>
 
-        <!-- Edit mode -->
-        <template v-else>
-          <div class="space-y-3">
-            <div class="flex items-center gap-2">
+    <template v-else>
+      <ul v-if="passports.length" class="divide-y divide-sand-200 border-y border-sand-200">
+        <li v-for="passport in passports" :key="passport.id" class="py-4">
+          <template v-if="openForm === passport.id">
+            <p class="mb-3 font-medium text-sand-900">
+              {{ countryFlag(passport.countryCode) }} {{ countryName(passport.countryCode) }}
+            </p>
+            <PassportForm :passport="passport" @saved="onSaved" @cancel="closeForm" />
+          </template>
+
+          <template v-else>
+            <div class="flex flex-wrap items-center gap-2">
               <span class="font-medium text-sand-900">
                 {{ countryFlag(passport.countryCode) }} {{ countryName(passport.countryCode) }}
               </span>
+              <span
+                v-if="passport.isDefault && passports.length > 1"
+                class="rounded-full bg-sand-100 px-2.5 py-0.5 text-sm font-medium text-sand-700"
+              >
+                Default
+              </span>
             </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <input
-                :value="editPassportNumber"
-                type="text"
-                placeholder="Passport number"
-                class="rounded-lg border border-sand-200 bg-sand-50 px-3 py-1.5 text-sm font-mono uppercase text-sand-900 placeholder:normal-case placeholder:text-sand-400 focus:border-terra-400 focus:outline-none"
-                @input="
-                  editPassportNumber = ($event.target as HTMLInputElement).value.toUpperCase()
+            <p class="mt-1 text-sm text-sand-600">
+              <template v-if="passport.expiryDate">
+                Expires
+                <NuxtTime
+                  :datetime="passport.expiryDate + 'T00:00:00Z'"
+                  time-zone="UTC"
+                  locale="en-US"
+                  month="short"
+                  day="numeric"
+                  year="numeric"
+                />
+                <span v-if="expiryWarning(passport)" class="font-medium text-red-700">
+                  · {{ expiryWarning(passport) }}
+                </span>
+              </template>
+              <template v-else>Add its expiry date to get a reminder before it runs out.</template>
+            </p>
+            <div
+              v-if="passport.passportNumber"
+              class="flex items-center gap-1 text-sm text-sand-600"
+            >
+              <span>
+                Number
+                <span class="font-mono">
+                  {{
+                    visibleNumbers.has(passport.id)
+                      ? passport.passportNumber
+                      : maskPassportNumber(passport.passportNumber)
+                  }}
+                </span>
+              </span>
+              <AppButton
+                look="quiet"
+                :icon="visibleNumbers.has(passport.id) ? 'lucide:eye-off' : 'lucide:eye'"
+                :label="
+                  visibleNumbers.has(passport.id) ? 'Hide passport number' : 'Show passport number'
                 "
-              />
-              <input
-                v-model="editExpiryDate"
-                type="date"
-                placeholder="Expiry date"
-                class="rounded-lg border border-sand-200 bg-sand-50 px-3 py-1.5 text-sm text-sand-900 focus:border-terra-400 focus:outline-none"
+                @click="toggleVisibility(passport.id)"
               />
             </div>
-            <div class="flex justify-end gap-2">
-              <button
-                type="button"
-                :disabled="savingEdit"
-                class="rounded-lg border border-sand-200 px-3 py-1.5 text-xs font-medium text-sand-600 hover:bg-sand-50 disabled:opacity-50"
-                @click="cancelEditing"
+            <div v-if="openForm === null" class="-ml-4 mt-1 flex flex-wrap">
+              <AppButton
+                look="quiet"
+                :data-opens="passport.id"
+                :aria-label="`Edit ${countryName(passport.countryCode)} passport`"
+                @click="openForm = passport.id"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                :disabled="savingEdit"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-cta px-3 py-1.5 text-xs font-medium text-white hover:bg-cta-hover disabled:opacity-50"
-                @click="saveEdit(passport.id)"
+                Edit
+              </AppButton>
+              <AppButton
+                v-if="!passport.isDefault"
+                look="quiet"
+                :aria-label="`Make default: ${countryName(passport.countryCode)} passport`"
+                :loading="changingDefault === passport.id"
+                @click="setDefault(passport)"
               >
-                <Icon v-if="savingEdit" name="lucide:loader" class="h-3 w-3 animate-spin" />
-                {{ savingEdit ? "Saving..." : "Save" }}
-              </button>
+                Make default
+              </AppButton>
+              <AppButton
+                look="quiet-danger"
+                :aria-label="`Remove ${countryName(passport.countryCode)} passport`"
+                @click="removePassport(passport)"
+              >
+                Remove
+              </AppButton>
             </div>
-          </div>
-        </template>
-      </div>
-    </div>
+          </template>
+        </li>
+      </ul>
 
-    <!-- Add passport form -->
-    <div class="space-y-2 rounded-xl border border-dashed border-sand-300 p-4">
-      <p class="text-xs font-medium text-sand-600">Add passport</p>
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div>
-          <label :for="countryFieldId" class="mb-1 block text-xs font-medium text-sand-700">
-            Country
-          </label>
-          <select
-            :id="countryFieldId"
-            v-model="newCountryCode"
-            class="min-h-11 w-full appearance-none rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 focus:border-terra-400 focus:outline-none"
-          >
-            <option value="" disabled>Select country</option>
-            <option v-for="opt in countryOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label :for="numberFieldId" class="mb-1 block text-xs font-medium text-sand-700">
-            Passport number
-          </label>
-          <input
-            :id="numberFieldId"
-            :value="newPassportNumber"
-            type="text"
-            placeholder="Passport number"
-            class="min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-sm font-mono uppercase text-sand-900 placeholder:normal-case placeholder:text-sand-400 focus:border-terra-400 focus:outline-none"
-            @input="newPassportNumber = ($event.target as HTMLInputElement).value.toUpperCase()"
-          />
-        </div>
-        <div>
-          <label :for="expiryFieldId" class="mb-1 block text-xs font-medium text-sand-700">
-            Expiry date
-          </label>
-          <input
-            :id="expiryFieldId"
-            v-model="newExpiryDate"
-            type="date"
-            class="min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 focus:border-terra-400 focus:outline-none"
-          />
-        </div>
-      </div>
-      <div class="flex justify-end">
-        <button
-          type="button"
-          :disabled="!newCountryCode || adding"
-          class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50"
-          @click="addPassport"
+      <div v-if="openForm === null" :class="{ 'mt-4': passports.length }">
+        <AppButton
+          icon="lucide:plus"
+          :look="passports.length ? 'secondary' : 'primary'"
+          data-opens="new"
+          @click="openForm = 'new'"
         >
-          <Icon v-if="adding" name="lucide:loader" class="h-3.5 w-3.5 animate-spin" />
-          {{ adding ? "Adding..." : "Add Passport" }}
-        </button>
+          Add passport
+        </AppButton>
       </div>
-    </div>
+      <div v-else-if="openForm === 'new'" :class="{ 'mt-4': passports.length }">
+        <p class="mb-3 font-medium text-sand-900">Add passport</p>
+        <PassportForm :passport="null" @saved="onSaved" @cancel="closeForm" />
+      </div>
+    </template>
   </div>
 </template>

@@ -21,6 +21,8 @@ export interface Toast {
 // Module-level singleton state (same pattern as useConfirm)
 const toasts = ref<Toast[]>([])
 const timers = new Map<number, PausableTimer>()
+/** Messages under the pointer or holding focus. */
+const held = new Set<number>()
 let nextId = 0
 
 export function useToast() {
@@ -29,17 +31,26 @@ export function useToast() {
     if (i !== -1) toasts.value.splice(i, 1)
     timers.get(id)?.cancel()
     timers.delete(id)
+    held.delete(id)
+  }
+
+  /** Takes down messages that ask nothing of anyone and nobody is reading. */
+  function clearNews(which: (type: ToastType) => boolean = () => true) {
+    const done = toasts.value.filter((t) => !t.action && !held.has(t.id) && which(t.type))
+    for (const t of done) dismiss(t.id)
   }
 
   const actionOf = (id: number) => toasts.value.find((t) => t.id === id)?.action
 
   /** Keeps a message up while someone is reading or reaching for it. */
   function pause(id: number) {
+    held.add(id)
     timers.get(id)?.pause()
     actionOf(id)?.onPause?.()
   }
 
   function resume(id: number) {
+    held.delete(id)
     timers.get(id)?.resume()
     actionOf(id)?.onResume?.()
   }
@@ -50,6 +61,7 @@ export function useToast() {
     duration = 4000,
     action?: ToastAction,
   ) {
+    if (!action) clearNews((older) => (older === "error") === (type === "error"))
     const id = nextId++
     toasts.value.push({ id, message, type, action })
     if (!import.meta.server && duration > 0) {
@@ -65,6 +77,7 @@ export function useToast() {
     toasts,
     notify,
     dismiss,
+    clearNews,
     pause,
     resume,
     success: (message: string, duration?: number) => notify(message, "success", duration),

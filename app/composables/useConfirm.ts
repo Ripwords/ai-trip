@@ -1,3 +1,6 @@
+import { ref } from "vue"
+import { useToast } from "./useToast"
+
 interface ConfirmOptions {
   title: string
   message: string
@@ -15,6 +18,7 @@ let resolvePromise: ((value: boolean) => void) | null = null
 
 export function useConfirm() {
   function confirm(opts: ConfirmOptions): Promise<boolean> {
+    useToast().clearNews()
     options.value = opts
     isOpen.value = true
     return new Promise<boolean>((resolve) => {

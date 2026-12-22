@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { useConfirm } from "./useConfirm"
 import { useToast } from "./useToast"
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -30,5 +31,41 @@ describe("messages", () => {
     toast.pause(id)
     toast.resume(id)
     expect(calls).toEqual(["pause", "resume"])
+  })
+
+  const shown = () => toast.toasts.value.map((item) => item.message)
+  const undo = { label: "Undo", onClick: () => {} }
+
+  test("news replaces older news, so messages don't pile up over the page", () => {
+    toast.success("Saved one.")
+    toast.success("Saved two.")
+    toast.info("Copied.")
+    expect(shown()).toEqual(["Copied."])
+    toast.error("Couldn't save.")
+    toast.error("Couldn't copy.")
+    expect(shown()).toEqual(["Copied.", "Couldn't copy."])
+  })
+
+  test("a message with a button is never pushed out", () => {
+    toast.withAction("Deleted.", undo)
+    toast.success("Saved.")
+    toast.withAction("Moved.", undo)
+    expect(shown()).toEqual(["Deleted.", "Saved.", "Moved."])
+  })
+
+  test("a message being read is never pushed out", () => {
+    toast.pause(toast.success("Saved one."))
+    toast.success("Saved two.")
+    expect(shown()).toEqual(["Saved one.", "Saved two."])
+  })
+
+  test("a question clears old messages off its buttons, but keeps Undo", () => {
+    toast.success("Saved.")
+    toast.error("Couldn't copy.")
+    toast.withAction("Deleted.", undo)
+    const { confirm, handleCancel } = useConfirm()
+    void confirm({ title: "Remove?", message: "" })
+    expect(shown()).toEqual(["Deleted."])
+    handleCancel()
   })
 })
