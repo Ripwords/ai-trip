@@ -2,6 +2,7 @@
 import { VueDraggable } from "vue-draggable-plus"
 import type { TripActivity as Activity } from "~/types/trip"
 import type { Vote, VoteState } from "~/utils/activity-votes"
+import type { ReviewFinding } from "~/types/review"
 
 interface TravelSegment {
   fromActivityId: string
@@ -42,13 +43,23 @@ const props = defineProps<{
   members?: Member[]
   /** Every day of the trip, so a stop can move to another one. */
   days?: { id: string; date: string }[]
+  findings?: ReviewFinding[]
+  hiddenFindings?: ReadonlySet<string>
+  canSuggestFix?: boolean
 }>()
+
+function problemAt(stopId: string) {
+  const problem = findingForStop(props.findings ?? [], stopId, props.hiddenFindings ?? new Set())
+  return problem ? { problem, line: stopLine(problem, props.day.date) } : null
+}
 
 const otherDays = computed(() => props.days?.filter((d) => d.id !== props.day.id) ?? [])
 
 const emit = defineEmits<{
   editActivity: [activity: Activity]
   editActivityTime: [activity: Activity]
+  suggestFix: [finding: ReviewFinding]
+  hideFinding: [finding: ReviewFinding, activityId: string]
   moveActivity: [activity: Activity, toDayId: string]
   shiftActivity: [activity: Activity, toIndex: number]
   pinActivity: [activity: Activity]
@@ -188,7 +199,10 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
         <div v-for="(activity, index) in localActivities" :key="activity.id">
           <!-- Time conflict warning -->
           <div
-            v-if="overlapsPrevious(localActivities, index, travelSegments)"
+            v-if="
+              overlapsPrevious(localActivities, index, travelSegments) &&
+              !saysOverlap(findings ?? [], activity.id)
+            "
             class="mb-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800"
           >
             <Icon name="lucide:alert-triangle" class="h-3.5 w-3.5 shrink-0" />
@@ -211,6 +225,10 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
               :other-days="otherDays"
               :is-first="index === 0"
               :is-last="index === localActivities.length - 1"
+              :finding="problemAt(activity.id)"
+              :can-suggest-fix="canSuggestFix"
+              @suggest-fix="emit('suggestFix', $event)"
+              @hide-finding="emit('hideFinding', $event, activity.id)"
               @vote="handleVote"
               @edit-time="emit('editActivityTime', $event)"
               @move="(stop, toDayId) => emit('moveActivity', stop, toDayId)"

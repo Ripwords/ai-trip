@@ -1,3 +1,4 @@
+import { dayList } from "./day-list"
 /**
  * The words and arithmetic behind Generate: what the outline costs, what the
  * ticked days cost, and how a round of drafting ended.
@@ -45,12 +46,6 @@ export function draftCost(
 export type DayResult = "drafted" | "nothing-fits" | "failed" | "bad-theme" | "busy" | "already"
 export type DayOutcome = { dayId: string; dayNumber: number; result: DayResult }
 export type EarlyStop = "cancelled" | "out-of-credits"
-
-/** "Day 3", "Days 1 and 2", "Days 1, 2 and 3". */
-export function dayList(numbers: number[]): string {
-  if (numbers.length === 1) return `Day ${numbers[0]}`
-  return `Days ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`
-}
 
 const PROBLEMS: [DayResult, (days: string, many: boolean) => string][] = [
   ["failed", (days) => `${days} couldn't be drafted.`],

@@ -2,6 +2,7 @@
 import { placeStyle } from "~/utils/place-colors"
 import type { TripActivity as Activity } from "~/types/trip"
 import type { VoteState } from "~/utils/activity-votes"
+import type { ReviewFinding } from "~/types/review"
 
 function formatPriceLevel(level: number): string {
   return "$".repeat(Math.min(level, 4))
@@ -47,6 +48,9 @@ const props = defineProps<{
   otherDays?: { id: string; date: string }[]
   isFirst?: boolean
   isLast?: boolean
+  /** The worst problem the check found here, and how to say it in a few words. */
+  finding?: { problem: ReviewFinding; line: string } | null
+  canSuggestFix?: boolean
 }>()
 
 const { format: formatCurrency } = useCurrencyFormat(() => props.currencyCode)
@@ -54,6 +58,8 @@ const { format: formatCurrency } = useCurrencyFormat(() => props.currencyCode)
 const emit = defineEmits<{
   edit: [activity: Activity]
   editTime: [activity: Activity]
+  suggestFix: [finding: ReviewFinding]
+  hideFinding: [finding: ReviewFinding]
   move: [activity: Activity, toDayId: string]
   shift: [activity: Activity, by: -1 | 1]
   pin: [activity: Activity]
@@ -581,6 +587,43 @@ function formatDuration(minutes: number): string {
               name="lucide:check"
               class="ml-auto h-3.5 w-3.5 text-forest-600"
             />
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="finding"
+        data-stop-finding
+        class="mt-2 flex flex-wrap items-center gap-x-3 rounded-lg px-3 text-sm"
+        :class="
+          finding.problem.severity === 'critical'
+            ? 'bg-red-50 text-red-700'
+            : 'bg-amber-50 text-amber-800'
+        "
+        @click.stop
+        @keydown.stop
+      >
+        <p class="flex min-w-0 flex-1 basis-40 items-center gap-2 py-2">
+          <Icon name="lucide:alert-triangle" class="h-4 w-4 shrink-0" />
+          <span class="min-w-0">{{ finding.line }}</span>
+        </p>
+        <div class="-ml-2 flex items-center">
+          <button
+            v-if="canSuggestFix"
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-medium underline-offset-4 hover:underline focus-ring"
+            @click="emit('suggestFix', finding.problem)"
+          >
+            <Icon name="lucide:sparkles" class="h-4 w-4" />
+            Suggest a fix
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-lg px-2 underline-offset-4 hover:underline focus-ring"
+            :aria-label="`Hide: ${finding.line}`"
+            @click="emit('hideFinding', finding.problem)"
+          >
+            Hide
           </button>
         </div>
       </div>

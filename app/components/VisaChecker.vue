@@ -255,7 +255,6 @@ const statusConfig: Record<string, { label: string; color: string; icon: string 
           <div v-if="aiDetails" class="overflow-hidden rounded-xl border border-sand-200">
             <!-- AI header -->
             <div class="flex items-center gap-1.5 border-b border-sand-200 bg-sand-50 px-4 py-2">
-              <Icon name="lucide:sparkles" class="h-3.5 w-3.5 text-terra-400" />
               <span class="text-xs font-medium text-sand-500">AI Summary</span>
             </div>
 
@@ -303,7 +302,6 @@ const statusConfig: Record<string, { label: string; color: string; icon: string 
           <!-- AI Details loading -->
           <div v-else-if="aiLoading" class="overflow-hidden rounded-xl border border-sand-200">
             <div class="flex items-center gap-1.5 border-b border-sand-200 bg-sand-50 px-4 py-2">
-              <Icon name="lucide:sparkles" class="h-3.5 w-3.5 text-terra-400" />
               <span class="text-xs font-medium text-sand-500">AI Summary</span>
             </div>
             <div class="space-y-2.5 p-4">

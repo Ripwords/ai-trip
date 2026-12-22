@@ -187,7 +187,7 @@ function tuckAway(): boolean {
   collapse()
   return true
 }
-defineExpose({ tuckAway })
+defineExpose({ tuckAway, open: expand })
 
 // Dialog accessibility: Escape-to-close + focus-restore to the FAB on close.
 const dialogRef = ref<HTMLElement | null>(null)

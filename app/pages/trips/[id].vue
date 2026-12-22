@@ -516,6 +516,22 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
+// The check follows the plan, so a problem shows on its stop without being asked for.
+const tripReview = useTripReview(tripId, () => JSON.stringify(sortedDays.value))
+const {
+  hidden: hiddenFindings,
+  load: loadHiddenFindings,
+  hide: hideFinding,
+} = useHiddenFindings(tripId, sortedDays)
+onMounted(() => {
+  loadHiddenFindings()
+  void tripReview.check()
+})
+// The server still has a stop whose delete is being held for Undo.
+const reviewFindings = computed(() =>
+  tripReview.findings.value.filter((f) => !f.activityIds?.some((id) => heldIds.value.has(id))),
+)
+
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === activeDayId.value) ?? null)
 
 const activeDayActivities = computed(() => activeDay.value?.activities ?? [])
@@ -897,6 +913,31 @@ function makeMessageId() {
 }
 
 let aiAbort: AbortController | null = null
+
+function focusStopMenu(stopId: string) {
+  const stop = document.getElementById(`activity-${stopId}`)
+  // Viewers have no menu.
+  const target =
+    stop?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ??
+    stop?.querySelector<HTMLElement>("a, button")
+  target?.focus()
+}
+
+async function handleHideFinding(finding: ReviewFinding, stopId: string) {
+  hideFinding(finding, stopId)
+  await nextTick()
+  // The button that was pressed is gone, unless another problem took its place.
+  focusStopMenu(stopId)
+}
+
+function handleSuggestFix(finding: ReviewFinding) {
+  aiDockRef.value?.open()
+  if (aiChatLoading.value) {
+    toastInfo("Wait for this reply to finish, then ask again.")
+    return
+  }
+  void handleAiSubmit(fixRequest(finding))
+}
 
 async function handleAiSubmit(text: string) {
   if (!trip.value) return
@@ -1594,7 +1635,7 @@ async function handleStartOutline() {
   await refreshAiUsage()
 }
 
-const aiDockRef = ref<{ tuckAway: () => boolean } | null>(null)
+const aiDockRef = ref<{ tuckAway: () => boolean; open: () => void } | null>(null)
 
 async function handleDraftDays() {
   // The button that opened the sheet goes with the panel, so focus needs a new home.
@@ -1882,7 +1923,7 @@ async function handleShiftActivity(activity: TripActivity, dayId: string, toInde
   }))
   await nextTick()
   // Moving the card drops focus; keep it so the stop can be moved again.
-  document.querySelector<HTMLElement>(`#activity-${activity.id} [aria-haspopup="menu"]`)?.focus()
+  focusStopMenu(activity.id)
   try {
     await moveStop(activity.id, dayId, toIndex)
     const stops = trip.value?.days.find((d) => d.id === dayId)?.activities ?? []
@@ -1900,7 +1941,10 @@ function handleDeleteActivity(activity: TripActivity) {
     tripId,
     activityId: activity.id,
     onSent: () => dismissToast(toastId),
-    onSettled: () => refresh(),
+    onSettled: async () => {
+      await refresh()
+      await tripReview.check()
+    },
     onError: async () => {
       await refresh()
       // The server can fail after the row is gone. Only say so if the stop is back.
@@ -2467,6 +2511,11 @@ function findDayForActivity(activityId: string): string | null {
                     :participants-map="participantsMap ?? undefined"
                     :members="tripMembers?.filter((m) => m.status === 'active')"
                     :days="sortedDays"
+                    :findings="reviewFindings"
+                    :hidden-findings="hiddenFindings"
+                    :can-suggest-fix="!isViewer"
+                    @suggest-fix="handleSuggestFix"
+                    @hide-finding="handleHideFinding"
                     @edit-activity="handleEditActivity($event)"
                     @edit-activity-time="handleEditActivity($event, true)"
                     @move-activity="handleMoveActivity"
@@ -2570,12 +2619,20 @@ function findDayForActivity(activityId: string): string | null {
       <!-- Review tab -->
       <div v-else-if="activeTab === 'review'" class="mt-8 max-w-3xl">
         <ItineraryReviewPanel
-          :trip-id="tripId"
+          :findings="reviewFindings"
+          :checked="tripReview.checked.value"
+          :checking="tripReview.checking.value"
+          :check-failed="tripReview.checkFailed.value"
+          :has-stops="hasActivities"
           :days="sortedDays"
-          initial-scope="trip"
-          :initial-day-id="activeDayId ?? undefined"
+          :deeper="tripReview.deeper.value"
+          :deeper-is-old="tripReview.deeperIsOld.value"
+          :deeper-loading="tripReview.deeperLoading.value"
+          :deeper-error="tripReview.deeperError.value"
           :can-edit="!isViewer"
           @fix="handleReviewFix"
+          @check="tripReview.check()"
+          @ask-deeper="tripReview.askDeeper()"
         />
       </div>
 
