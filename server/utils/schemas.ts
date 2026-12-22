@@ -132,6 +132,7 @@ export const updateActivitySchema = z.object({
   sortOrder: z.number().int().min(0).optional(),
   notes: z.string().nullish(),
   actualCost: z.string().nullish(),
+  locked: z.boolean().optional(),
 })
 
 export const activityIdParamsSchema = z.object({

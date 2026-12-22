@@ -56,6 +56,7 @@ const emit = defineEmits<{
   editTime: [activity: Activity]
   move: [activity: Activity, toDayId: string]
   shift: [activity: Activity, by: -1 | 1]
+  pin: [activity: Activity]
   delete: [activity: Activity]
   click: [activity: Activity]
   vote: [activityId: string, vote: "up" | "down"]
@@ -151,11 +152,12 @@ function showDays(show: boolean) {
   })
 }
 
-function menuAction(action: "edit" | "up" | "down" | "assign" | "delete") {
+function menuAction(action: "edit" | "up" | "down" | "pin" | "assign" | "delete") {
   closeMenu(action !== "assign")
   if (action === "edit") emit("edit", props.activity)
   else if (action === "up") emit("shift", props.activity, -1)
   else if (action === "down") emit("shift", props.activity, 1)
+  else if (action === "pin") emit("pin", props.activity)
   else if (action === "delete") emit("delete", props.activity)
   else showParticipantPicker.value = true
 }
@@ -261,6 +263,14 @@ function formatDuration(minutes: number): string {
           >
             {{ activity.name }}
           </button>
+          <Icon
+            v-if="activity.locked"
+            name="lucide:pin"
+            role="img"
+            aria-label="Pinned"
+            aria-hidden="false"
+            class="ml-1.5 inline-block h-4 w-4 align-[-0.125em] text-sand-500"
+          />
         </h4>
         <div
           v-if="!readonly"
@@ -332,6 +342,19 @@ function formatDuration(minutes: number): string {
               >
                 <Icon name="lucide:calendar-days" class="h-4 w-4 text-sand-400" />
                 Move to another day
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                @click="menuAction('pin')"
+              >
+                <Icon
+                  :name="activity.locked ? 'lucide:pin-off' : 'lucide:pin'"
+                  class="h-4 w-4 text-sand-400"
+                />
+                {{ activity.locked ? "Unpin" : "Pin" }}
               </button>
               <button
                 v-if="canAssign"

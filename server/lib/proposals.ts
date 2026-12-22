@@ -12,10 +12,16 @@ import {
   type PlaceArea,
 } from "./enrich"
 import { guardCostEstimate } from "./cost-guard"
+import { assertUnpinned, lockDayStops } from "./pins"
 import { computeAndSaveSegments } from "./segments"
 import { lockTripForStayWrite, reconcileTripStays } from "./booking-sync"
 import { getDistanceMatrix } from "./google-maps"
-import { computeSchedule, orderDayActivities, parseOpeningTime } from "../utils/schedule"
+import {
+  computeSchedule,
+  orderDayActivities,
+  parseOpeningTime,
+  timeToMinutes,
+} from "../utils/schedule"
 import { logTripAction } from "../utils/trip-access"
 import type { TransportMode } from "../utils/transport"
 import type { AIProcessResult } from "./ai"
@@ -211,13 +217,6 @@ async function resortDayByTime(dayId: string): Promise<void> {
   })
 }
 
-function timeToMinutes(time: string | null | undefined): number | null {
-  if (!time) return null
-  const m = time.match(/^(\d{1,2}):(\d{2})/)
-  if (!m) return null
-  return parseInt(m[1]!, 10) * 60 + parseInt(m[2]!, 10)
-}
-
 /**
  * Slot newly-inserted activities into the day's existing sequence by their
  * suggestedTime, without disturbing the relative order of existing activities.
@@ -314,15 +313,14 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
 
   switch (proposal.kind) {
     case "remove-activities": {
-      const deleteResult = await db
-        .delete(activities)
-        .where(
-          and(
-            eq(activities.itineraryDayId, ctx.dayId),
-            inArray(activities.id, proposal.payload.activityIds),
-          ),
-        )
-        .returning({ id: activities.id })
+      const ids = proposal.payload.activityIds
+      const deleteResult = await db.transaction(async (tx) => {
+        assertUnpinned(await lockDayStops(tx, ctx.dayId), ids)
+        return tx
+          .delete(activities)
+          .where(and(eq(activities.itineraryDayId, ctx.dayId), inArray(activities.id, ids)))
+          .returning({ id: activities.id })
+      })
       removed = deleteResult.length
       message = `Removed ${removed} activit${removed === 1 ? "y" : "ies"}`
       break
@@ -331,6 +329,10 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
     case "reschedule": {
       let matched = 0
       await db.transaction(async (tx) => {
+        assertUnpinned(
+          await lockDayStops(tx, ctx.dayId),
+          proposal.payload.updates.map((u) => u.activityId),
+        )
         for (const u of proposal.payload.updates) {
           // Normalize/clamp before persisting — parity with the add branch
           // below. The payload regex accepted "99:99", and durations were
@@ -423,6 +425,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
                   costEstimate: guardedCosts[i] ?? null,
                   tags: a.tags,
                   sortOrder: maxSort + 1 + i,
+                  source: "ai" as const,
                 })),
               )
               .returning({
@@ -523,16 +526,21 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
               return time ? ([[o.id, time]] as const) : []
             }),
           )
-          await db.transaction(async (tx) => {
+          const hasPins = await db.transaction(async (tx) => {
+            const stops = await lockDayStops(tx, ctx.dayId)
+            const pinned = new Set(stops.filter((s) => s.locked).map((s) => s.id))
             for (let i = 0; i < finalOrder.length; i++) {
               const id = finalOrder[i]!
-              const suggestedTime = timeById.get(id)
+              const suggestedTime = pinned.has(id) ? undefined : timeById.get(id)
               await tx
                 .update(activities)
                 .set(suggestedTime ? { sortOrder: i, suggestedTime } : { sortOrder: i })
                 .where(and(eq(activities.id, id), eq(activities.itineraryDayId, ctx.dayId)))
             }
+            return pinned.size > 0
           })
+          // The order was worked out for times a pinned stop did not take.
+          if (hasPins && timeById.size > 0) await resortDayByTime(ctx.dayId)
           optimized = true
         } else {
           const day = await db.query.itineraryDays.findFirst({
@@ -570,6 +578,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
               lat: a.lat,
               lng: a.lng,
               openingMinutes: parseOpeningTime(a.openingHours, day.date),
+              fixedMinutes: a.locked ? timeToMinutes(a.suggestedTime) : null,
             })),
             travelTimes,
             startHour: 9,
@@ -577,11 +586,20 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
             startTravelTimeMinutes: 0,
             bufferMinutes: 15,
           })
+          const pinned = new Set(dayActivities.filter((a) => a.locked).map((a) => a.id))
           await db.transaction(async (tx) => {
+            assertUnpinned(
+              await lockDayStops(tx, ctx.dayId),
+              dayActivities.filter((a) => !a.locked).map((a) => a.id),
+            )
             for (const s of schedule) {
               await tx
                 .update(activities)
-                .set({ sortOrder: s.sortOrder, suggestedTime: s.suggestedTime })
+                .set(
+                  pinned.has(s.id)
+                    ? { sortOrder: s.sortOrder }
+                    : { sortOrder: s.sortOrder, suggestedTime: s.suggestedTime },
+                )
                 .where(and(eq(activities.id, s.id), eq(activities.itineraryDayId, ctx.dayId)))
             }
           })

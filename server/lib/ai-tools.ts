@@ -20,14 +20,16 @@ import {
   webResultsBlock,
 } from "./web-search"
 import { costAnchorHint } from "./currency-context"
+import { pinnedMessage, pinnedNames } from "./pins"
 
 async function validateActivityIds(
   dayId: string,
   ids: string[],
+  { changes = false }: { changes?: boolean } = {},
 ): Promise<{ ok: true; names: Record<string, string> } | { ok: false; error: string }> {
   const rows = await db.query.activities.findMany({
     where: eq(activities.itineraryDayId, dayId),
-    columns: { id: true, name: true },
+    columns: { id: true, name: true, locked: true },
   })
   const known = new Map(rows.map((r) => [r.id, r.name]))
   const unknown = ids.filter((id) => !known.has(id))
@@ -36,6 +38,13 @@ async function validateActivityIds(
     return {
       ok: false,
       error: `Unknown activity ids: ${unknown.join(", ")}. Pick from the bracketed ids in the trip context. Known activities for this day: ${knownList || "(none)"}`,
+    }
+  }
+  const pinned = changes ? pinnedNames(rows, ids) : []
+  if (pinned.length > 0) {
+    return {
+      ok: false,
+      error: `${pinnedMessage(pinned)} Leave pinned stops as they are and tell the traveler which one is pinned.`,
     }
   }
   return { ok: true, names: Object.fromEntries(ids.map((id) => [id, known.get(id) ?? ""])) }
@@ -423,7 +432,7 @@ export function createDiscussTools(
       const target = resolveTargetDay(ctx.days, ctx.activeDayId, input.dayId)
       if (!target.ok) return { ok: false, error: target.error }
       const activityIds = input.activities.map((a) => a.id)
-      const idCheck = await validateActivityIds(target.dayId, activityIds)
+      const idCheck = await validateActivityIds(target.dayId, activityIds, { changes: true })
       if (!idCheck.ok) return idCheck
       const mismatched = input.activities.filter(
         (a) => comparableName(a.name) !== comparableName(idCheck.names[a.id] ?? ""),
@@ -473,6 +482,7 @@ export function createDiscussTools(
       const idCheck = await validateActivityIds(
         target.dayId,
         input.updates.map((u) => u.activityId),
+        { changes: true },
       )
       if (!idCheck.ok) return idCheck
       const proposal: Proposal = {

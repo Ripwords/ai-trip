@@ -334,8 +334,8 @@ describe("createDiscussTools", () => {
     async function withStops<T>(run: () => Promise<T>): Promise<T> {
       const original = db.query.activities.findMany
       db.query.activities.findMany = (async () => [
-        { id: UENO, name: "Ueno Park" },
-        { id: GINZA, name: "Ginza" },
+        { id: UENO, name: "Ueno Park", locked: false },
+        { id: GINZA, name: "Ginza", locked: true },
       ]) as unknown as typeof original
       try {
         return await run()
@@ -356,6 +356,40 @@ describe("createDiscussTools", () => {
       assert.equal(result.ok, false)
       assert.match(result.error ?? "", /Ueno Park/)
       assert.equal(collector.length, 0)
+    })
+
+    it("refuses to remove or retime a pinned stop, and names it", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      const results = (await withStops(() =>
+        Promise.all([
+          runToolRaw(tools.proposeRemoveActivities, {
+            summary: "Makes room",
+            activities: [{ id: GINZA, name: "Ginza" }],
+          }),
+          runToolRaw(tools.proposeReschedule, {
+            summary: "Later",
+            updates: [{ activityId: GINZA, suggestedTime: "15:00", estimatedDurationMinutes: 60 }],
+          }),
+        ]),
+      )) as { ok: boolean; error?: string }[]
+      for (const result of results) {
+        assert.equal(result.ok, false)
+        assert.match(result.error ?? "", /Ginza is pinned/)
+      }
+      assert.equal(collector.length, 0)
+    })
+
+    it("lets a reorder include a pinned stop, since its time stays", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      await withStops(() =>
+        runToolRaw(tools.proposeReorder, {
+          summary: "Ginza first",
+          orderedActivityIds: [GINZA, UENO],
+        }),
+      )
+      assert.equal(collector.length, 1)
     })
 
     it("proposeRemoveActivities accepts a match despite case and spacing, and keeps the real name", async () => {

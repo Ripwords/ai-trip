@@ -1124,6 +1124,8 @@ async function persistDismissal(messageId: string, proposalId: string) {
 
 function friendlyApplyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : ""
+  const reason = (e as { data?: { message?: string } } | null)?.data?.message
+  if (reason && /\bpinned\b/.test(reason)) return reason
   if (/409/.test(msg))
     return "That change no longer fits the day — it may have changed since. Refresh and try again."
   if (/422/.test(msg)) return "Couldn't find that place on Google Maps."
@@ -1558,6 +1560,31 @@ async function handleSaveActivity(edit: {
     })
   } else {
     toastSuccess("Saved.")
+  }
+}
+
+async function handlePinActivity(activity: TripActivity) {
+  const dayId = findDayForActivity(activity.id)
+  if (!dayId) return
+  const locked = !activity.locked
+  const setPin = (value: boolean) =>
+    editDay(dayId, (day) => ({
+      activities: day.activities.map((a) => (a.id === activity.id ? { ...a, locked: value } : a)),
+    }))
+  setPin(locked)
+  try {
+    await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, {
+      method: "PUT",
+      body: { locked },
+    })
+    toastSuccess(
+      locked ? `Pinned. AI can't move or remove ${activity.name}.` : `Unpinned ${activity.name}.`,
+    )
+    await refresh()
+  } catch (e: unknown) {
+    console.error("Failed to pin activity:", e)
+    setPin(!locked)
+    toastError(`Could not ${locked ? "pin" : "unpin"} ${activity.name}. Please try again.`)
   }
 }
 
@@ -2186,6 +2213,7 @@ function findDayForActivity(activityId: string): string | null {
                     @shift-activity="
                       (stop, toIndex) => handleShiftActivity(stop, activeDay!.id, toIndex)
                     "
+                    @pin-activity="handlePinActivity"
                     @delete-activity="handleDeleteActivity"
                     @click-activity="handleActivityClick"
                     @add-activity="handleAddActivity"

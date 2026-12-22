@@ -25,6 +25,7 @@ const stop = {
   sortOrder: 0,
   notes: null,
   actualCost: null,
+  locked: false,
 }
 const token = (stops: (typeof stop)[], d = day) => dayContentToken(d, stops)
 
@@ -40,6 +41,7 @@ describe("dayContentToken", () => {
     assert.notEqual(token([stop, { ...stop, id: "b" }]), base)
     assert.notEqual(token([{ ...stop, suggestedTime: "11:00" }]), base)
     assert.notEqual(token([{ ...stop, sortOrder: 3 }]), base)
+    assert.notEqual(token([{ ...stop, locked: true }]), base)
     assert.notEqual(token([stop], { ...day, accommodationName: "Ryokan" }), base)
   })
 

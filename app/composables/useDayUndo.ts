@@ -24,6 +24,7 @@ export interface ActivitySnapshot {
   notes: string | null
   actualCost: string | null
   source: "user" | "ai" | null
+  locked: boolean
 }
 
 /** The day's accommodation fields, restored alongside activities. */
@@ -75,6 +76,7 @@ export function buildDaySnapshot(activities: ActivityLike[]): ActivitySnapshot[]
     notes: (a.notes as string | null) ?? null,
     actualCost: (a.actualCost as string | null) ?? null,
     source: (a.source as ActivitySnapshot["source"]) ?? null,
+    locked: a.locked === true,
   }))
 }
 

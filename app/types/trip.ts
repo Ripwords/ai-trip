@@ -19,6 +19,8 @@ export interface TripActivity {
   placeId: string | null
   sortOrder: number
   source: "user" | "ai" | null
+  /** Pinned: AI cannot move or remove it. */
+  locked: boolean
 }
 
 export interface TripTravelSegment {

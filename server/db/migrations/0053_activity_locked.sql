@@ -1,0 +1,1 @@
+ALTER TABLE "activities" ADD COLUMN "locked" boolean DEFAULT false NOT NULL;

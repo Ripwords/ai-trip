@@ -51,6 +51,7 @@ const emit = defineEmits<{
   editActivityTime: [activity: Activity]
   moveActivity: [activity: Activity, toDayId: string]
   shiftActivity: [activity: Activity, toIndex: number]
+  pinActivity: [activity: Activity]
   deleteActivity: [activity: Activity]
   clickActivity: [activity: Activity]
   addActivity: [dayId: string]
@@ -216,6 +217,7 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
               @shift="(stop, by) => emit('shiftActivity', stop, index + by)"
               @show-comments="toggleComments"
               @edit="emit('editActivity', $event)"
+              @pin="emit('pinActivity', $event)"
               @delete="emit('deleteActivity', $event)"
               @click="emit('clickActivity', $event)"
               @toggle-participant="
