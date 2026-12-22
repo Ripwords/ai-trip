@@ -39,9 +39,9 @@ function holdWhileLoading(event: Event) {
 }
 
 defineExpose({
-  focus() {
+  focus(options?: FocusOptions) {
     const element = root.value instanceof HTMLElement ? root.value : root.value?.$el
-    if (element instanceof HTMLElement) element.focus()
+    if (element instanceof HTMLElement) element.focus(options)
   },
 })
 </script>

@@ -83,7 +83,7 @@ const lapsed = computed(() => props.superseded || props.replaced === true)
 const asksWhy = computed(() => !lapsed.value && props.proposal.kind !== "remember")
 const choosing = ref(false)
 const choices = ref<HTMLElement | null>(null)
-const notThis = ref<HTMLButtonElement | null>(null)
+const notThis = ref<{ focus: () => void } | null>(null)
 
 async function openChoices() {
   choosing.value = true
@@ -110,14 +110,9 @@ function explain() {
         {{ undone ? "Undone" : "Applied" }}
       </span>
       <p class="mx-3 mb-2 text-sm text-sand-800">{{ appliedText }}</p>
-      <button
-        v-if="canUndo"
-        type="button"
-        class="focus-ring mb-1 ml-1 min-h-11 rounded-lg px-2 text-sm text-terra-600 underline underline-offset-2"
-        @click="emit('undo')"
-      >
+      <AppButton v-if="canUndo" look="quiet" class="mb-1 ml-1" @click="emit('undo')">
         Undo
-      </button>
+      </AppButton>
       <p v-else-if="undoNote" class="mx-3 mb-2 text-sm text-sand-600">{{ undoNote }}</p>
     </template>
     <template v-else>
@@ -183,67 +178,53 @@ function explain() {
         >
           <div class="flex items-center justify-between gap-2">
             <p class="min-w-0 text-sm text-sand-700">Why not? A reason helps the next one.</p>
-            <button
-              type="button"
-              aria-label="Back to this suggestion"
-              class="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded-full text-sand-700"
+            <AppButton
+              look="quiet"
+              icon="lucide:x"
+              label="Back to this suggestion"
               @click="closeChoices"
-            >
-              <Icon name="lucide:x" class="h-4 w-4" />
-            </button>
+            />
           </div>
           <div class="flex flex-wrap gap-2">
-            <button type="button" class="proposal-choice focus-ring" @click="emit('dismiss')">
-              Dismiss
-            </button>
-            <button
+            <AppButton class="proposal-choice" @click="emit('dismiss')"> Dismiss </AppButton>
+            <AppButton
               v-for="reason in DISMISS_REASONS"
               :key="reason"
-              type="button"
-              class="proposal-choice focus-ring"
+              class="proposal-choice"
               @click="emit('dismiss', reason)"
             >
               {{ reason.charAt(0).toUpperCase() + reason.slice(1) }}
-            </button>
-            <button type="button" class="proposal-choice focus-ring" @click="explain">
-              Something else
-            </button>
+            </AppButton>
+            <AppButton class="proposal-choice" @click="explain"> Something else </AppButton>
           </div>
         </div>
         <div v-else class="mt-2 flex flex-wrap items-center justify-end gap-2">
-          <button
+          <AppButton
             v-if="asksWhy"
             ref="notThis"
-            type="button"
+            look="quiet"
             aria-expanded="false"
-            class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
             :disabled="state === 'applying'"
             @click="openChoices"
           >
             Not this…
-          </button>
-          <button
-            v-else
-            type="button"
-            class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
-            :disabled="state === 'applying'"
-            @click="emit('dismiss')"
-          >
+          </AppButton>
+          <AppButton v-else look="quiet" :disabled="state === 'applying'" @click="emit('dismiss')">
             {{ proposal.kind === "remember" ? "Not now" : "Dismiss" }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="!lapsed"
-            type="button"
-            :disabled="!applicable || state === 'applying'"
-            class="proposal-apply focus-ring"
+            :look="proposal.kind === 'remove-activities' ? 'danger' : 'primary'"
+            :disabled="!applicable && state !== 'applying'"
             :class="{
-              'proposal-apply-danger': proposal.kind === 'remove-activities',
-              'proposal-apply-off': !applicable,
+              '!bg-sand-200 !text-sand-700 !opacity-100': !applicable && state !== 'applying',
             }"
+            :loading="state === 'applying'"
+            :loading-text="applyLabel"
             @click="emit('apply')"
           >
             {{ applyLabel }}
-          </button>
+          </AppButton>
         </div>
       </div>
     </template>
@@ -259,19 +240,6 @@ function explain() {
   box-shadow:
     0 1px 0 0 rgba(28, 24, 16, 0.04),
     0 6px 18px -10px rgba(28, 24, 16, 0.18);
-}
-.proposal-choice {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--color-sand-300);
-  border-radius: 9999px;
-  font-size: 14px;
-  color: var(--color-sand-900);
-}
-@media (hover: hover) {
-  .proposal-choice:hover {
-    background: var(--color-sand-100);
-  }
 }
 .proposal-danger {
   background: var(--color-red-50);
@@ -309,31 +277,6 @@ function explain() {
   background: var(--color-red-50);
   border-color: var(--color-red-200);
   color: var(--color-red-700);
-}
-
-.proposal-apply {
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  font-size: 14px;
-  font-weight: 500;
-  color: white;
-  background: var(--color-cta);
-  touch-action: manipulation;
-}
-.proposal-apply:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-.proposal-apply-danger {
-  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
-}
-/* Off because there is nothing to apply, not because it is working. */
-.proposal-apply-off:disabled {
-  cursor: not-allowed;
-  opacity: 1;
-  background: var(--color-sand-300);
-  color: var(--color-sand-700);
 }
 
 .proposal-applied {

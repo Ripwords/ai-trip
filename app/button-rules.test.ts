@@ -13,6 +13,7 @@ const read = (name: string) => readFileSync(new URL(name, root), "utf8")
  * Files that keep hand-made buttons, how many, and why. Everything else uses AppButton.
  */
 const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
+  "components/AiDock.vue": { count: 3, why: "starter, think harder and quick action chips" },
   "components/AccommodationSection.vue": { count: 1, why: "a stay that shows itself on the map" },
   "components/EditActivityModal.vue": { count: 1, why: "opens and closes the details" },
   "components/ActivityCard.vue": {
@@ -41,11 +42,9 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
 
 /** Files that have not moved to AppButton yet. */
 const NOT_YET = new Set<string>([
-  "components/AiDock.vue",
   "components/ChecklistPanel.vue",
   "components/ExpenseTracker.vue",
   "components/FlightGlobe.vue",
-  "components/ProposalCard.vue",
   "components/ReservationTracker.vue",
   "components/TripActivityLog.vue",
   "components/TripDetailTabs.vue",
