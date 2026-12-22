@@ -10,5 +10,7 @@ export interface ReviewFinding {
   dayId: string
   dayNumber: number
   activityIds?: string[]
+  /** The day whose stay needs fixing, when that isn't `dayId`. */
+  stayDayId?: string
   proposal?: Proposal
 }

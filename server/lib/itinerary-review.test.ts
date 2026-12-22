@@ -143,6 +143,32 @@ describe("reviewItinerary", () => {
     )
   })
 
+  it("names the day that owns a stay with no coordinates", () => {
+    const stay = { accommodationName: "Hotel", accommodationAddress: "1 Station Road" }
+    const mapped = { ...stay, accommodationLat: 35.67, accommodationLng: 139.76 }
+    const dayTwo = { ...baseDay, id: "day-2", dayNumber: 2, date: "2026-06-02" }
+    const owner = (first: object, second: object) => {
+      const { findings } = reviewItinerary(
+        {
+          id: "trip-stay-owner",
+          days: [
+            { ...baseDay, ...first },
+            { ...dayTwo, ...second },
+          ],
+        },
+        { scope: "day", dayId: "day-2" },
+      )
+      return findings.warning.find((f) => f.code === "missing-accommodation-coordinates")
+    }
+
+    assert.equal(owner(stay, {})?.stayDayId, "day-1")
+    // Day 2 still starts from last night's hotel, whatever it has booked for tonight.
+    assert.equal(owner(stay, mapped)?.stayDayId, "day-1")
+    assert.match(owner(stay, mapped)?.message ?? "", /starts from Day 1's accommodation/)
+    assert.equal(owner({}, stay)?.stayDayId, "day-2")
+    assert.equal(owner(mapped, stay), undefined)
+  })
+
   it("throws when day scope is requested without a matching day", () => {
     assert.throws(
       () => reviewItinerary(trip, { scope: "day", dayId: "missing-day" }),

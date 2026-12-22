@@ -55,7 +55,9 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Google Maps enrichment** — every activity carries verified coordinates, ratings, price level, and opening hours. Place photos are switched off to avoid Google Places Photo billing; activities show a placeholder icon instead
 - **Streaming discuss mode** — talk through a plan with the AI and accept proposals individually, with live SSE streaming
 - **Exact proposal cards** — each AI suggestion lists the stops, times or stay it will change, checked against the day as it is now. Stops that have since left the day are marked and skipped, and removing stops warns when comments, votes or linked expenses would be lost
-- **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day
+- **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day. When it finishes, or stops partway, a bar above the plan offers **Undo** (removes only the stops it added; credits aren't returned) or **Keep**. Undo covers stops added since the page was opened
+- **Undo for Fill the gaps** — the message after a fill names what was added and what didn't fit, with an **Undo** that removes only those stops. A fill or generated day where nothing fits uses no credit
+- **Itinerary review** — the **Review** tab checks timing, routing, meals and missing details. Each finding's button does the fix it names: opens the stay editor on the right day, opens Add activity, opens the stop to edit, or goes to the day. Viewers see the findings without buttons they can't use. The free check runs again after you change the plan; press **Deep review** again to refresh a paid one
 - **Drag-and-drop reordering** — rearrange activities with automatic travel-time recalculation
 - **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
@@ -68,7 +70,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Inline comments** — a **Comments** button under each activity on group trips opens its thread; viewers can comment too
 - **Participant tracking** — mark who is attending what, from **Assign people** in an activity card's actions menu (the ⋯ button, which also holds Edit and Delete)
 - **Audit trail** — every trip mutation logged with actor, action, and metadata
-- **Shareable links** — the owner opens the share button on a trip and picks **Share for 30 days** or **Share until I revoke it**; the link is copied to the clipboard. The share menu shows when a 30-day link expires (or that it lasts until revoked), and once a link lapses the trip shows as not shared so the owner can create a fresh one. The shared page at `/shared/<token>` shows days and places only, never hotels, notes, costs or bookings. Shared trip and recap pages carry `noindex`, so they are reachable by link only and never appear in search results
+- **Shareable links** — the owner opens the share button on a trip and picks **Share for 30 days** or **Share until I revoke it**; the link is copied to the clipboard. If the browser blocks copying, the share menu shows the link to copy by hand. The share menu shows when a 30-day link expires (or that it lasts until revoked), and once a link lapses the trip shows as not shared so the owner can create a fresh one. The shared page at `/shared/<token>` shows days and places only, never hotels, notes, costs or bookings. Shared trip and recap pages carry `noindex`, so they are reachable by link only and never appear in search results
 - **Copy a shared trip** — anyone with a live share link can press **Copy this trip** (signed-out visitors sign in first and return to the page) and pick their first day. They get their own editable trip with every day and place shifted to start on that date. Notes, real spend, cost estimates, hotels, bookings, members and expenses stay with the original. The copy says "Copied from a shared trip" under its title and never names the owner; copies count toward the 50-trip limit
 
 ### Travel documents
@@ -334,6 +336,7 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 | `PUT`  | `/api/trips/:id/days/:dayId/reorder`       | Reorder activities      |
 | `PUT`  | `/api/trips/:id/days/:dayId/accommodation` | Set accommodation       |
 | `POST` | `/api/trips/:id/days/:dayId/restore`       | Undo day changes        |
+| `POST` | `/api/trips/:id/activities/remove-added`   | Undo AI-added stops     |
 | `GET`  | `/api/trips/:id/days/:dayId/segments`      | Travel segments         |
 
 ### Activities

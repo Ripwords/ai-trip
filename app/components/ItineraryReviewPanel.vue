@@ -1,20 +1,9 @@
 <script setup lang="ts">
+import type { ReviewFinding } from "~/types/review"
 import type { TripDay } from "~/types/trip"
 
 type ReviewScope = "day" | "trip"
 type ReviewSeverity = "critical" | "warning" | "suggestion"
-
-interface ReviewFinding {
-  id: string
-  code: string
-  severity: ReviewSeverity
-  title: string
-  message: string
-  recommendation: string
-  dayId: string
-  dayNumber: number
-  activityIds?: string[]
-}
 
 interface ReviewResult {
   scope: ReviewScope
@@ -38,10 +27,12 @@ const props = withDefaults(
     days: TripDay[]
     initialScope?: ReviewScope
     initialDayId?: string
+    canEdit?: boolean
   }>(),
   {
     initialScope: "trip",
     initialDayId: undefined,
+    canEdit: false,
   },
 )
 
@@ -132,30 +123,18 @@ watch(
   },
 )
 
+// Fixing a finding from here edits the trip, so recheck it. A deep review costs a
+// credit, so its result stays until the traveler asks for another.
+watch(
+  () => props.days,
+  () => {
+    if (result.value && !result.value.judgment?.ran && !loading.value) void runReview()
+  },
+)
+
 watch([scope, selectedDayId], () => {
   if (result.value && !loading.value) void runReview()
 })
-
-function fixButtonLabel(code: string): string {
-  switch (code) {
-    case "missing-start-point":
-    case "missing-accommodation-coordinates":
-      return "Set accommodation"
-    case "missing-lunch":
-      return "Add lunch"
-    case "missing-dinner":
-      return "Add dinner"
-    case "missing-activity-coordinates":
-    case "missing-activity-time":
-    case "missing-activity-duration":
-    case "activity-overlap":
-    case "long-travel-segment":
-    case "late-ending":
-      return "Edit activity"
-    default:
-      return "Fix"
-  }
-}
 
 async function runReview(options: { judgment?: boolean } = {}) {
   if (scope.value === "day" && !selectedDayId.value) {
@@ -348,14 +327,13 @@ onMounted(() => {
               <span class="font-medium">Recommendation:</span>
               {{ finding.recommendation }}
             </p>
-            <div class="mt-3 flex justify-end">
+            <div v-if="reviewFix(finding, canEdit)" class="mt-3 flex justify-end">
               <button
                 type="button"
-                class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-sand-200 bg-white px-3 py-1.5 text-xs font-medium text-sand-700 transition hover:border-sand-300 hover:bg-sand-50 hover:text-terra-700"
+                class="inline-flex min-h-11 items-center rounded-lg border border-sand-200 bg-white px-4 text-sm font-medium text-sand-700 transition hover:border-sand-300 hover:bg-sand-50 hover:text-terra-700 focus-ring"
                 @click="emit('fix', finding)"
               >
-                <Icon name="lucide:wrench" class="h-3.5 w-3.5" />
-                {{ fixButtonLabel(finding.code) }}
+                {{ reviewFix(finding, canEdit)?.label }}
               </button>
             </div>
           </article>

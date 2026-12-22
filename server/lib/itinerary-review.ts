@@ -100,6 +100,8 @@ export interface ItineraryReviewFinding {
   dayId: string
   dayNumber: number
   activityIds?: string[]
+  /** The day that owns the stay, for findings about where a day starts. */
+  stayDayId?: string
   proposal?: Proposal
 }
 
@@ -443,12 +445,11 @@ function addDayLevelFindings(
   findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
   previousDay?: ReviewableDay,
 ) {
-  const startName = previousDay?.accommodationName ?? day.accommodationName
-  const startAddress = previousDay?.accommodationAddress ?? day.accommodationAddress
-  const startLat = previousDay?.accommodationLat ?? day.accommodationLat
-  const startLng = previousDay?.accommodationLng ?? day.accommodationLng
+  // The day starts from last night's stay, or its own when there was none. Name and
+  // coordinates must come from the same stay, or one hotel's pin hides another's gap.
+  const stayDay = [previousDay, day].find((d) => d?.accommodationName || d?.accommodationAddress)
 
-  if (!startName && !startAddress) {
+  if (!stayDay) {
     addFinding(findings, {
       code: "missing-start-point",
       severity: "warning",
@@ -462,19 +463,20 @@ function addDayLevelFindings(
     return
   }
 
-  if (!hasCoordinates(startLat, startLng)) {
+  if (!hasCoordinates(stayDay.accommodationLat, stayDay.accommodationLng)) {
     addFinding(findings, {
       code: "missing-accommodation-coordinates",
       severity: "warning",
       title: "Start point is missing coordinates",
       message:
-        previousDay?.accommodationName && !day.accommodationName
-          ? `Day ${day.dayNumber} starts from Day ${previousDay.dayNumber}'s accommodation, but it is missing map coordinates.`
+        stayDay.id !== day.id
+          ? `Day ${day.dayNumber} starts from Day ${stayDay.dayNumber}'s accommodation, but it is missing map coordinates.`
           : `Day ${day.dayNumber}'s accommodation is missing map coordinates.`,
       recommendation:
         "Choose a mapped accommodation place so the itinerary can calculate routes reliably.",
       dayId: day.id,
       dayNumber: day.dayNumber,
+      stayDayId: stayDay.id,
     })
   }
 }

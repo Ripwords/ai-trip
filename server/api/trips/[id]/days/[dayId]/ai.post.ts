@@ -842,7 +842,7 @@ export default defineEventHandler(async (event) => {
 
   try {
     const result = await generate()
-    await endRunDay(generationRunStore, { runId, dayId, ok: true })
+    await endRunDay(generationRunStore, { runId, dayId, ok: true, refunded: creditRefunded })
     return result
   } catch (e) {
     // Best-effort: if this write fails the day is left `in_progress` and the

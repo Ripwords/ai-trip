@@ -351,17 +351,28 @@ function handleNavigateToDay(dayId: string) {
 
 const accommodationSectionRef = ref<{ openEditor: () => void } | null>(null)
 
-function handleReviewFix(finding: ReviewFinding) {
-  // open edit modal for the activity referenced by the finding, if any
-  const activityId = finding.activityIds?.[0]
-  if (activityId) {
-    const activity = sortedDays.value.flatMap((d) => d.activities).find((a) => a.id === activityId)
+async function handleReviewFix(finding: ReviewFinding) {
+  const fix = reviewFix(finding, !isViewer.value)
+  if (!fix) return
+  if (fix.kind === "add-activity") {
+    handleAddActivity(fix.dayId)
+    return
+  }
+  if (fix.kind === "edit-activity") {
+    const activity = sortedDays.value
+      .flatMap((d) => d.activities)
+      .find((a) => a.id === fix.activityId)
     if (activity) {
       handleEditActivity(activity)
       return
     }
+    // The stop was deleted after the review ran. Show its day instead.
+    if (!fix.dayId) return
   }
-  // Otherwise no specific activity — no-op.
+  handleNavigateToDay(fix.dayId)
+  if (fix.kind !== "stay") return
+  await nextTick()
+  accommodationSectionRef.value?.openEditor()
 }
 
 const { downloadPdf } = useExportPdf()
@@ -416,6 +427,7 @@ const { confirm } = useConfirm()
 const {
   error: toastError,
   success: toastSuccess,
+  info: toastInfo,
   withAction: toastWithAction,
   dismiss: dismissToast,
 } = useToast()
@@ -886,6 +898,9 @@ const {
   currentDayLabel: generatingDayLabel,
   errorMessage: generateErrorMessage,
   noticeMessage: generateNoticeMessage,
+  added: generatedStops,
+  clearAdded: clearGeneratedStops,
+  discardRun: discardGenerationRun,
 } = useGenerateFullItinerary(tripId)
 
 async function refreshAiUsage() {
@@ -1367,48 +1382,72 @@ async function handleAiUndo(dayId: string) {
 async function handleQuickFillGaps() {
   if (!activeDay.value) return
   const dayId = activeDay.value.id
-  snapshotDay(
-    dayId,
-    activeDay.value.activities.map((a) => ({ ...a })),
-    activeDay.value,
-  )
   aiMutating.value = true
+  let content: string
   try {
-    const data = await $fetch<{ message: string }>(`/api/trips/${tripId}/days/${dayId}/ai`, {
-      method: "POST",
-      body: {
-        prompt: "Fill the gaps in this day",
-        intent: "fill_gaps",
-        thinking: thinkingEnabled.value,
-      },
-    })
-    aiMessages.value = [
-      ...aiMessages.value,
+    const data = await $fetch<{ message: string; addedIds: string[] }>(
+      `/api/trips/${tripId}/days/${dayId}/ai`,
       {
-        id: makeMessageId(),
-        role: "system",
-        content: data.message ?? "Filled gaps.",
-        timestamp: Date.now(),
+        method: "POST",
+        body: {
+          prompt: "Fill the gaps in this day",
+          intent: "fill_gaps",
+          thinking: thinkingEnabled.value,
+        },
       },
-    ]
+    )
+    content = data.message
     await refresh()
-    toastWithAction("Gaps filled.", {
-      label: "Undo",
-      onClick: () => handleAiUndo(dayId),
-    })
+    if (data.addedIds.length > 0) {
+      toastWithAction(content, { label: "Undo", onClick: () => undoFill(data.addedIds) })
+    } else {
+      toastInfo(content)
+    }
   } catch (e: unknown) {
-    aiMessages.value = [
-      ...aiMessages.value,
-      {
-        id: makeMessageId(),
-        role: "system",
-        content: e instanceof Error ? e.message : "Fill gaps failed",
-        timestamp: Date.now(),
-      },
-    ]
+    const err = e as { data?: { message?: string } }
+    content = humanMessage(err.data?.message, "Couldn't fill this day. Please try again.")
+    toastError(content)
   } finally {
     aiMutating.value = false
     await refreshAiUsage()
+  }
+  aiMessages.value = [
+    ...aiMessages.value,
+    { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
+  ]
+}
+
+/** Removes exactly the stops the AI added. Everything else on the plan stays as it is now. */
+async function removeAddedStops(activityIds: string[]): Promise<boolean> {
+  try {
+    await $fetch(`/api/trips/${tripId}/activities/remove-added`, {
+      method: "POST",
+      body: { activityIds },
+    })
+    await refresh()
+    return true
+  } catch {
+    toastError("Couldn't undo. Please try again.")
+    return false
+  }
+}
+
+async function undoFill(activityIds: string[]) {
+  if (await removeAddedStops(activityIds)) toastSuccess("Added stops removed.")
+}
+
+const undoingGenerated = ref(false)
+
+async function handleUndoGenerated() {
+  undoingGenerated.value = true
+  try {
+    if (!(await removeAddedStops(generatedStops.value.ids))) return
+    clearGeneratedStops()
+    toastSuccess("Generated stops removed.")
+    // The stops are already gone, so a run that can't be closed isn't a failed undo.
+    await discardGenerationRun().catch(() => {})
+  } finally {
+    undoingGenerated.value = false
   }
 }
 
@@ -1427,42 +1466,26 @@ async function handleQuickOptimizeRoute() {
 
 async function handleGenerateFullItinerary() {
   aiMutating.value = true
+  const say = (content: string) => {
+    aiMessages.value = [
+      ...aiMessages.value,
+      { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
+    ]
+  }
   try {
     const didRun = await runFullItinerary(sortedDays.value, aiUsage.value?.remaining ?? undefined)
+    if (generateErrorMessage.value) toastError(generateErrorMessage.value)
     if (!didRun) return
 
-    if (generateNoticeMessage.value) {
-      aiMessages.value = [
-        ...aiMessages.value,
-        {
-          id: makeMessageId(),
-          role: "system",
-          content: generateNoticeMessage.value,
-          timestamp: Date.now(),
-        },
-      ]
-    }
-    aiMessages.value = [
-      ...aiMessages.value,
-      {
-        id: makeMessageId(),
-        role: "system",
-        content: generateErrorMessage.value || "Generated full itinerary.",
-        timestamp: Date.now(),
-      },
-    ]
-    await refresh()
-  } catch (e: unknown) {
-    aiMessages.value = [
-      ...aiMessages.value,
-      {
-        id: makeMessageId(),
-        role: "system",
-        content: e instanceof Error ? e.message : "Generate failed",
-        timestamp: Date.now(),
-      },
-    ]
+    if (generateNoticeMessage.value) say(generateNoticeMessage.value)
+    say(generateErrorMessage.value || "Generated full itinerary.")
+  } catch {
+    const message = "Couldn't finish generating. Please try again."
+    say(message)
+    toastError(message)
   } finally {
+    // Days are saved one by one, so a run that stopped early still changed the plan.
+    if (generatedStops.value.ids.length > 0) await refresh()
     aiMutating.value = false
     await refreshAiUsage()
   }
@@ -1675,11 +1698,22 @@ const shareExpiryLabel = computed(() => {
 })
 
 const showShareChoice = ref(false)
+const shareUrl = computed(() =>
+  import.meta.client && shareActive.value && trip.value?.shareToken
+    ? `${window.location.origin}/shared/${trip.value.shareToken}`
+    : "",
+)
+/** Set when the browser refuses to copy, so the menu shows the link itself. */
+const shareCopyBlocked = ref("")
+watch(showShareMenu, (open) => {
+  if (!open) shareCopyBlocked.value = ""
+})
 
 async function handleToggleShare(expiry: "30d" | "never" = "30d") {
   shareLoading.value = true
   showShareChoice.value = false
   const wasActive = shareActive.value
+  let createdToken: string | null = null
   try {
     let result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
     // The endpoint toggles on the stored token. If that token had expired, the
@@ -1687,27 +1721,29 @@ async function handleToggleShare(expiry: "30d" | "never" = "30d") {
     if (!wasActive && !result.shared) {
       result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
     }
+    if (result.shared) createdToken = result.shareToken ?? null
     await refresh()
-    if (result.shared && result.shareToken) {
-      const url = `${window.location.origin}/shared/${result.shareToken}`
-      await navigator.clipboard.writeText(url)
-      shareCopied.value = true
-      setTimeout(() => {
-        shareCopied.value = false
-      }, 2000)
-    }
   } catch (e: unknown) {
     console.error("Failed to toggle share:", e)
     toastError("Could not update the share link. Please try again.")
+    return
   } finally {
     shareLoading.value = false
   }
+  if (createdToken) {
+    await copyShareLink("Link created, but your browser blocked copying. Copy it here:")
+  }
 }
 
-async function handleCopyShareLink() {
-  if (!shareActive.value || !trip.value?.shareToken) return
-  const url = `${window.location.origin}/shared/${trip.value.shareToken}`
-  await navigator.clipboard.writeText(url)
+async function copyShareLink(blockedMessage: string) {
+  if (!shareUrl.value) return
+  if (!(await copyText(shareUrl.value))) {
+    shareCopyBlocked.value = blockedMessage
+    showShareMenu.value = true
+    return
+  }
+  showShareMenu.value = false
+  toastSuccess("Link copied.")
   shareCopied.value = true
   setTimeout(() => {
     shareCopied.value = false
@@ -1879,22 +1915,30 @@ async function recomputeSegments(dayId: string) {
                   >
                     {{ shareExpiryLabel }}
                   </p>
+                  <div v-if="shareCopyBlocked" class="border-b border-sand-100 px-3 py-2">
+                    <label for="share-link" class="block text-sm text-sand-700">
+                      {{ shareCopyBlocked }}
+                    </label>
+                    <input
+                      id="share-link"
+                      type="text"
+                      readonly
+                      :value="shareUrl"
+                      class="mt-2 min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 text-base text-sand-900 focus-ring"
+                      @focus="($event.target as HTMLInputElement).select()"
+                    />
+                  </div>
                   <button
                     type="button"
-                    class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-sand-700 hover:bg-sand-50"
-                    @click="
-                      () => {
-                        handleCopyShareLink()
-                        showShareMenu = false
-                      }
-                    "
+                    class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-sand-700 hover:bg-sand-50"
+                    @click="copyShareLink('Your browser blocked copying. Copy it here:')"
                   >
                     <Icon name="lucide:copy" class="h-4 w-4 text-sand-400" />
                     Copy link
                   </button>
                   <button
                     type="button"
-                    class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                    class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
                     @click="
                       () => {
                         handleToggleShare()
@@ -2171,6 +2215,16 @@ async function recomputeSegments(dayId: string) {
             <div
               class="flex-1 space-y-4 pb-24 lg:max-h-[calc(100dvh-320px)] lg:overflow-y-auto lg:pr-4 lg:pb-6 scrollbar-thin"
             >
+              <GeneratedStopsBar
+                v-if="generatedStops.ids.length > 0 && !generatingItinerary"
+                :stops="generatedStops.ids.length"
+                :days="generatedStops.dayIds.length"
+                :undoing="undoingGenerated"
+                :locked="aiMutating"
+                @undo="handleUndoGenerated"
+                @keep="clearGeneratedStops"
+              />
+
               <!-- Empty itinerary -->
               <section
                 v-if="!hasActivities && !isViewer"
@@ -2300,6 +2354,7 @@ async function recomputeSegments(dayId: string) {
           :days="sortedDays"
           initial-scope="trip"
           :initial-day-id="activeDayId ?? undefined"
+          :can-edit="!isViewer"
           @fix="handleReviewFix"
         />
       </div>

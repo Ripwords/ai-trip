@@ -259,6 +259,45 @@ describe("useGenerateFullItinerary", () => {
     assert.equal(running.value, false)
   })
 
+  it("collects the stops each day added, including after a day fails", async () => {
+    fetchImpl = async (url, opts) => {
+      if (isRunUrl(url)) {
+        if (opts.method === "POST") return startResponse()
+        return stateResponse(null)
+      }
+      if (url.endsWith("/days/d3/ai")) throw httpError(502)
+      return { addedIds: ["n1", "n2"] }
+    }
+    const { run, added } = useGenerateFullItinerary("t1")
+    assert.equal(await run(days, 10), true)
+    assert.deepEqual(added.value, { ids: ["n1", "n2"], dayIds: ["d1"] })
+  })
+
+  it("keeps earlier stops when a second run adds more, until cleared", async () => {
+    let n = 0
+    fetchImpl = async (url, opts) => {
+      if (isRunUrl(url)) return opts.method === "POST" ? startResponse() : stateResponse(null)
+      return { addedIds: [`n${++n}`] }
+    }
+    const { run, added, clearAdded } = useGenerateFullItinerary("t1")
+    await run(days, 10)
+    await run(days, 10)
+    assert.deepEqual(added.value, { ids: ["n1", "n2", "n3", "n4"], dayIds: ["d1", "d3"] })
+    clearAdded()
+    assert.deepEqual(added.value, { ids: [], dayIds: [] })
+  })
+
+  it("does not count a credit for a day where nothing fit", async () => {
+    fetchImpl = async (url, opts) => {
+      if (isRunUrl(url)) return opts.method === "POST" ? startResponse() : stateResponse(null)
+      return { addedIds: url.endsWith("/days/d1/ai") ? [] : ["n1"] }
+    }
+    const { run, creditsSpent } = useGenerateFullItinerary("t1")
+    await run(days, 10)
+    // One for the plan, one for the day that got a stop.
+    assert.equal(creditsSpent.value, 2)
+  })
+
   it("does not count a 409 as a failure — another tab owns that day", async () => {
     fetchImpl = async (url, opts) => {
       if (isRunUrl(url)) {

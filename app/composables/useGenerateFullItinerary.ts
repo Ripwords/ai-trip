@@ -40,11 +40,26 @@ export function useGenerateFullItinerary(tripId: string) {
   /** Days a previous, interrupted run still has left. Zero when there is none. */
   const resumableDays = ref(0)
 
+  /** Stops Generate added since the page opened, so one Undo can remove exactly those. */
+  const added = ref<{ ids: string[]; dayIds: string[] }>({ ids: [], dayIds: [] })
+
+  function clearAdded() {
+    added.value = { ids: [], dayIds: [] }
+  }
+
   async function generateDay(dayId: string, prompt: string, runId: string): Promise<void> {
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/ai`, {
-      method: "POST",
-      body: { prompt, intent: "fill_gaps", runId },
-    })
+    const { addedIds } = await $fetch<{ addedIds?: string[] }>(
+      `/api/trips/${tripId}/days/${dayId}/ai`,
+      { method: "POST", body: { prompt, intent: "fill_gaps", runId } },
+    )
+    if (addedIds?.length) {
+      const { ids, dayIds } = added.value
+      added.value = { ids: [...ids, ...addedIds], dayIds: [...new Set([...dayIds, dayId])] }
+    }
+    // Nothing fit, so the server gave the credit back.
+    if (addedIds?.length === 0) return
+    creditsSpent.value += 1
+    if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
   }
 
   /**
@@ -75,6 +90,8 @@ export function useGenerateFullItinerary(tripId: string) {
   }
 
   async function run(days: DayWithActivities[], aiRemaining?: number): Promise<boolean> {
+    errorMessage.value = ""
+    noticeMessage.value = ""
     const emptyDayCount = days.filter((d) => d.activities.length === 0).length
 
     // Costs nothing, so it happens before the confirm: resuming reuses a plan
@@ -91,8 +108,6 @@ export function useGenerateFullItinerary(tripId: string) {
     if (!(await confirm(plan.confirm))) return false
 
     running.value = true
-    errorMessage.value = ""
-    noticeMessage.value = ""
     currentDayIndex.value = 0
     currentDayLabel.value = ""
     // Set from the plan up front so progress UI never renders "Day 1 of 0"
@@ -150,8 +165,6 @@ export function useGenerateFullItinerary(tripId: string) {
         const prompt = entry ? buildDayPromptFromOutline(entry, avoidRepeats) : GENERIC_PROMPT
         try {
           await generateDay(day.dayId, prompt, started.runId)
-          creditsSpent.value += 1
-          if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
         } catch (e) {
           const status = statusOf(e)
           // 409: another tab holds this day. Not a failure of ours — leaving it
@@ -163,8 +176,6 @@ export function useGenerateFullItinerary(tripId: string) {
           if (status === 400 && prompt !== GENERIC_PROMPT) {
             try {
               await generateDay(day.dayId, GENERIC_PROMPT, started.runId)
-              creditsSpent.value += 1
-              if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
               continue
             } catch {
               failed.push(day.dayNumber)
@@ -192,6 +203,8 @@ export function useGenerateFullItinerary(tripId: string) {
     run,
     loadRunState,
     discardRun,
+    added,
+    clearAdded,
     running,
     currentDayIndex,
     totalDays,
