@@ -344,7 +344,6 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 | `PUT`  | `/api/trips/:id/days/:dayId/reorder`       | Reorder activities      |
 | `PUT`  | `/api/trips/:id/days/:dayId/accommodation` | Set accommodation       |
 | `POST` | `/api/trips/:id/days/:dayId/restore`       | Undo day changes        |
-| `POST` | `/api/trips/:id/activities/remove-added`   | Undo AI-added stops     |
 | `GET`  | `/api/trips/:id/days/:dayId/segments`      | Travel segments         |
 
 ### Activities

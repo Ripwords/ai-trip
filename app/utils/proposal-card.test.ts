@@ -48,6 +48,33 @@ describe("describeProposal", () => {
     })
   })
 
+  it("presents a day draft as suggestions, and says the plan is untouched", () => {
+    const c = card({
+      draft: true,
+      kind: "add-activities",
+      payload: { activities: [{ name: "Daikokuya", type: "restaurant", suggestedTime: "13:00" }] },
+    })
+    expect(c).toEqual({
+      headline: "Suggested for Day 1",
+      rows: [{ name: "Daikokuya", detail: "1:00 PM · Restaurant" }],
+      keeps: "Your 3 stops stay as they are.",
+      applyLabel: "Add 1 stop",
+      applicable: true,
+    })
+  })
+
+  it("does not talk about existing stops when a drafted day is empty", () => {
+    const c = card(
+      {
+        draft: true,
+        kind: "add-activities",
+        payload: { activities: [{ name: "Daikokuya", suggestedTime: "13:00" }] },
+      },
+      { accommodationName: null, activities: [] },
+    )
+    expect(c.keeps).toBeUndefined()
+  })
+
   it("names the stop a removal removes, whatever the summary says", () => {
     const c = card({
       summary: "Remove Daikokuya",

@@ -51,6 +51,10 @@ function timeText(time: string | null | undefined): string {
   return formatTime12h(time) || NO_TIME
 }
 
+function kindText(type: string | undefined): string {
+  return type ? type.charAt(0).toUpperCase() + type.slice(1) : ""
+}
+
 function goneRow(proposal: Proposal, id: string): ProposalCardRow {
   return {
     id,
@@ -120,6 +124,25 @@ export function describeProposal(
   switch (proposal.kind) {
     case "add-activities": {
       const added = proposal.payload.activities
+      if (proposal.draft) {
+        return {
+          headline: `Suggested for ${dayLabel}`,
+          rows: added.map((a) => ({
+            name: a.name,
+            detail: [timeText(a.suggestedTime), kindText(a.type)].filter(Boolean).join(" · "),
+          })),
+          ...(stops.length === 0
+            ? {}
+            : {
+                keeps:
+                  stops.length === 1
+                    ? "Your 1 stop stays as it is."
+                    : `Your ${stops.length} stops stay as they are.`,
+              }),
+          applyLabel: `Add ${plural(added.length, "stop")}`,
+          applicable: day !== undefined,
+        }
+      }
       return {
         headline: `Add ${stopsText(added.map((a) => a.name))} to ${dayLabel}`,
         rows: added.map((a) => ({ name: a.name, detail: timeText(a.suggestedTime) })),

@@ -1,14 +1,8 @@
 <script setup lang="ts">
 import { DISMISS_REASONS, type DismissReason } from "#shared/utils/dismiss-reasons"
-import { proposalRowKeys, trimProposal } from "#shared/utils/proposal-rows"
+import { trimProposal } from "#shared/utils/proposal-rows"
 import type { Proposal } from "~/types/proposal"
-import {
-  appliedProposalText,
-  canApply,
-  describeProposal,
-  tickedKeys,
-  type CardDay,
-} from "~/utils/proposal-card"
+import { appliedProposalText, type CardDay } from "~/utils/proposal-card"
 
 const props = defineProps<{
   proposal: Proposal
@@ -55,24 +49,18 @@ const kind = computed(() => KINDS[props.proposal.kind])
 const dayLabel = computed(() => props.dayLabels[props.proposal.dayId] ?? "This day")
 const trip = computed(() => ({ dayLabels: props.dayLabels, mustRespect: props.mustRespect }))
 
-const keys = computed(() => proposalRowKeys(props.proposal))
-const pickable = computed(() => keys.value.length > 1)
-const chosenKeys = computed(() => tickedKeys(props.proposal, props.day, props.ticked))
-
-const full = computed(() => describeProposal(props.proposal, props.day, dayLabel.value, trip.value))
-const chosen = computed(() => {
-  const trimmed = trimProposal(props.proposal, chosenKeys.value)
-  return trimmed ? describeProposal(trimmed, props.day, dayLabel.value, trip.value) : full.value
-})
-const noneTicked = computed(
-  () => pickable.value && full.value.applicable && chosenKeys.value.length === 0,
-)
-const applicable = computed(() => canApply(props.proposal, props.day, trip.value, props.ticked))
-
-const applyLabel = computed(() => {
-  if (props.state === "applying") return "Applying…"
-  return noneTicked.value ? "Choose at least one" : chosen.value.applyLabel
-})
+const { keys, pickable, chosenKeys, full, chosen, noneTicked, applicable, applyLabel, toggle } =
+  useProposalChoice(
+    () => ({
+      proposal: props.proposal,
+      day: props.day,
+      dayLabel: dayLabel.value,
+      trip: trip.value,
+      ticked: props.ticked,
+      applying: props.state === "applying",
+    }),
+    (next) => emit("tick", next),
+  )
 
 const appliedText = computed(() =>
   appliedProposalText(
@@ -112,15 +100,6 @@ async function closeChoices() {
 function explain() {
   choosing.value = false
   emit("explain")
-}
-
-function toggle(key: string) {
-  const now = new Set(chosenKeys.value)
-  if (!now.delete(key)) now.add(key)
-  emit(
-    "tick",
-    keys.value.filter((k) => now.has(k)),
-  )
 }
 </script>
 
@@ -163,48 +142,25 @@ function toggle(key: string) {
         <!-- A lapsed card keeps its headline and reason only: its rows would
              compare against a day it never saw. -->
         <template v-if="!lapsed">
-          <ul
+          <ProposalRows
             v-if="full.rows.length"
-            class="mt-2 flex list-none flex-col p-0 text-sm"
-            :class="!pickable && 'gap-1.5'"
-          >
-            <li v-for="(row, i) in full.rows" :key="row.id ?? i">
-              <component
-                :is="pickable && !row.gone ? 'label' : 'div'"
-                class="flex items-start gap-3"
-                :class="pickable && ['min-h-11 py-2.5', !row.gone && 'cursor-pointer']"
-              >
-                <input
-                  v-if="pickable"
-                  type="checkbox"
-                  class="focus-ring mt-0.5 h-5 w-5 shrink-0 accent-(--color-cta)"
-                  :class="row.gone && 'invisible'"
-                  :checked="chosenKeys.includes(keys[i]!)"
-                  :disabled="row.gone || state === 'applying'"
-                  @change="toggle(keys[i]!)"
-                />
-                <span
-                  class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3"
-                  :class="
-                    row.gone || (pickable && !chosenKeys.includes(keys[i]!))
-                      ? 'text-sand-600'
-                      : 'text-sand-900'
-                  "
-                >
-                  <span class="min-w-0 break-words" :class="row.gone && 'line-through'">
-                    {{ row.name }}
-                  </span>
-                  <span class="text-sand-600">{{ row.detail }}</span>
-                </span>
-              </component>
-            </li>
-          </ul>
+            class="mt-2"
+            :rows="full.rows"
+            :keys="keys"
+            :chosen-keys="chosenKeys"
+            :pickable="pickable"
+            :disabled="state === 'applying'"
+            @toggle="toggle"
+          />
           <p v-if="chosen.note" class="mt-2 break-words text-sm text-sand-600">{{ chosen.note }}</p>
           <p v-if="chosen.keeps && !noneTicked" class="mt-2 text-sm text-sand-600">
             {{ chosen.keeps }}
           </p>
         </template>
-        <p v-if="proposal.summary" class="mt-2 text-sm leading-snug text-sand-700">
+        <p
+          v-if="proposal.summary && !proposal.draft"
+          class="mt-2 text-sm leading-snug text-sand-700"
+        >
           <span class="font-medium text-sand-900">Why</span> {{ proposal.summary }}
         </p>
         <!-- Shown rather than hidden: the traveler should see what was

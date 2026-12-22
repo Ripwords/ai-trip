@@ -32,6 +32,16 @@ describe("rivalOf", () => {
     expect(rivalOf(remove("a", "ueno"), remove("b", "ueno", "d2"))).toBe(false)
   })
 
+  it("pairs two drafts for a day, but never a draft with a chat suggestion", () => {
+    const draft = (id: string, time: string, dayId?: string) => ({
+      ...add(id, time, dayId),
+      draft: true,
+    })
+    expect(rivalOf(draft("a", "10:00"), draft("b", "19:00"))).toBe(true)
+    expect(rivalOf(draft("a", "10:00"), draft("b", "10:00", "d2"))).toBe(false)
+    expect(rivalOf(draft("a", "19:00"), add("b", "19:00"))).toBe(false)
+  })
+
   it("pairs two additions in the same hour", () => {
     expect(rivalOf(add("a", "19:00"), add("b", "19:30"))).toBe(true)
     expect(rivalOf(add("a", "19:00"), add("b", "20:00"))).toBe(false)

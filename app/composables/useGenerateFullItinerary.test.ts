@@ -103,7 +103,7 @@ beforeEach(() => {
       if (opts.method === "DELETE") return { cancelled: true }
       return stateResponse(null)
     }
-    return { ok: true }
+    return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
   }
 })
 
@@ -165,7 +165,7 @@ describe("useGenerateFullItinerary", () => {
         }
         return stateResponse(null, 2)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, noticeMessage } = useGenerateFullItinerary("t1")
     await run(days, 2) // 2 empty days need 3 prompts; only 2 left
@@ -187,7 +187,7 @@ describe("useGenerateFullItinerary", () => {
         if (opts.method === "POST") return startResponse({ mode: "generic", outline: null })
         return stateResponse(null)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, noticeMessage, errorMessage } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), true)
@@ -207,7 +207,7 @@ describe("useGenerateFullItinerary", () => {
         }
         return stateResponse(null)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, noticeMessage, errorMessage } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), true)
@@ -228,7 +228,7 @@ describe("useGenerateFullItinerary", () => {
         d1Attempts++
         if (d1Attempts === 1) throw httpError(400)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, errorMessage } = useGenerateFullItinerary("t1")
     await run(days, 10)
@@ -246,7 +246,7 @@ describe("useGenerateFullItinerary", () => {
         return stateResponse(null)
       }
       if (url.endsWith("/days/d1/ai")) throw httpError(502)
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, errorMessage, running } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), true)
@@ -259,38 +259,23 @@ describe("useGenerateFullItinerary", () => {
     assert.equal(running.value, false)
   })
 
-  it("collects the stops each day added, including after a day fails", async () => {
-    fetchImpl = async (url, opts) => {
-      if (isRunUrl(url)) {
-        if (opts.method === "POST") return startResponse()
-        return stateResponse(null)
-      }
-      if (url.endsWith("/days/d3/ai")) throw httpError(502)
-      return { addedIds: ["n1", "n2"] }
+  it("hands over each day's draft as it arrives, including after a day fails", async () => {
+    fetchImpl = async (url) => {
+      if (url.endsWith("/generation-run")) return startResponse()
+      if (url.endsWith("/days/d3/ai")) throw Object.assign(new Error("x"), { statusCode: 502 })
+      return { message: "2 stops", messageId: "m1", proposal: { id: "p1" } }
     }
-    const { run, added } = useGenerateFullItinerary("t1")
-    assert.equal(await run(days, 10), true)
-    assert.deepEqual(added.value, { ids: ["n1", "n2"], dayIds: ["d1"] })
-  })
-
-  it("keeps earlier stops when a second run adds more, until cleared", async () => {
-    let n = 0
-    fetchImpl = async (url, opts) => {
-      if (isRunUrl(url)) return opts.method === "POST" ? startResponse() : stateResponse(null)
-      return { addedIds: [`n${++n}`] }
-    }
-    const { run, added, clearAdded } = useGenerateFullItinerary("t1")
-    await run(days, 10)
-    await run(days, 10)
-    assert.deepEqual(added.value, { ids: ["n1", "n2", "n3", "n4"], dayIds: ["d1", "d3"] })
-    clearAdded()
-    assert.deepEqual(added.value, { ids: [], dayIds: [] })
+    const drafts: unknown[] = []
+    const { run } = useGenerateFullItinerary("t1", { onDraft: (d) => drafts.push(d) })
+    await run(days, 50)
+    assert.deepEqual(drafts, [{ message: "2 stops", messageId: "m1", proposal: { id: "p1" } }])
   })
 
   it("does not count a credit for a day where nothing fit", async () => {
     fetchImpl = async (url, opts) => {
       if (isRunUrl(url)) return opts.method === "POST" ? startResponse() : stateResponse(null)
-      return { addedIds: url.endsWith("/days/d1/ai") ? [] : ["n1"] }
+      const nothing = url.endsWith("/days/d1/ai")
+      return { proposal: nothing ? null : { id: "p1" }, messageId: nothing ? null : "m1" }
     }
     const { run, creditsSpent } = useGenerateFullItinerary("t1")
     await run(days, 10)
@@ -305,7 +290,7 @@ describe("useGenerateFullItinerary", () => {
         return stateResponse(null)
       }
       if (url.endsWith("/days/d1/ai")) throw httpError(409)
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, errorMessage, creditsSpent } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), true)
@@ -327,7 +312,7 @@ describe("useGenerateFullItinerary", () => {
         }
         return stateResponse(null)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run } = useGenerateFullItinerary("t1")
     await run(
@@ -355,7 +340,7 @@ describe("useGenerateFullItinerary", () => {
         }
         return stateResponse(null)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     await state.run(days, 10)
     assert.equal(totalDuringStart, 2)
@@ -370,7 +355,7 @@ describe("useGenerateFullItinerary", () => {
         return stateResponse(null)
       }
       labels.push(state.currentDayLabel.value)
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     await state.run(days, 10)
     assert.equal(state.totalDays.value, 2)
@@ -383,7 +368,7 @@ describe("useGenerateFullItinerary", () => {
         if (opts.method === "POST") throw httpError(429)
         return stateResponse(null)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, errorMessage, running } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), false)
@@ -416,7 +401,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
         }
         return stateResponse(interrupted, 8)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 8), true)
@@ -441,7 +426,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
         return stateResponse(interrupted, creditsLeft)
       }
       creditsLeft -= 1
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, creditsSpent, creditsRemaining } = useGenerateFullItinerary("t1")
     await run(days, 8)
@@ -460,7 +445,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
   it("reports a resumable run to the caller without spending anything", async () => {
     fetchImpl = async (url, opts) => {
       if (isRunUrl(url) && opts.method !== "POST") return stateResponse(interrupted, 8)
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { loadRunState, resumableDays, creditsRemaining } = useGenerateFullItinerary("t1")
     await loadRunState()
@@ -476,7 +461,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
         if (opts.method === "POST") return startResponse()
         return stateResponse(spent, 10)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, resumableDays } = useGenerateFullItinerary("t1")
     await run(days, 10)
@@ -491,7 +476,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
         if (opts.method === "DELETE") return { cancelled: true, runId: "run-1" }
         return stateResponse(interrupted, 8)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { loadRunState, discardRun, resumableDays } = useGenerateFullItinerary("t1")
     await loadRunState()
@@ -507,7 +492,7 @@ describe("useGenerateFullItinerary resuming an interrupted run", () => {
         if (opts.method === "POST") return startResponse()
         throw httpError(500)
       }
-      return { ok: true }
+      return { proposal: { id: "p1" }, messageId: "m1", message: "Drafted" }
     }
     const { run, resumableDays } = useGenerateFullItinerary("t1")
     assert.equal(await run(days, 10), true)

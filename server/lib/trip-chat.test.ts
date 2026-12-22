@@ -13,6 +13,7 @@ const {
   clearChatThread,
   loadChatHistory,
   persistChatTurn,
+  persistDraft,
   recordProposalState,
   resolveProposalStates,
 } = await import("./trip-chat")
@@ -737,6 +738,43 @@ describe("recordProposalState", () => {
       },
     )
     assert.deepEqual(states["p-r"], { state: "pending", superseded: false })
+  })
+
+  it("keeps a day draft open after the day changes, until the day itself is gone", () => {
+    const draft = {
+      id: "p-d",
+      dayId: DAY_2,
+      summary: "Fill",
+      draft: true,
+      kind: "add-activities" as const,
+      payload: { activities: [] },
+    }
+    const at = (dayVersions: Record<string, Date>) =>
+      resolveProposalStates([draft], {}, { dayVersions, proposedAt: new Date(1_000_000) })["p-d"]
+    assert.deepEqual(at({ [DAY_2]: new Date(2_000_000) }), { state: "pending", superseded: false })
+    assert.deepEqual(at({}), { state: "pending", superseded: true })
+  })
+
+  it("stores a draft as one assistant message whose id comes back", async () => {
+    const store = new FakeStore()
+    const id = await persistDraft(
+      { tripId: TRIP, userId: ALICE, content: "2 stops suggested", proposals: PROPOSALS },
+      store,
+    )
+    assert.equal(store.rows.length, 1)
+    assert.equal(store.rows[0]?.id, id)
+    assert.equal(store.rows[0]?.role, "assistant")
+    assert.deepEqual(store.rows[0]?.proposals, PROPOSALS)
+  })
+
+  it("throws when a draft can't be stored, so it is never charged for", async () => {
+    const store = new FakeStore()
+    store.insertMessages = async () => {
+      throw new Error("db down")
+    }
+    await assert.rejects(
+      persistDraft({ tripId: TRIP, userId: ALICE, content: "x", proposals: PROPOSALS }, store),
+    )
   })
 
   it("records dismissed", async () => {

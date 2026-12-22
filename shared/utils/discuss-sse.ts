@@ -62,7 +62,7 @@ type ProposalBase = {
 export type Proposal =
   | (ProposalBase & {
       kind: "add-activities"
-      payload: { activities: { name: string; suggestedTime?: string }[] }
+      payload: { activities: { name: string; type?: string; suggestedTime?: string }[] }
     })
   | (ProposalBase & { kind: "remove-activities"; payload: { activityIds: string[] } })
   | (ProposalBase & {

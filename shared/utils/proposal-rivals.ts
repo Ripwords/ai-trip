@@ -28,6 +28,8 @@ function hoursAdded(p: Proposal): string[] {
 /** Whether two cards answer the same question, so only one of them should stay open. */
 export function rivalOf(a: Proposal, b: Proposal): boolean {
   if (a.dayId !== b.dayId || a.kind === "remember" || b.kind === "remember") return false
+  // A draft fits itself around the day when it is added, so only a newer draft replaces it.
+  if (a.draft || b.draft) return a.draft === b.draft
   if (a.kind === "set-accommodation" && b.kind === "set-accommodation") return true
   const stops = new Set(stopsTouched(a))
   const hours = new Set(hoursAdded(a))

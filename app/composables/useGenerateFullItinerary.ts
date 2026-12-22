@@ -3,6 +3,7 @@ import type {
   GenerationRunStartResponse,
   GenerationRunStateResponse,
 } from "#shared/utils/generation-run-contract"
+import type { Proposal } from "#shared/utils/discuss-sse"
 import { planGenerationRun } from "../utils/generation-plan"
 import { buildDayPromptFromOutline, type OutlineDayEntry } from "../utils/outline-prompt"
 
@@ -24,7 +25,22 @@ function statusOf(e: unknown): number | undefined {
   return undefined
 }
 
-export function useGenerateFullItinerary(tripId: string) {
+export interface ArrivedDraft {
+  proposal: Proposal
+  messageId: string
+  message: string
+}
+
+export interface DayDraftResponse {
+  message: string
+  proposal: Proposal | null
+  messageId: string | null
+}
+
+export function useGenerateFullItinerary(
+  tripId: string,
+  options: { onDraft?: (draft: ArrivedDraft) => void } = {},
+) {
   const { confirm } = useConfirm()
 
   const running = ref(false)
@@ -40,24 +56,14 @@ export function useGenerateFullItinerary(tripId: string) {
   /** Days a previous, interrupted run still has left. Zero when there is none. */
   const resumableDays = ref(0)
 
-  /** Stops Generate added since the page opened, so one Undo can remove exactly those. */
-  const added = ref<{ ids: string[]; dayIds: string[] }>({ ids: [], dayIds: [] })
-
-  function clearAdded() {
-    added.value = { ids: [], dayIds: [] }
-  }
-
   async function generateDay(dayId: string, prompt: string, runId: string): Promise<void> {
-    const { addedIds } = await $fetch<{ addedIds?: string[] }>(
+    const { proposal, messageId, message } = await $fetch<DayDraftResponse>(
       `/api/trips/${tripId}/days/${dayId}/ai`,
       { method: "POST", body: { prompt, intent: "fill_gaps", runId } },
     )
-    if (addedIds?.length) {
-      const { ids, dayIds } = added.value
-      added.value = { ids: [...ids, ...addedIds], dayIds: [...new Set([...dayIds, dayId])] }
-    }
     // Nothing fit, so the server gave the credit back.
-    if (addedIds?.length === 0) return
+    if (!proposal || !messageId) return
+    options.onDraft?.({ proposal, messageId, message })
     creditsSpent.value += 1
     if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
   }
@@ -203,8 +209,6 @@ export function useGenerateFullItinerary(tripId: string) {
     run,
     loadRunState,
     discardRun,
-    added,
-    clearAdded,
     running,
     currentDayIndex,
     totalDays,

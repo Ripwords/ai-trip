@@ -96,6 +96,48 @@ describe("swap, move and remember on a real trip", { skip: !RUN }, () => {
     return rows.map((r) => `${r.name} ${r.suggestedTime}`)
   }
 
+  function applyDraft(name: string, suggestedTime: string, alsoNamed: string[] = []) {
+    const stops = [name, ...alsoNamed].map((n) => ({
+      ...yoyogi(suggestedTime),
+      name: n,
+      placeId: undefined,
+    }))
+    return applyProposal(
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        kind: "add-activities",
+        dayId: dayOne,
+        summary: "x",
+        draft: true,
+        payload: { activities: stops },
+      } as unknown as Parameters<typeof applyProposal>[0],
+      {
+        tripId,
+        dayId: dayOne,
+        userId,
+        transportMode: "driving",
+        currencyCode: "USD",
+        placeDeps: {
+          getPlaceDetails: async () => null,
+          searchPlace: async (query: string) => [
+            {
+              placeId: `id-${stops.find((s) => query.includes(s.name))?.name}`,
+              name: stops.find((s) => query.includes(s.name))?.name ?? name,
+              address: "Shibuya",
+              lat: 35.67,
+              lng: 139.69,
+              rating: null,
+              priceLevel: null,
+              openingHours: [],
+              photos: [],
+              types: ["park"],
+            },
+          ],
+        } as unknown as Parameters<typeof applyProposal>[1]["placeDeps"],
+      },
+    )
+  }
+
   function apply(kind: string, payload: object, found = true) {
     const place = {
       placeId: "yoyogi",
@@ -143,6 +185,48 @@ describe("swap, move and remember on a real trip", { skip: !RUN }, () => {
     costEstimate: 0,
     tags: [],
     placeId: "yoyogi",
+  })
+
+  it("fits a draft around the stops there now, moving none of them", async () => {
+    await applyDraft("Late idea", "12:00")
+    const now = await stopsOn(dayOne)
+    assert.equal(now.length, 4)
+    assert.deepEqual(
+      now.filter((s) => !s.startsWith("Late idea")),
+      ["a 09:00", "b 12:00", "pin 15:00"],
+    )
+    const at = now.find((s) => s.startsWith("Late idea"))?.slice(-5) ?? ""
+    assert.notEqual(at, "12:00")
+    assert.deepEqual(
+      now.map((s) => s.slice(-5)),
+      now.map((s) => s.slice(-5)).toSorted(),
+    )
+  })
+
+  it("adds a draft once, however many times it lands", async () => {
+    const results = await Promise.allSettled([
+      applyDraft("Once", "10:30"),
+      applyDraft("Once", "10:30"),
+    ])
+    assert.equal((await stopsOn(dayOne)).filter((s) => s.startsWith("Once")).length, 1)
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1)
+    await assert.rejects(applyDraft("Once", "10:30"), {
+      statusCode: 409,
+      message: "Those stops are already on this day.",
+    })
+  })
+
+  it("says which drafted stops were already there", async () => {
+    await db.delete(activities).where(eq(activities.itineraryDayId, dayOne))
+    await applyDraft("Once", "10:30")
+    const result = await applyDraft("Once", "10:30", ["New one"])
+    assert.equal(result.message, "Added 1 stop. Already on this day: Once.")
+  })
+
+  it("adds a draft once to an empty day too", async () => {
+    await db.delete(activities).where(eq(activities.itineraryDayId, dayOne))
+    await Promise.allSettled([applyDraft("Once", "10:30"), applyDraft("Once", "10:30")])
+    assert.deepEqual(await stopsOn(dayOne), ["Once 10:30"])
   })
 
   it("puts the new stop exactly where the old one was", async () => {

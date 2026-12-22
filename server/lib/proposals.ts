@@ -13,6 +13,7 @@ import {
   type PlaceArea,
 } from "./enrich"
 import { guardCostEstimate } from "./cost-guard"
+import { planFill } from "./fill-slots"
 import { assertUnpinned, lockDayStops } from "./pins"
 import { computeAndSaveSegments } from "./segments"
 import { moveActivity } from "./move-activity"
@@ -368,6 +369,87 @@ function newStopValues(
   }
 }
 
+/**
+ * Adds a day draft around whatever is on the day at this moment. The day stays
+ * locked throughout, so a second tap finds the stops there and adds nothing.
+ */
+async function addDraftedStops(
+  located: EnrichedActivity[],
+  ctx: ApplyContext,
+): Promise<{ added: number; skippedNames: string[]; duplicateNames: string[] }> {
+  const costs = new Map(
+    await Promise.all(
+      located.map(
+        async (a) =>
+          [
+            a,
+            await guardCostEstimate({
+              costEstimate: a.costEstimate,
+              type: a.type,
+              placeId: a.placeId,
+              currencyCode: ctx.currencyCode,
+            }),
+          ] as const,
+      ),
+    ),
+  )
+  return db.transaction(async (tx) => {
+    // Stops before the day row, the order every other edit takes them in. The
+    // day row is what makes two taps on an empty day wait for each other.
+    await lockDayStops(tx, ctx.dayId)
+    const [day] = await tx
+      .select({ date: itineraryDays.date })
+      .from(itineraryDays)
+      .where(eq(itineraryDays.id, ctx.dayId))
+      .for("update")
+    if (!day) throw createError({ statusCode: 404, message: "Day not found" })
+    const current = await tx.query.activities.findMany({
+      where: eq(activities.itineraryDayId, ctx.dayId),
+      orderBy: [asc(activities.sortOrder)],
+    })
+    const { fresh, duplicates } = filterDuplicateActivities(located, current)
+    if (fresh.length === 0) {
+      throw createError({ statusCode: 409, message: "Those stops are already on this day." })
+    }
+    const plan: ReturnType<typeof planFill> =
+      current.length > 0
+        ? planFill({ date: day.date, existing: current, suggestions: fresh })
+        : {
+            inserts: fresh.map((a, index) => ({ index, suggestedTime: a.suggestedTime })),
+            order: fresh.map((_, insert) => ({ insert })),
+            skippedNames: [],
+          }
+    if (plan.inserts.length === 0) {
+      throw createError({
+        statusCode: 409,
+        message: "There is no room for these on the day any more. Nothing was added.",
+      })
+    }
+    const timeOf = new Map(plan.inserts.map((p) => [p.index, p.suggestedTime]))
+    const positions = plan.order.map((entry, sortOrder) => ({ entry, sortOrder }))
+    const values = positions.flatMap(({ entry, sortOrder }) => {
+      if (!("insert" in entry)) return []
+      const stop = fresh[entry.insert]
+      const suggestedTime = timeOf.get(entry.insert)
+      if (!stop || !suggestedTime) return []
+      return [
+        newStopValues({ ...stop, suggestedTime }, ctx.dayId, sortOrder, costs.get(stop) ?? null),
+      ]
+    })
+    await tx.insert(activities).values(values)
+    const placeOf = new Map(current.map((a) => [a.id, a.sortOrder]))
+    for (const { entry, sortOrder } of positions) {
+      if (!("id" in entry) || placeOf.get(entry.id) === sortOrder) continue
+      await tx.update(activities).set({ sortOrder }).where(eq(activities.id, entry.id))
+    }
+    return {
+      added: values.length,
+      skippedNames: plan.skippedNames,
+      duplicateNames: duplicates.map((a) => a.name),
+    }
+  })
+}
+
 export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Promise<ApplyResult> {
   if (proposal.dayId !== ctx.dayId) {
     throw createError({ statusCode: 400, message: "Proposal dayId mismatch with route" })
@@ -434,6 +516,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
       let unlocated: { name: string }[] = []
       let locatedCount = 0
       let skippedDuplicates = 0
+      let drafted: EnrichedActivity[] = []
       try {
         const enriched = await enrichItinerary(
           {
@@ -451,7 +534,9 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
         console.log(
           `[apply:add] dayId=${ctx.dayId} input=${proposal.payload.activities.length} withPlaceId=${proposal.payload.activities.filter((a) => a.placeId).length} located=${located.length} unlocated=${unlocated.length}`,
         )
-        if (located.length > 0) {
+        if (proposal.draft) {
+          drafted = located
+        } else if (located.length > 0) {
           const current = await db.query.activities.findMany({
             where: eq(activities.itineraryDayId, ctx.dayId),
             orderBy: [asc(activities.sortOrder)],
@@ -521,6 +606,23 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
           statusCode: 422,
           message: `Couldn't locate ${unlocated.length === 1 ? "that place" : "any of those places"} on Google Maps. Try a more specific name.`,
         })
+      }
+      if (proposal.draft) {
+        const result = await addDraftedStops(drafted, ctx)
+        added = result.added
+        message = [
+          `Added ${added} stop${added === 1 ? "" : "s"}.`,
+          ...(result.skippedNames.length > 0
+            ? [`No room for ${result.skippedNames.join(", ")}.`]
+            : []),
+          ...(result.duplicateNames.length > 0
+            ? [`Already on this day: ${result.duplicateNames.join(", ")}.`]
+            : []),
+          ...(unlocated.length > 0
+            ? [`Couldn't find ${unlocated.map((a) => a.name).join(", ")} on Google Maps.`]
+            : []),
+        ].join(" ")
+        break
       }
       message =
         unlocated.length > 0

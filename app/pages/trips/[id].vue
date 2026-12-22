@@ -14,7 +14,9 @@ import {
   isUpcomingFlight,
   type OrderableFlight,
 } from "#shared/utils/flight-order"
+import { latestDrafts, type DayDraft as WaitingDraft } from "#shared/utils/day-drafts"
 import type { DiscussSseEvent } from "#shared/utils/discuss-sse"
+import type { ArrivedDraft, DayDraftResponse } from "~/composables/useGenerateFullItinerary"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 import type { ExpenseListParams } from "#shared/utils/expense-list"
 
@@ -828,10 +830,7 @@ const {
   currentDayLabel: generatingDayLabel,
   errorMessage: generateErrorMessage,
   noticeMessage: generateNoticeMessage,
-  added: generatedStops,
-  clearAdded: clearGeneratedStops,
-  discardRun: discardGenerationRun,
-} = useGenerateFullItinerary(tripId)
+} = useGenerateFullItinerary(tripId, { onDraft: pushDraft })
 
 async function refreshAiUsage() {
   try {
@@ -1267,10 +1266,11 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
   // A card can target a day other than the one on screen, and the change
   // would otherwise look like it did nothing.
   if (!changed.includes(activeDayId.value ?? "")) activeDayId.value = proposal.dayId
-  toastWithAction(
-    res.enrichmentFailures > 0 ? (res.message ?? "Some places couldn't be located.") : text,
-    { label: "Undo", onClick: () => handleUndoProposal(proposal) },
-  )
+  const partial = res.enrichmentFailures > 0 || proposal.draft
+  toastWithAction(partial ? (res.message ?? text) : text, {
+    label: "Undo",
+    onClick: () => handleUndoProposal(proposal),
+  })
 }
 
 async function handleUndoProposal(proposal: Proposal) {
@@ -1436,9 +1436,8 @@ async function handleQuickFillGaps() {
   if (!activeDay.value) return
   const dayId = activeDay.value.id
   aiMutating.value = true
-  let content: string
   try {
-    const data = await $fetch<{ message: string; addedIds: string[] }>(
+    const { message, proposal, messageId } = await $fetch<DayDraftResponse>(
       `/api/trips/${tripId}/days/${dayId}/ai`,
       {
         method: "POST",
@@ -1449,59 +1448,83 @@ async function handleQuickFillGaps() {
         },
       },
     )
-    content = data.message
-    await refresh()
-    if (data.addedIds.length > 0) {
-      toastWithAction(content, { label: "Undo", onClick: () => undoFill(data.addedIds) })
+    if (proposal && messageId) {
+      pushDraft({ message, proposal, messageId })
     } else {
-      toastInfo(content)
+      toastInfo(message)
+      pushSystemMessage(message)
     }
   } catch (e: unknown) {
     const err = e as { data?: { message?: string } }
-    content = humanMessage(err.data?.message, "Couldn't fill this day. Please try again.")
-    toastError(content)
+    const message = humanMessage(err.data?.message, "Couldn't fill this day. Please try again.")
+    toastError(message)
+    pushSystemMessage(message)
   } finally {
     aiMutating.value = false
     await refreshAiUsage()
   }
+}
+
+function pushSystemMessage(content: string) {
   aiMessages.value = [
     ...aiMessages.value,
     { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
   ]
 }
 
-/** Removes exactly the stops the AI added. Everything else on the plan stays as it is now. */
-async function removeAddedStops(activityIds: string[]): Promise<boolean> {
-  try {
-    await $fetch(`/api/trips/${tripId}/activities/remove-added`, {
-      method: "POST",
-      body: { activityIds },
-    })
-    await refresh()
-    return true
-  } catch {
-    toastError("Couldn't undo. Please try again.")
-    return false
-  }
+function pushDraft({ message, proposal, messageId }: ArrivedDraft) {
+  aiMessages.value = [
+    ...aiMessages.value,
+    {
+      id: makeMessageId(),
+      serverId: messageId,
+      role: "assistant",
+      content: message,
+      proposals: [proposal],
+      timestamp: Date.now(),
+    },
+  ]
 }
 
-async function undoFill(activityIds: string[]) {
-  if (await removeAddedStops(activityIds)) toastSuccess("Added stops removed.")
+const dayDrafts = computed(() => latestDrafts(aiMessages.value))
+const activeDraft = computed(() => dayDrafts.value.get(activeDayId.value ?? ""))
+const activeDraftApplying = computed(() => {
+  const draft = activeDraft.value
+  const message = aiMessages.value.find((m) => m.id === draft?.messageId)
+  return message?.proposalStates?.[draft?.proposal.id ?? ""] === "applying"
+})
+
+/** The draft panel is gone once answered, so focus goes to the day it was on. */
+async function focusDay() {
+  await nextTick()
+  dayPanelRef.value?.focus({ preventScroll: true })
 }
 
-const undoingGenerated = ref(false)
+async function handleAddDraft({ messageId, proposal }: WaitingDraft) {
+  await handleAiApplyProposal(messageId, proposal)
+  if (!activeDraft.value) await focusDay()
+}
 
-async function handleUndoGenerated() {
-  undoingGenerated.value = true
-  try {
-    if (!(await removeAddedStops(generatedStops.value.ids))) return
-    clearGeneratedStops()
-    toastSuccess("Generated stops removed.")
-    // The stops are already gone, so a run that can't be closed isn't a failed undo.
-    await discardGenerationRun().catch(() => {})
-  } finally {
-    undoingGenerated.value = false
-  }
+const DISCARD_UNDO_MS = 8000
+
+/** Kept from the server until Undo runs out, so a mis-tap never costs a paid draft. */
+function handleDiscardDraft({ messageId, proposal }: WaitingDraft) {
+  setProposalState(messageId, proposal.id, "dismissed")
+  const save = setTimeout(() => void persistDismissal(messageId, proposal.id), DISCARD_UNDO_MS)
+  toastWithAction(
+    `Suggestions for ${dayLabels.value[proposal.dayId] ?? "the day"} discarded.`,
+    {
+      label: "Undo",
+      onClick: () => {
+        clearTimeout(save)
+        setProposalState(messageId, proposal.id, "pending")
+        void focusDay()
+      },
+    },
+    "success",
+    DISCARD_UNDO_MS,
+  )
+  void focusDay()
 }
 
 // "Optimize route" is a canned chat turn, not a separate one-click mutation, so
@@ -1519,26 +1542,21 @@ async function handleQuickOptimizeRoute() {
 
 async function handleGenerateFullItinerary() {
   aiMutating.value = true
-  const say = (content: string) => {
-    aiMessages.value = [
-      ...aiMessages.value,
-      { id: makeMessageId(), role: "system", content, timestamp: Date.now() },
-    ]
-  }
   try {
-    const didRun = await runFullItinerary(sortedDays.value, aiUsage.value?.remaining ?? undefined)
+    const undrafted = sortedDays.value.filter((d) => !dayDrafts.value.has(d.id))
+    const didRun = await runFullItinerary(undrafted, aiUsage.value?.remaining ?? undefined)
     if (generateErrorMessage.value) toastError(generateErrorMessage.value)
     if (!didRun) return
 
-    if (generateNoticeMessage.value) say(generateNoticeMessage.value)
-    say(generateErrorMessage.value || "Generated full itinerary.")
+    if (generateNoticeMessage.value) pushSystemMessage(generateNoticeMessage.value)
+    pushSystemMessage(
+      generateErrorMessage.value || "Your days are drafted. Open each one and keep what you like.",
+    )
   } catch {
     const message = "Couldn't finish generating. Please try again."
-    say(message)
+    pushSystemMessage(message)
     toastError(message)
   } finally {
-    // Days are saved one by one, so a run that stopped early still changed the plan.
-    if (generatedStops.value.ids.length > 0) await refresh()
     aiMutating.value = false
     await refreshAiUsage()
   }
@@ -2239,7 +2257,12 @@ function findDayForActivity(activityId: string): string | null {
         />
 
         <!-- Active day content -->
-        <div v-if="activeDay" ref="dayPanelRef" class="mt-3 scroll-mt-20">
+        <div
+          v-if="activeDay"
+          ref="dayPanelRef"
+          tabindex="-1"
+          class="mt-3 scroll-mt-20 focus:outline-none"
+        >
           <DayHeading
             v-model:view="dayView"
             :day="activeDay"
@@ -2253,14 +2276,18 @@ function findDayForActivity(activityId: string): string | null {
           <div class="mt-3 lg:flex lg:gap-6">
             <!-- Left: stay, stops, notes, saved ideas -->
             <div class="min-w-0 flex-1 space-y-4 lg:block" :class="{ hidden: dayView === 'map' }">
-              <GeneratedStopsBar
-                v-if="generatedStops.ids.length > 0 && !generatingItinerary"
-                :stops="generatedStops.ids.length"
-                :days="generatedStops.dayIds.length"
-                :undoing="undoingGenerated"
+              <DayDraft
+                v-if="activeDraft && !isViewer"
+                :key="activeDraft.proposal.id"
+                :proposal="activeDraft.proposal"
+                :day="activeDay"
+                :day-label="dayLabels[activeDay.id] ?? 'this day'"
+                :ticked="proposalTicks[activeDraft.proposal.id]"
+                :applying="activeDraftApplying"
                 :locked="aiMutating"
-                @undo="handleUndoGenerated"
-                @keep="clearGeneratedStops"
+                @add="handleAddDraft(activeDraft)"
+                @discard="handleDiscardDraft(activeDraft)"
+                @tick="proposalTicks = { ...proposalTicks, [activeDraft.proposal.id]: $event }"
               />
 
               <!-- Accommodation (hidden for viewers) -->
@@ -2369,10 +2396,15 @@ function findDayForActivity(activityId: string): string | null {
                 @refresh="handleIdeasRefresh"
               />
 
-              <!-- Leaves room on its right for the AI button, which floats there below lg. -->
+              <!-- Leaves room on its right for the AI button, which floats there below lg.
+                   Floating it over a waiting draft would cover the draft's own buttons. -->
               <div
                 v-if="!isViewer && activeDay.activities.length && !stayEditorOpen"
-                class="sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 mr-14 sm:bottom-6 lg:mr-0"
+                class="mr-14 lg:mr-0"
+                :class="
+                  !activeDraft &&
+                  'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 sm:bottom-6'
+                "
               >
                 <button
                   type="button"

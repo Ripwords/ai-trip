@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { DISMISS_REASONS, type DismissReason } from "../../shared/utils/dismiss-reasons"
 import { and, desc, eq, notInArray, sql } from "drizzle-orm"
 import { db } from "../db"
@@ -242,9 +243,12 @@ export function resolveProposalStates(
     // milliseconds. The applied branch above, where a millisecond decides
     // whether Undo is offered, deliberately compares two values of the SAME
     // column instead.
+    // A day draft is the exception: adding it fits it around whatever is there.
+    const outlivesEdits = p.draft === true && p.kind === "add-activities"
     out[p.id] = {
       state,
-      superseded: !dayVersion || dayVersion.getTime() > ctx.proposedAt.getTime(),
+      superseded:
+        !dayVersion || (!outlivesEdits && dayVersion.getTime() > ctx.proposedAt.getTime()),
     }
   }
   return out
@@ -377,6 +381,34 @@ export type PersistResult =
 
 function clamp(text: string): string {
   return text.length > CHAT_MESSAGE_MAX_CHARS ? text.slice(0, CHAT_MESSAGE_MAX_CHARS) : text
+}
+
+/**
+ * Stores a suggestion that no question asked for. Unlike a chat turn it throws
+ * when it can't: a draft nobody can find again must not be paid for.
+ */
+export async function persistDraft(
+  draft: { tripId: string; userId: string; content: string; proposals: Proposal[] },
+  store: ChatStore = dbChatStore,
+): Promise<string> {
+  const id = randomUUID()
+  await store.insertMessages([
+    {
+      id,
+      tripId: draft.tripId,
+      userId: draft.userId,
+      role: "assistant",
+      content: clamp(draft.content),
+      toolCallSummary: [],
+      proposals: draft.proposals,
+      proposalStates: {},
+      createdAt: new Date(),
+    },
+  ])
+  await store
+    .pruneThread(draft.tripId, draft.userId, CHAT_HISTORY_LIMIT)
+    .catch((e: unknown) => console.error("[trip-chat] failed to prune after a draft:", e))
+  return id
 }
 
 /**

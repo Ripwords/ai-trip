@@ -1,12 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import {
-  additionsOnly,
-  fillMessage,
-  planFill,
-  placeNewStops,
-  type ExistingStop,
-  type NewStop,
-} from "./fill-slots"
+import { fillMessage, planFill, placeNewStops, type ExistingStop, type NewStop } from "./fill-slots"
 
 const at = (h: number, m = 0) => h * 60 + m
 const stop = (o: Partial<ExistingStop> & { startMinutes: number | null }): ExistingStop => ({
@@ -164,45 +157,26 @@ describe("planFill", () => {
   })
 })
 
-describe("additionsOnly", () => {
-  it("drops everything the model wants to do to existing stops", () => {
-    const only = additionsOnly({
-      message: "Added 1 activity",
-      newActivities: [{ name: "Lunch" }],
-      removals: [{ name: "Museum", reason: "far" }],
-      updates: [{ name: "Museum", suggestedTime: "10:00" }],
-      orderedActivities: [{ id: "a", name: "Museum", suggestedTime: "10:00" }],
-      shouldOptimize: true,
-    })
-    expect(only).toEqual({
-      message: "Added 1 activity",
-      newActivities: [{ name: "Lunch" }],
-      removals: [],
-      updates: [],
-      orderedActivities: undefined,
-      shouldOptimize: false,
-    })
-  })
-})
-
 describe("fillMessage", () => {
-  it("says how many were added and names what was left out", () => {
-    expect(
-      fillMessage({ date: "2027-01-11", added: 2, skippedNames: [], unlocatedNames: [] }),
-    ).toBe("Added 2 stops to Mon 11.")
+  it("says how many are suggested and names what was left out", () => {
+    expect(fillMessage({ dayNumber: 2, added: 2, skippedNames: [], unlocatedNames: [] })).toBe(
+      "2 stops suggested for Day 2. Nothing is saved yet.",
+    )
     expect(
       fillMessage({
-        date: "2027-01-11",
+        dayNumber: 2,
         added: 1,
         skippedNames: ["Ueno Park"],
         unlocatedNames: ["Old Cafe"],
       }),
-    ).toBe("Added 1 stop to Mon 11. No room for Ueno Park. Couldn't find Old Cafe on Google Maps.")
+    ).toBe(
+      "1 stop suggested for Day 2. Nothing is saved yet. No room for Ueno Park. Couldn't find Old Cafe on Google Maps.",
+    )
   })
 
   it("says nothing was charged when nothing fits", () => {
-    expect(
-      fillMessage({ date: "2027-01-11", added: 0, skippedNames: ["X"], unlocatedNames: [] }),
-    ).toBe("Nothing fits in Mon 11's free time. No credit used.")
+    expect(fillMessage({ dayNumber: 2, added: 0, skippedNames: ["X"], unlocatedNames: [] })).toBe(
+      "Nothing new fits Day 2. No credit used.",
+    )
   })
 })
