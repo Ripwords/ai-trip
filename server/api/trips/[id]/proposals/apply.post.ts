@@ -5,6 +5,7 @@ import { db } from "../../../../db"
 import { itineraryDays, trips } from "../../../../db/schema"
 import { uuidParamsSchema } from "../../../../utils/schemas"
 import { normalizeTransportMode } from "../../../../utils/transport"
+import { readDayContentToken } from "../../../../lib/day-content"
 import { applyProposal, proposalSchema } from "../../../../lib/proposals"
 import { recordProposalState } from "../../../../lib/trip-chat"
 
@@ -52,6 +53,7 @@ export default defineEventHandler(async (event) => {
           ? { lat: day.accommodationLat, lng: day.accommodationLng }
           : undefined,
     })
+    const dayContent = await readDayContentToken(proposal.dayId, db)
     // Record the decision on the transcript, AFTER the write, and read the
     // day's new version in the same breath. Two reasons this lives here rather
     // than in a follow-up call from the browser: the watermark must come from
@@ -79,7 +81,7 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    return { success: true, ...result, undoAvailable: true }
+    return { success: true, ...result, dayContent, undoAvailable: true }
   } catch (e) {
     if (e instanceof Error && /not found/i.test(e.message)) {
       throw createError({ statusCode: 409, message: "Proposal is no longer applicable" })

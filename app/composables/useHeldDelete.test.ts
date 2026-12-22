@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test"
-import { HELD_DELETE_MS, needsHeldFlush, useHeldDelete } from "./useHeldDelete"
+import { $fetch as importedFetch } from "ofetch"
+import { HELD_DELETE_MS, needsHeldFlush, sendHeldFirst, useHeldDelete } from "./useHeldDelete"
 
 const TRIP = "trip-1"
 let sent: { url: string; keepalive: boolean }[] = []
@@ -132,5 +133,46 @@ describe("needsHeldFlush", () => {
     await useHeldDelete().flush()
     expect(own).toBe(false)
     expect(needsHeldFlush("/api/trips/trip-1/activities/g1", "DELETE")).toBe(true)
+  })
+})
+
+describe("sendHeldFirst", () => {
+  const realFetch = globalThis.fetch
+  let order: string[] = []
+
+  beforeEach(() => {
+    order = []
+    respond = async () => {
+      order.push("DELETE")
+    }
+    const network = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(new URL(String(input), "http://localhost"), init)
+      order.push(`${request.method} ${new URL(request.url).pathname}`)
+      return Response.json({})
+    }
+    Object.assign(globalThis, { fetch: sendHeldFirst(network) })
+  })
+
+  afterEach(() => {
+    Object.assign(globalThis, { fetch: realFetch })
+  })
+
+  // Nuxt gives app code its own imported $fetch, so replacing the global one misses it.
+  it("sends the delete before a change made with an imported $fetch", async () => {
+    hold("h1")
+    await importedFetch("/api/trips/trip-1/days/d/notes", { method: "PUT", body: { notes: "x" } })
+    expect(order).toEqual(["DELETE", "PUT /api/trips/trip-1/days/d/notes"])
+  })
+
+  it("sends the delete before a plain fetch, whatever form its address takes", async () => {
+    hold("h2")
+    await fetch(new URL("http://localhost/api/trips/trip-1/discuss?a=1"), { method: "POST" })
+    expect(order).toEqual(["DELETE", "POST /api/trips/trip-1/discuss"])
+  })
+
+  it("leaves the delete waiting when the page only reads", async () => {
+    hold("h3")
+    await importedFetch("/api/trips/trip-1")
+    expect(order).toEqual(["GET /api/trips/trip-1"])
   })
 })

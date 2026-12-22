@@ -30,28 +30,19 @@ const transportModeOptions: { value: TransportMode; label: string; icon: string 
 const route = useRoute()
 const tripId = route.params.id as string
 
-const { data: loadedTrip, status, refresh } = useLazyFetch<TripResponse>(`/api/trips/${tripId}`)
+const {
+  data: loadedTrip,
+  status,
+  error: loadError,
+  refresh,
+} = useLazyFetch<TripResponse>(`/api/trips/${tripId}`)
+useKeepLastLoaded(loadedTrip, loadError, () =>
+  toastError("Couldn't get the latest version of this trip. Reload the page to try again."),
+)
 
 const { heldIds, hold: holdDelete, undo: undoDelete, flush: flushDelete } = useHeldDelete()
 
-// The trip as the traveler sees it: a stop they just deleted is gone, even while
-// its delete is still held for Undo and even if a refresh returns it.
-const trip = computed({
-  get() {
-    const loaded = loadedTrip.value
-    if (!loaded?.days.some((d) => d.activities.some((a) => heldIds.value.has(a.id)))) return loaded
-    return {
-      ...loaded,
-      days: loaded.days.map((d) => ({
-        ...d,
-        activities: d.activities.filter((a) => !heldIds.value.has(a.id)),
-      })),
-    }
-  },
-  set(value) {
-    loadedTrip.value = value
-  },
-})
+const { trip, editTrip, editDay } = useVisibleTrip(loadedTrip, heldIds)
 
 const tripDisplayName = computed(() => {
   const t = trip.value
@@ -432,7 +423,7 @@ const {
   withAction: toastWithAction,
   dismiss: dismissToast,
 } = useToast()
-const { snapshot: snapshotDay, restore: restoreDay } = useDayUndo(tripId)
+const { remember: rememberDay, restore: restoreDay } = useDayUndo(tripId)
 
 // Trip flights
 async function deleteTripFlight(flightId: string) {
@@ -998,8 +989,6 @@ async function handleAiSubmit(text: string) {
       thinking: thinkingEnabled.value,
     }
 
-    // The request plugin covers $fetch only; this stream uses fetch directly.
-    await flushDelete()
     const res = await fetch(`/api/trips/${tripId}/discuss`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1160,6 +1149,27 @@ function markProposalUndoable(messageId: string, proposalId: string) {
 }
 
 /**
+ * A day keeps one Undo, for its latest change. Earlier applied cards say the day
+ * has changed instead of offering an Undo that would revert something else.
+ */
+function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
+  aiMessages.value = aiMessages.value.map((m) => {
+    const lapsed = (m.proposals ?? []).filter(
+      (p) =>
+        p.dayId === dayId && m.proposalStates?.[p.id] === "applied" && !exceptIds.includes(p.id),
+    )
+    if (lapsed.length === 0) return m
+    return {
+      ...m,
+      proposalSuperseded: {
+        ...m.proposalSuperseded,
+        ...Object.fromEntries(lapsed.map((p) => [p.id, true])),
+      },
+    }
+  })
+}
+
+/**
  * Persist a dismissal. Applies are recorded by the apply route itself, which is
  * the only place that can read the day version the decision is watermarked
  * with. Failure is swallowed on purpose: the card is already hidden locally and
@@ -1190,32 +1200,28 @@ function friendlyApplyError(e: unknown): string {
 async function applyOneProposal(
   messageId: string,
   proposal: Proposal,
-): Promise<{ ok: boolean; message?: string; enrichmentFailures: number }> {
+): Promise<{ ok: boolean; message?: string; error?: string; enrichmentFailures: number }> {
   const day = trip.value?.days.find((d) => d.id === proposal.dayId)
-  if (day)
-    // The day row is passed so a set-accommodation proposal can be undone —
-    // without it, Undo restores activities and reports success while leaving
-    // the accommodation changed.
-    snapshotDay(
-      proposal.dayId,
-      day.activities.map((a) => ({ ...a })),
-      day,
-    )
+  const before = day && captureDay(day)
   setProposalState(messageId, proposal.id, "applying")
   try {
-    const result = await $fetch<{ message?: string; enrichmentFailures?: number }>(
-      `/api/trips/${tripId}/proposals/apply`,
-      {
-        method: "POST",
-        // The route records the apply against this row — including the day's
-        // new version, which it reads server-side — so the Applied stamp
-        // survives a reload and Undo can tell "nothing changed since" from
-        // "someone edited this day after you applied".
-        body: { proposal, chatMessageId: serverMessageId(messageId) },
-      },
-    )
+    const result = await $fetch<{
+      message?: string
+      enrichmentFailures?: number
+      dayContent: string | null
+    }>(`/api/trips/${tripId}/proposals/apply`, {
+      method: "POST",
+      // The route records the apply against this row — including the day's
+      // new version, which it reads server-side — so the Applied stamp
+      // survives a reload and Undo can tell "nothing changed since" from
+      // "someone edited this day after you applied".
+      body: { proposal, chatMessageId: serverMessageId(messageId) },
+    })
     setProposalState(messageId, proposal.id, "applied")
-    if (day) markProposalUndoable(messageId, proposal.id)
+    if (before) {
+      rememberDay(proposal.dayId, before, result.dayContent)
+      markProposalUndoable(messageId, proposal.id)
+    }
     return {
       ok: true as const,
       message: result.message,
@@ -1223,8 +1229,7 @@ async function applyOneProposal(
     }
   } catch (e: unknown) {
     setProposalState(messageId, proposal.id, "pending")
-    toastError(friendlyApplyError(e))
-    return { ok: false as const, message: undefined, enrichmentFailures: 0 }
+    return { ok: false as const, error: friendlyApplyError(e), enrichmentFailures: 0 }
   }
 }
 
@@ -1262,8 +1267,10 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
     if (!ok) return
   }
   const res = await applyOneProposal(messageId, proposal)
+  if (res.error) toastError(res.error)
   await refresh()
   if (res.ok) {
+    lapseAppliedCards(proposal.dayId, [proposal.id])
     // Take the user to the day that changed — a proposal can target a day
     // other than the one on screen, so otherwise the apply looks like a no-op.
     if (proposal.dayId !== activeDayId.value) activeDayId.value = proposal.dayId
@@ -1294,6 +1301,7 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   }
   let applied = 0
   let locateFailures = 0
+  const errors: string[] = []
   const changedDayIds = new Set<string>()
   for (const p of proposals) {
     const res = await applyOneProposal(messageId, p)
@@ -1301,27 +1309,33 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
       applied++
       changedDayIds.add(p.dayId)
     }
+    if (res.error) errors.push(res.error)
     locateFailures += res.enrichmentFailures
   }
   await refresh()
   const changedDays = [...changedDayIds]
+  const groupIds = proposals.map((p) => p.id)
+  changedDays.forEach((dayId) => lapseAppliedCards(dayId, groupIds))
   // If the day on screen wasn't one that changed, jump to a changed day so
   // the additions are actually visible instead of looking like nothing happened.
   if (changedDays.length && !changedDays.includes(activeDayId.value ?? "")) {
     activeDayId.value = changedDays[0]!
   }
-  const failed = proposals.length - applied
-  const dayNames = changedDays.map((d) => dayLabels.value[d] ?? "a day").join(", ")
-  const summary =
-    applied === 0
-      ? "Nothing could be applied."
-      : failed === 0
-        ? `Applied across ${dayNames}.`
-        : `Applied ${applied} (${dayNames}); ${failed} couldn't be applied.`
+  const summary = groupApplyText({
+    applied,
+    total: proposals.length,
+    dayNames: changedDays.map((d) => dayLabels.value[d] ?? "a day").join(", "),
+    unlocated: locateFailures,
+    errors,
+  })
+  if (applied === 0) {
+    toastError(summary)
+    return
+  }
   toastWithAction(
-    locateFailures > 0 ? `${summary} ${locateFailures} place(s) couldn't be located.` : summary,
+    summary,
     { label: "Undo all", onClick: () => changedDays.forEach((d) => handleAiUndo(d)) },
-    applied > 0 && failed === 0 ? "success" : "info",
+    applied === proposals.length ? "success" : "info",
   )
 }
 
@@ -1346,16 +1360,17 @@ async function handleReordered(dayId: string, outOfOrder: boolean) {
 async function handleUpdateTimes(dayId: string) {
   const day = trip.value?.days.find((d) => d.id === dayId)
   if (!day) return
-  snapshotDay(
-    dayId,
-    day.activities.map((a) => ({ ...a })),
-    day,
-  )
+  const before = captureDay(day)
   try {
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/reorder`, {
-      method: "PUT",
-      body: { activityIds: day.activities.map((a) => a.id), updateTimes: true },
-    })
+    const { dayContent } = await $fetch<{ dayContent: string | null }>(
+      `/api/trips/${tripId}/days/${dayId}/reorder`,
+      {
+        method: "PUT",
+        body: { activityIds: day.activities.map((a) => a.id), updateTimes: true },
+      },
+    )
+    rememberDay(dayId, before, dayContent)
+    lapseAppliedCards(dayId)
     await refresh()
     toastWithAction("Times updated.", { label: "Undo", onClick: () => handleAiUndo(dayId) })
   } catch {
@@ -1365,10 +1380,16 @@ async function handleUpdateTimes(dayId: string) {
 
 async function handleAiUndo(dayId: string) {
   try {
-    const ok = await restoreDay(dayId)
-    if (ok) {
+    const outcome = await restoreDay(dayId)
+    if (outcome === "restored") {
       await refresh()
       toastSuccess("Reverted.")
+    } else if (outcome === "changed") {
+      lapseAppliedCards(dayId)
+      await refresh()
+      toastInfo(
+        `${dayLabels.value[dayId] ?? "That day"} has changed since, so nothing was undone. Your later edits are safe.`,
+      )
     } else {
       // No snapshot for this day in this page's memory. The dock only offers
       // Undo where one exists, so reaching here means the offer and the store
@@ -1538,8 +1559,9 @@ async function handleUpdateDayNotes(dayId: string, notes: string | null) {
     })
     // Keep the page's copy current, or reopening the day shows the old note
     // and the next blur saves it back.
-    const day = trip.value?.days.find((d) => d.id === dayId)
-    if (day) day.notes = notes
+    editDay(dayId, () => ({ notes }))
+    // Sending a held delete starts a refresh that may predate this save.
+    await refresh()
   } catch (e: unknown) {
     console.error("Failed to update day notes:", e)
     toastError("Could not save the day notes. Please try again.")
@@ -1650,11 +1672,12 @@ function handleActivityAdded(payload: {
   segments: TripDay["travelSegments"]
   dayId: string
 }) {
-  if (!trip.value) return
-  const day = trip.value.days.find((d) => d.id === payload.dayId)
-  if (!day) return
-  day.activities = [...day.activities, payload.activity]
-  day.travelSegments = payload.segments
+  editDay(payload.dayId, (day) => ({
+    activities: [...day.activities.filter((a) => a.id !== payload.activity.id), payload.activity],
+    travelSegments: payload.segments,
+  }))
+  // Sending a held delete starts a refresh that may predate this save.
+  void refresh()
 }
 
 const showMoreMenu = ref(false)
@@ -1779,8 +1802,9 @@ async function recomputeSegments(dayId: string) {
 
 <template>
   <div>
-    <!-- Loading -->
-    <SkeletonTripDetail v-if="status === 'pending'" />
+    <!-- First load only. Swapping the page out on a refresh would drop half-typed
+         text and the result of any save still running in it. -->
+    <SkeletonTripDetail v-if="!trip && status === 'pending'" />
 
     <!-- Not found -->
     <div v-else-if="!trip" class="py-24 text-center">
@@ -2367,7 +2391,7 @@ async function recomputeSegments(dayId: string) {
           :trip-id="tripId"
           :notes="trip.tripNotes ?? null"
           :readonly="isViewer"
-          @saved="trip.tripNotes = $event"
+          @saved="(notes) => editTrip({ tripNotes: notes })"
         />
         <ChecklistPanel :trip-id="tripId" :readonly="isViewer" />
       </div>

@@ -1,18 +1,11 @@
-import { needsHeldFlush, useHeldDelete } from "~/composables/useHeldDelete"
+import { sendHeldFirst, useHeldDelete } from "~/composables/useHeldDelete"
 
-/**
- * Sends a held delete before any other change to a trip, and when the tab closes.
- * Raw `fetch` calls (the chat stream) must call `flush()` themselves.
- */
+/** Sends a held delete before any other change to a trip, and when the tab closes. */
 export default defineNuxtPlugin(() => {
   const { flush } = useHeldDelete()
 
-  globalThis.$fetch = globalThis.$fetch.create({
-    async onRequest({ request, options }) {
-      const url = typeof request === "string" ? request : request.url
-      if (needsHeldFlush(url, options.method)) await flush()
-    },
-  }) as typeof globalThis.$fetch
+  // Not `globalThis.$fetch`: app code imports its own copy, which never sees a replacement.
+  Object.assign(window, { fetch: sendHeldFirst(window.fetch.bind(window)) })
 
   window.addEventListener("pagehide", () => void flush({ keepalive: true }))
 })

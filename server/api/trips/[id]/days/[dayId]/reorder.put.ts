@@ -6,6 +6,7 @@ import { activities, itineraryDays } from "../../../../../db/schema"
 import { computeSchedule, parseOpeningTime } from "../../../../../utils/schedule"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
 import { normalizeTransportMode } from "../../../../../utils/transport"
+import { readDayContentToken } from "../../../../../lib/day-content"
 import { computeAndSaveSegments } from "../../../../../lib/segments"
 import { getDistanceMatrix } from "../../../../../lib/google-maps"
 import { consecutiveTravelTimes } from "../../../../../lib/travel-times"
@@ -119,6 +120,8 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  const dayContent = await readDayContentToken(dayId, db)
+
   // Recompute travel segments
   await computeAndSaveSegments(dayId, travelMode)
 
@@ -130,5 +133,5 @@ export default defineEventHandler(async (event) => {
     description: body.updateTimes ? "Updated times to match the new order" : "Reordered activities",
   })
 
-  return { success: true }
+  return { success: true, dayContent }
 })

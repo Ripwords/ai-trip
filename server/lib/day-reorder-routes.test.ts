@@ -66,7 +66,7 @@ afterAll(() => {
 })
 
 const reorder = (await import("../api/trips/[id]/days/[dayId]/reorder.put"))
-  .default as unknown as Handler<{ success: boolean }>
+  .default as unknown as Handler<{ success: boolean; dayContent: string | null }>
 
 beforeEach(() => {
   installNitroGlobals()
@@ -99,6 +99,10 @@ describe("PUT reorder times", () => {
     db.query.itineraryDays.findFirst = (async () => ({
       date: "2027-01-11",
       trip: { preferences: { transportMode: "walking" } },
+      activities: [
+        { id: A2, name: "B" },
+        { id: A1, name: "A" },
+      ],
     })) as unknown as typeof db.query.itineraryDays.findFirst
     // No coordinates, so neither travel times nor segments reach Google.
     db.query.activities.findMany = (async () => [
@@ -129,8 +133,9 @@ describe("PUT reorder times", () => {
 
   it("saves only the order by default", async () => {
     installOwnDay()
-    await call({})
+    const { dayContent } = await call({})
     assert.deepEqual(sets, [{ sortOrder: 0 }, { sortOrder: 1 }])
+    assert.match(dayContent ?? "", /^[0-9a-f]{64}$/, "Undo needs to know what the day looked like")
   })
 
   it("recalculates times when asked to", async () => {

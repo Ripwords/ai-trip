@@ -5,6 +5,7 @@ import { db } from "../../../../../db"
 import { activities, itineraryDays } from "../../../../../db/schema"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
 import { computeAndSaveSegments } from "../../../../../lib/segments"
+import { readDayContentToken } from "../../../../../lib/day-content"
 import { planDayRestore } from "../../../../../lib/day-restore"
 import { lockTripForStayWrite, reconcileTripStays } from "../../../../../lib/booking-sync"
 
@@ -48,6 +49,8 @@ const accommodationSnapshotSchema = z.object({
 const restoreBodySchema = z.object({
   activities: z.array(activitySnapshotSchema).max(50),
   accommodation: accommodationSnapshotSchema.optional(),
+  /** The day as the undone change left it. Optional so an older client still restores. */
+  expectedContent: z.string().optional(),
 })
 
 export default defineEventHandler(async (event) => {
@@ -103,6 +106,11 @@ export default defineEventHandler(async (event) => {
   await db.transaction(async (tx) => {
     // Before the day write, never after — see `lockTripForStayWrite`.
     if (body.accommodation) await lockTripForStayWrite(tx, id)
+
+    // A restore rewrites the whole day, so it would discard anything edited since.
+    if (body.expectedContent && (await readDayContentToken(dayId, tx)) !== body.expectedContent) {
+      throw createError({ statusCode: 409, message: "This day has changed since" })
+    }
 
     // Read inside the transaction so the plan matches the rows it rewrites.
     const existing = await tx

@@ -84,3 +84,15 @@ export function needsHeldFlush(url: string, method: string | undefined): boolean
 export function useHeldDelete() {
   return { heldIds, hold, undo, flush }
 }
+
+type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+/** Wraps the browser's `fetch`, which every request ends up in, so none can skip the held delete. */
+export function sendHeldFirst(fetch: Fetch): Fetch {
+  return async (input, init) => {
+    const isRequest = input instanceof Request
+    const path = new URL(isRequest ? input.url : input, "http://relative").pathname
+    if (needsHeldFlush(path, init?.method ?? (isRequest ? input.method : undefined))) await flush()
+    return fetch(input, init)
+  }
+}

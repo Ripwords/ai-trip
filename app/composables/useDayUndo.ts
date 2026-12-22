@@ -76,37 +76,49 @@ export function buildDaySnapshot(activities: ActivityLike[]): ActivitySnapshot[]
   }))
 }
 
-interface DaySnapshot {
+export interface DaySnapshot {
   activities: ActivitySnapshot[]
   accommodation?: AccommodationSnapshot
 }
 
+/** The day as it is now, to hand to `remember` once a change to it has been saved. */
+export function captureDay(day: DayLike & { activities: ActivityLike[] }): DaySnapshot {
+  return {
+    activities: buildDaySnapshot(day.activities),
+    accommodation: buildAccommodationSnapshot(day),
+  }
+}
+
+function isConflict(error: unknown): boolean {
+  return error instanceof Error && "statusCode" in error && error.statusCode === 409
+}
+
 /** Per-day snapshot store + restore call. Snapshots live only in memory. */
 export function useDayUndo(tripId: string) {
-  const snapshots = new Map<string, DaySnapshot>()
+  const snapshots = new Map<string, { before: DaySnapshot; contentAfter?: string }>()
 
-  /**
-   * `day` is optional only so existing call sites that have no day row keep
-   * compiling; pass it wherever the change could touch accommodation, or Undo
-   * will report success while leaving it in place.
-   */
-  function snapshot(dayId: string, activities: ActivityLike[], day?: DayLike | null) {
-    snapshots.set(dayId, {
-      activities: buildDaySnapshot(activities),
-      accommodation: buildAccommodationSnapshot(day),
-    })
+  /** `contentAfter` is the server's token for the day as the change left it. */
+  function remember(dayId: string, before: DaySnapshot, contentAfter?: string | null) {
+    snapshots.set(dayId, { before, contentAfter: contentAfter ?? undefined })
   }
 
-  async function restore(dayId: string): Promise<boolean> {
+  /** "changed" means someone edited the day since, and nothing was restored. */
+  async function restore(dayId: string): Promise<"restored" | "changed" | "unavailable"> {
     const snap = snapshots.get(dayId)
-    if (!snap) return false
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/restore`, {
-      method: "POST",
-      body: { activities: snap.activities, accommodation: snap.accommodation },
-    })
+    if (!snap) return "unavailable"
+    try {
+      await $fetch(`/api/trips/${tripId}/days/${dayId}/restore`, {
+        method: "POST",
+        body: { ...snap.before, expectedContent: snap.contentAfter },
+      })
+    } catch (error: unknown) {
+      if (!isConflict(error)) throw error
+      snapshots.delete(dayId)
+      return "changed"
+    }
     snapshots.delete(dayId)
-    return true
+    return "restored"
   }
 
-  return { snapshot, restore }
+  return { remember, restore }
 }

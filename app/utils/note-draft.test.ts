@@ -49,7 +49,10 @@ describe("note editors keep their saved text (B2)", () => {
   it("the page writes a saved day note back into its own copy of the trip", () => {
     const handler = page.slice(page.indexOf("async function handleUpdateDayNotes"))
     const body = handler.slice(0, handler.indexOf("\n}\n"))
-    assert.ok(/day\.notes = /.test(body), "handler never updates the local day")
+    assert.ok(
+      /editDay\(dayId, \(\) => \(\{ notes \}\)\)/.test(body),
+      "handler never updates the local day",
+    )
     assert.ok(!body.includes("activeDayId.value"), "handler still saves to whichever day is open")
   })
 

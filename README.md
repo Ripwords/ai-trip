@@ -58,7 +58,8 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day. When it finishes, or stops partway, a bar above the plan offers **Undo** (removes only the stops it added; credits aren't returned) or **Keep**. Undo covers stops added since the page was opened
 - **Undo for Fill the gaps** — the message after a fill names what was added and what didn't fit, with an **Undo** that removes only those stops. A fill or generated day where nothing fits uses no credit
 - **Itinerary review** — the **Review** tab checks timing, routing, meals and missing details. Each finding's button does the fix it names: opens the stay editor on the right day, opens Add activity, opens the stop to edit, or goes to the day. Viewers see the findings without buttons they can't use. The free check runs again after you change the plan; press **Deep review** again to refresh a paid one
-- **Drag-and-drop reordering** — rearrange activities with automatic travel-time recalculation
+- **Drag-and-drop reordering** — dragging a stop saves the new order and leaves your times alone. If the times end up out of order, the message offers **Update times**, which can be undone
+- **Undo for AI changes** — an applied suggestion can be undone from its card until you leave the page. If the day has changed since, Undo is refused with a message so your later edits stay
 - **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
 - **Ideas bucket** — park places you're considering, promote them into the itinerary when ready
