@@ -1,4 +1,4 @@
-import { countries } from "../../shared/utils/countries"
+import { countries } from "#shared/utils/countries"
 
 /** Countries for a typed search, with the one most likely meant at the top. */
 export function matchCountries(query: string) {
