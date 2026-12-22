@@ -1,6 +1,6 @@
 import type { Proposal } from "./discuss-sse"
 
-function stopsTouched(p: Proposal): string[] {
+export function stopsTouched(p: Proposal): string[] {
   switch (p.kind) {
     case "remove-activities":
       return p.payload.activityIds

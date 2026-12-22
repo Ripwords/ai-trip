@@ -101,7 +101,7 @@ describe("discuss agent config", () => {
   })
 
   it("prompt steers whole-trip generation asks away from exhaustive in-chat research", () => {
-    assert.match(DISCUSS_SYSTEM_PROMPT, /Generate full itinerary/i)
+    assert.match(DISCUSS_SYSTEM_PROMPT, /Generate whole trip/i)
     assert.match(DISCUSS_SYSTEM_PROMPT, /budget.*steps|step budget|running low/i)
   })
 })
@@ -116,7 +116,7 @@ describe("fallbackDiscussMessage", () => {
   it("replaces an empty reply with no proposals by a helpful fallback and refunds", () => {
     const r = fallbackDiscussMessage("", 0)
     assert.ok(r.message.length > 0)
-    assert.match(r.message, /one day at a time|Generate full itinerary/i)
+    assert.match(r.message, /one day at a time|Generate whole trip/i)
     assert.equal(r.shouldRefund, true)
   })
 
@@ -161,5 +161,20 @@ describe("conciseness", () => {
 
   it("keeps the four-sentence limit as a hard cap", () => {
     assert.match(DISCUSS_SYSTEM_PROMPT, /hard cap|never (write )?more than four/i)
+  })
+})
+
+describe("what the copilot may claim", () => {
+  it("never says a suggested change is done", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /only the traveler's tap changes the plan/i)
+    assert.match(DISCUSS_SYSTEM_PROMPT, /"Done", "Added", "Moved", "Removed", "Swapped"/)
+  })
+
+  it("puts tonight on the open day, near that evening's stops", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /"tonight", "today" and "dinner" mean the OPEN day/)
+  })
+
+  it("does not guess at step-free access", () => {
+    assert.match(DISCUSS_SYSTEM_PROMPT, /step-free|lift/i)
   })
 })

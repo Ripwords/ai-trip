@@ -93,6 +93,11 @@ function asTextPayload(c: StreamChunkLike): { text: string } | null {
   return typeof c.text === "string" ? { text: c.text } : null
 }
 
+/** Text written after a tool step starts its own paragraph instead of running on. */
+export function joinStepText(soFar: string, delta: string, newStep: boolean): string {
+  return newStep && soFar.trim() && !/\n\s*$/.test(soFar) ? `\n\n${delta}` : delta
+}
+
 /**
  * Map one chunk to an outbound event, or null if it carries nothing the user
  * should see. Only `tool-call` (fires BEFORE the tool runs, so the line can say

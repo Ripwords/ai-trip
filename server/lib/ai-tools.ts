@@ -19,6 +19,9 @@ import {
   searchWebText,
   webResultsBlock,
 } from "./web-search"
+import { NOTE_LEFT_OUT } from "./discuss-context"
+import { addTurnCard, CARD_WAITING, type CardResult } from "./turn-cards"
+import { detectInjection } from "../utils/sanitize"
 import { costAnchorHint } from "./currency-context"
 import { hasNeed, mergeMustRespect } from "../../shared/utils/must-respect"
 import { pinnedMessage, pinnedNames } from "./pins"
@@ -170,7 +173,7 @@ export function createTripTools(ctx: TripToolsContext) {
         tripId: day.tripId,
         dayNumber: day.dayNumber,
         date: day.date,
-        notes: day.notes,
+        notes: day.notes && detectInjection(day.notes) ? NOTE_LEFT_OUT : day.notes,
         stayId: day.stayId,
         accommodationName: day.accommodationName,
         accommodationPlaceId: day.accommodationPlaceId,
@@ -196,7 +199,7 @@ export function createTripTools(ctx: TripToolsContext) {
           costEstimate: a.costEstimate,
           tags: a.tags,
           sortOrder: a.sortOrder,
-          notes: a.notes,
+          notes: a.notes && detectInjection(a.notes) ? NOTE_LEFT_OUT : a.notes,
           actualCost: a.actualCost,
         })),
         travelSegments: day.travelSegments.map((s) => ({
@@ -365,11 +368,10 @@ export function createDiscussTools(
   // Tools are built per message, so this counts searches in one turn.
   let searchesThisTurn = 0
 
-  function collect(proposal: Proposal): { ok: boolean; error?: string } {
+  function collect(proposal: Proposal): CardResult {
     const validated = proposalSchema.safeParse(proposal)
     if (!validated.success) return { ok: false, error: validated.error.message }
-    collector.push(validated.data)
-    return { ok: true }
+    return addTurnCard(collector, validated.data)
   }
 
   const webSearch = tool({
@@ -450,7 +452,7 @@ export function createDiscussTools(
         })
         if (!result.ok) return result
       }
-      return { ok: true }
+      return { ok: true, status: CARD_WAITING }
     },
   })
 

@@ -1,5 +1,5 @@
 /**
- * Durable state for a "Generate full itinerary" run.
+ * Durable state for a "Generate whole trip" run.
  *
  * The full-trip flow is a client-driven loop: one outline call, then one
  * `POST /days/:dayId/ai` per empty day, in day order. Before this module the

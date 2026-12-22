@@ -37,7 +37,7 @@ import { aiProviderOptions, thinkingAvailable } from "../../../lib/ai-config"
 import type { FlightPromptInput } from "../../../lib/ai"
 import { stampGroup } from "../../../lib/proposal-targeting"
 import type { Proposal } from "../../../lib/proposals"
-import { mapChunk, toSseFrame } from "../../../lib/discuss-stream"
+import { joinStepText, mapChunk, toSseFrame } from "../../../lib/discuss-stream"
 import { loadChatHistory, persistChatTurn } from "../../../lib/trip-chat"
 
 const discussBodySchema = z.object({
@@ -410,6 +410,7 @@ export default defineEventHandler(async (event) => {
         abortSignal: controller.signal,
       })
 
+      let newStep = false
       for await (const chunk of result.fullStream) {
         // Mastra enqueues provider/model failures as an ordinary `error` chunk and lets
         // the stream close cleanly rather than rejecting. Without this, the loop
@@ -425,7 +426,10 @@ export default defineEventHandler(async (event) => {
         // Renamed from Mastra's `step-finish`. This counter drives BILLING via
         // creditsForSteps, so a silent miss here would meter every turn as one
         // step and undercharge every research-heavy turn.
-        if (chunk.type === "finish-step") stepsUsed++
+        if (chunk.type === "finish-step") {
+          stepsUsed++
+          newStep = true
+        }
         const mapped = mapChunk(chunk)
         if (!mapped) continue
         if (mapped.type === "tool") {
@@ -438,8 +442,10 @@ export default defineEventHandler(async (event) => {
           // is still refunded below.
           await stream.push(toSseFrame({ event: "thinking", data: { delta: mapped.delta } }))
         } else {
-          streamedText += mapped.delta
-          await stream.push(toSseFrame({ event: "text", data: { delta: mapped.delta } }))
+          const delta = joinStepText(streamedText, mapped.delta, newStep)
+          newStep = false
+          streamedText += delta
+          await stream.push(toSseFrame({ event: "text", data: { delta } }))
         }
       }
 

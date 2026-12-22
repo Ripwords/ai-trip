@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { describeToolCall, mapChunk, type StreamChunkLike } from "./discuss-stream"
+import { describeToolCall, joinStepText, mapChunk, type StreamChunkLike } from "./discuss-stream"
 
 function toolCall(toolName: string, args: Record<string, unknown> = {}): StreamChunkLike {
   return { type: "tool-call", toolCallId: "tc1", toolName, input: args }
@@ -118,5 +118,17 @@ describe("mapChunk reasoning deltas", () => {
     const reasoning = mapChunk({ type: "reasoning-delta", text: "hmm" })
     const text = mapChunk({ type: "text-delta", text: "hmm" })
     assert.notDeepEqual(reasoning, text)
+  })
+})
+
+describe("joinStepText", () => {
+  it("starts a new paragraph when a later step carries on talking", () => {
+    assert.equal(joinStepText("One look first.", "Two picks", true), "\n\nTwo picks")
+  })
+
+  it("leaves text alone inside a step, at the start, and after a line break", () => {
+    assert.equal(joinStepText("Two", " picks", false), " picks")
+    assert.equal(joinStepText("", "Two picks", true), "Two picks")
+    assert.equal(joinStepText("First.\n\n", "Two picks", true), "Two picks")
   })
 })
