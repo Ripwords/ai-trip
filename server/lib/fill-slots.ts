@@ -176,13 +176,21 @@ export function fillMessage(params: {
   added: number
   skippedNames: string[]
   unlocatedNames: string[]
+  closedNames?: string[]
+  repeatNames?: string[]
 }): string {
   const { dayNumber, added, skippedNames, unlocatedNames } = params
+  const { closedNames = [], repeatNames = [] } = params
   if (added === 0) return `Nothing new fits Day ${dayNumber}. No credit used.`
   const parts = [
     `${added} stop${added === 1 ? "" : "s"} suggested for Day ${dayNumber}. Nothing is saved yet.`,
   ]
   if (skippedNames.length > 0) parts.push(`No room for ${skippedNames.join(", ")}.`)
+  if (closedNames.length > 0) {
+    const are = closedNames.length === 1 ? "is" : "are"
+    parts.push(`${closedNames.join(", ")} ${are} usually closed that day.`)
+  }
+  if (repeatNames.length > 0) parts.push(`Already in the trip: ${repeatNames.join(", ")}.`)
   if (unlocatedNames.length > 0) {
     parts.push(`Couldn't find ${unlocatedNames.join(", ")} on Google Maps.`)
   }

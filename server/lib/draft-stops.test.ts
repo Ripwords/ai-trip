@@ -154,4 +154,76 @@ describe("draftStops", () => {
     assert.equal(times?.[0], "10:00")
     assert.ok((times?.[1] ?? "") >= "11:10", `second stop at ${times?.[1]}`)
   })
+
+  const enrichWith =
+    (facts: Record<string, { placeId?: string; placeName?: string; openingHours?: string[] }>) =>
+    async (ai: Parameters<DraftDeps["enrich"]>[0]) => ({
+      enrichmentFailures: 0,
+      days: ai.days.map((d) => ({
+        ...d,
+        activities: d.activities.map((a) => ({
+          ...a,
+          placeId: `place-${a.name}`,
+          lat: 35.71,
+          lng: 139.71,
+          rating: null,
+          address: "Tokyo",
+          photos: [],
+          openingHours: [],
+          priceLevel: null,
+          ...facts[a.name],
+        })),
+      })),
+    })
+  const names = (result: Awaited<ReturnType<typeof draftStops>>) =>
+    result.proposal?.payload.activities.map((a) => a.name)
+
+  it("leaves out a place that is closed that weekday, on an empty day too, and says so", async () => {
+    const { input, deps } = setup(
+      [idea("Yanaka", "10:00"), idea("Ghibli Museum", "13:00")],
+      { enrich: enrichWith({ "Ghibli Museum": { openingHours: ["Monday: Closed"] } }) },
+      { activities: [] },
+    )
+    const result = await draftStops(input, deps)
+    assert.deepEqual(names(result), ["Yanaka"])
+    assert.match(result.message, /Ghibli Museum is usually closed that day\./)
+  })
+
+  it("leaves out a place the trip or this draft already has under another name", async () => {
+    const { input, deps } = setup(
+      [idea("Ain Soph Journey", "12:00"), idea("Vegan lunch", "13:30"), idea("Teien", "15:00")],
+      {
+        enrich: enrichWith({
+          "Vegan lunch": { placeId: "place-Ain Soph Journey" },
+          Teien: { placeId: "place-teien" },
+        }),
+      },
+      { activities: [] },
+    )
+    input.otherStops = [{ name: "Tokyo Metropolitan Teien Art Museum", placeId: "place-teien" }]
+    const result = await draftStops(input, deps)
+    assert.deepEqual(names(result), ["Ain Soph Journey"])
+    assert.match(result.message, /Already in the trip: Vegan lunch, Teien\./)
+  })
+
+  it("lets a hotel or station repeat across days", async () => {
+    const { input, deps } = setup(
+      [{ ...idea("Tokyo Station", "10:00"), type: "transport" }],
+      {},
+      { activities: [] },
+    )
+    input.otherStops = [{ name: "Tokyo Station", placeId: "place-Tokyo Station" }]
+    assert.deepEqual(names(await draftStops(input, deps)), ["Tokyo Station"])
+  })
+
+  it("shows the real place's name, not the model's description of it", async () => {
+    const { input, deps } = setup(
+      [idea("Vegetarian lunch in Kichijoji", "12:00")],
+      {
+        enrich: enrichWith({ "Vegetarian lunch in Kichijoji": { placeName: "Ain Soph. Journey" } }),
+      },
+      { activities: [] },
+    )
+    assert.deepEqual(names(await draftStops(input, deps)), ["Ain Soph. Journey"])
+  })
 })

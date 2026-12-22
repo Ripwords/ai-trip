@@ -34,6 +34,8 @@ export interface EnrichedActivity extends AIActivity {
   photos: string[]
   openingHours: string[]
   priceLevel: number | null
+  /** What Google calls the matched place. */
+  placeName?: string
 }
 
 interface EnrichedDay {
@@ -152,6 +154,7 @@ export async function enrichActivity(
     photos: [],
     openingHours: place?.openingHours ?? [],
     priceLevel: place?.priceLevel ?? null,
+    ...(place && { placeName: place.name }),
   }
 }
 

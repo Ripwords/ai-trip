@@ -502,6 +502,92 @@ describe("createDiscussTools", () => {
     })
   })
 
+  describe("opening hours on the day", () => {
+    const place = (openingHours: string[]) => ({
+      placeId: "teien",
+      name: "Teien Art Museum",
+      formattedAddress: "Tokyo",
+      lat: 35.6,
+      lng: 139.7,
+      openingHours,
+    })
+    const depsWith = (openingHours: string[]) => ({
+      searchPlace: async () => [place(openingHours)],
+      getPlaceDetails: async () => place(openingHours),
+    })
+    const datedCtx = () => ({
+      ...activeCtx(),
+      days: [
+        { id: ACTIVE_DAY, dayNumber: 1, date: "2027-01-11" },
+        { id: OTHER_DAY, dayNumber: 2, date: "2027-01-12" },
+      ],
+    })
+    const closedMondays = ["Monday: Closed", "Tuesday: 10:00 AM – 6:00 PM"]
+
+    it("refuses to add a place on a weekday it is closed, and names the day", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(datedCtx(), collector, depsWith(closedMondays))
+      const input = { summary: "x", activities: [{ ...sampleActivity, placeId: "teien" }] }
+      const refused = await runToolRaw(tools.proposeAddActivities, input)
+      assert.match(JSON.stringify(refused), /usually closed on Mondays, which is Day 1/)
+      assert.equal(collector.length, 0)
+      await runToolRaw(tools.proposeAddActivities, { ...input, dayId: OTHER_DAY })
+      assert.equal(collector.length, 1)
+    })
+
+    it("still suggests a place whose hours can't be looked up", async () => {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(datedCtx(), collector, {
+        searchPlace: async () => [],
+        getPlaceDetails: async () => {
+          throw new Error("offline")
+        },
+      })
+      await runToolRaw(tools.proposeAddActivities, { summary: "x", activities: [sampleActivity] })
+      assert.equal(collector.length, 1)
+    })
+
+    it("tells the model which trip days a place it looks up is closed", async () => {
+      const tools = createDiscussTools(datedCtx(), [], depsWith(closedMondays))
+      const found = await runToolRaw(tools.searchPlaces, { query: "Teien" })
+      assert.match(JSON.stringify(found), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
+      const details = await runToolRaw(tools.getPlaceDetails, { placeId: "teien" })
+      assert.match(JSON.stringify(details), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
+    })
+
+    it("says which day a new card is for", async () => {
+      const tools = createDiscussTools(datedCtx(), [], depsWith([]))
+      const result = await runToolRaw(tools.proposeAddActivities, {
+        summary: "x",
+        activities: [sampleActivity],
+        dayId: OTHER_DAY,
+      })
+      assert.match(JSON.stringify(result), /Card for Day 2, not the open day \(Day 1\)/)
+    })
+  })
+
+  it("refuses a reorder that would leave the day's times out of order", async () => {
+    const [A, B] = [
+      "33333333-3333-4333-8333-333333333333",
+      "44444444-4444-4444-8444-444444444444",
+    ] as const
+    const original = db.query.activities.findMany
+    db.query.activities.findMany = (async () => [
+      { id: A, name: "Ueno Park", locked: false, suggestedTime: "09:00" },
+      { id: B, name: "Ginza", locked: false, suggestedTime: "11:00" },
+    ]) as unknown as typeof original
+    try {
+      const collector: Proposal[] = []
+      const tools = createDiscussTools(activeCtx(), collector)
+      const input = { summary: "x", orderedActivityIds: [B, A] }
+      const result = await runToolRaw(tools.proposeReorder, input)
+      assert.match(JSON.stringify(result), /proposeReschedule/)
+      assert.equal(collector.length, 0)
+    } finally {
+      db.query.activities.findMany = original
+    }
+  })
+
   it("proposeMustRespect drafts a need for the trip, even with no day open", async () => {
     const collector: Proposal[] = []
     const tools = createDiscussTools({ ...activeCtx(), activeDayId: "" }, collector)

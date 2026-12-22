@@ -200,6 +200,11 @@ export const SCHEDULE_RULES = `SCHEDULE DEFAULTS (soft — override with real si
 - Temples, shrines, museums, parks have hugely varied hours (parks are often 24/7; museums sometimes have late nights). When you know real opening hours, use them — don't pin everything to 08:00–17:00.
 - Activities per day follow the traveler's pace preference when set (see preferences). Otherwise 4–5 is a reasonable default.
 
+PLACE RULES (hard):
+- Every name is one specific venue that exists, as Google Maps lists it ("Ain Soph. Journey"). Never a description ("vegetarian lunch in Kichijoji", "dinner near the station", "cafe in Kagurazaka").
+- Check the weekday of the date. Never pick a venue on a day it is usually closed; many museums and markets close on Mondays, Tuesdays or Wednesdays.
+- Never use the same venue twice in the trip, including another branch or another name for it.
+
 DURATION RULE (hard):
 - estimatedDurationMinutes is time spent AT the venue ONLY.
 - Do NOT include travel time, walking time, or transit time in the duration.

@@ -1,6 +1,6 @@
 import "zod/compile"
 import { randomUUID } from "node:crypto"
-import { eq } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { tool } from "ai"
 import { db } from "../db"
@@ -9,9 +9,12 @@ import { searchPlace, getPlaceDetails, getDistanceMatrix } from "./google-maps"
 import { reviewItinerary, type ReviewableFlight } from "./itinerary-review"
 import { getTripFlightsForUser } from "./trip-flights"
 import { getTripWithRelations } from "./trips"
-import type { EnrichDeps } from "./enrich"
+import { resolvePlace, type EnrichDeps } from "./enrich"
 import { proposalSchema, verifyAccommodation, type Proposal } from "./proposals"
 import { resolveTargetDay, resolveTargetDays, type DayRef } from "./proposal-targeting"
+import { orderDayActivities } from "../utils/schedule"
+import { closedDays } from "./closed-days"
+import { timesOutOfOrder } from "../../shared/utils/times-out-of-order"
 import type { TransportMode } from "../utils/transport"
 import {
   chatSearchCacheKey,
@@ -30,10 +33,18 @@ async function validateActivityIds(
   dayId: string,
   ids: string[],
   { changes = false }: { changes?: boolean } = {},
-): Promise<{ ok: true; names: Record<string, string> } | { ok: false; error: string }> {
+): Promise<
+  | {
+      ok: true
+      names: Record<string, string>
+      stops: { id: string; suggestedTime: string | null }[]
+    }
+  | { ok: false; error: string }
+> {
   const rows = await db.query.activities.findMany({
     where: eq(activities.itineraryDayId, dayId),
-    columns: { id: true, name: true, locked: true },
+    columns: { id: true, name: true, locked: true, suggestedTime: true },
+    orderBy: [asc(activities.sortOrder)],
   })
   const known = new Map(rows.map((r) => [r.id, r.name]))
   const unknown = ids.filter((id) => !known.has(id))
@@ -51,7 +62,11 @@ async function validateActivityIds(
       error: `${pinnedMessage(pinned)} Leave pinned stops as they are and tell the traveler which one is pinned.`,
     }
   }
-  return { ok: true, names: Object.fromEntries(ids.map((id) => [id, known.get(id) ?? ""])) }
+  return {
+    ok: true,
+    names: Object.fromEntries(ids.map((id) => [id, known.get(id) ?? ""])),
+    stops: rows,
+  }
 }
 
 const comparableName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
@@ -89,10 +104,16 @@ export function distanceResult(matrix: Awaited<ReturnType<typeof getDistanceMatr
   }
 }
 
-export function createTripTools(ctx: TripToolsContext) {
+export function createTripTools(
+  ctx: TripToolsContext,
+  places: EnrichDeps = { searchPlace, getPlaceDetails },
+) {
+  const usuallyClosedOn = (openingHours: string[] | null | undefined) =>
+    closedDays(ctx.days, openingHours).map((d) => `Day ${d.dayNumber} (${d.weekday})`)
+
   const searchPlaces = tool({
     description:
-      "Search Google Places for a venue by name and city. Returns up to 5 candidates with lat/lng and address. Use this to verify a place exists before recommending it. (Use getPlaceDetails afterwards if you need rating, hours, or price level.)",
+      "Search Google Places for a venue by name and city. Returns up to 5 candidates with lat/lng and address. The first one also says which trip days it is usually closed on. Use this to verify a place exists before recommending it. (Use getPlaceDetails afterwards if you need rating, hours, or price level.)",
     inputSchema: z.object({
       query: z.string().describe("Place name plus city, e.g. 'Afuri Ramen Roppongi Tokyo'"),
       near: z
@@ -104,14 +125,17 @@ export function createTripTools(ctx: TripToolsContext) {
       const biased = input.near
         ? `${input.query} near ${input.near.lat},${input.near.lng}`
         : input.query
-      const candidates = await searchPlace(biased)
+      const candidates = await places.searchPlace(biased)
+      const top = candidates[0]
+      const details = top ? await places.getPlaceDetails(top.placeId).catch(() => null) : null
       return {
-        candidates: candidates.slice(0, 5).map((c) => ({
+        candidates: candidates.slice(0, 5).map((c, i) => ({
           name: c.name,
           placeId: c.placeId,
           address: c.formattedAddress ?? null,
           lat: c.lat,
           lng: c.lng,
+          ...(i === 0 && details && { usuallyClosedOn: usuallyClosedOn(details.openingHours) }),
         })),
       }
     },
@@ -122,9 +146,9 @@ export function createTripTools(ctx: TripToolsContext) {
       "Get opening hours, rating, price level, and photos for a Google Place by placeId.",
     inputSchema: z.object({ placeId: z.string() }),
     execute: async (input) => {
-      const details = await getPlaceDetails(input.placeId)
+      const details = await places.getPlaceDetails(input.placeId)
       if (!details) return { found: false }
-      return { found: true, details }
+      return { found: true, details, usuallyClosedOn: usuallyClosedOn(details.openingHours) }
     },
   })
 
@@ -364,7 +388,36 @@ export function createDiscussTools(
   placeDeps?: EnrichDeps,
   search: (query: string) => Promise<string> = cachedChatSearch,
 ) {
-  const trip = createTripTools(ctx)
+  const trip = createTripTools(ctx, placeDeps)
+
+  /** An error naming the first place that is shut on a day it is meant for. */
+  async function closedError(
+    stops: { name: string; placeId?: string | null }[],
+    dayIds: string[],
+  ): Promise<string | null> {
+    const targets = ctx.days.filter((d) => d.date && dayIds.includes(d.id))
+    if (targets.length === 0) return null
+    const places = await Promise.all(
+      stops.map((s) => resolvePlace(s, { destination: ctx.destination ?? "" }, placeDeps)),
+    )
+    for (const [i, stop] of stops.entries()) {
+      const [closed] = closedDays(targets, places[i]?.openingHours)
+      if (closed) {
+        return `"${stop.name}" is usually closed on ${closed.weekday}s, which is Day ${closed.dayNumber}. Find another place that is open, and never offer this one for that day.`
+      }
+    }
+    return null
+  }
+
+  const forDay = (dayId: string, result: CardResult): CardResult => {
+    const day = ctx.days.find((d) => d.id === dayId)
+    const open = ctx.days.find((d) => d.id === ctx.activeDayId)
+    if (!result.ok || !day || !open || day === open) return result
+    return {
+      ok: true,
+      status: `Card for Day ${day.dayNumber}, not the open day (Day ${open.dayNumber}). If the traveler didn't name Day ${day.dayNumber}, tell them so. ${result.status}`,
+    }
+  }
   // Tools are built per message, so this counts searches in one turn.
   let searchesThisTurn = 0
 
@@ -442,6 +495,8 @@ export function createDiscussTools(
         dayIds: input.dayIds,
       })
       if (!targets.ok) return { ok: false, error: targets.error }
+      const closed = await closedError(input.activities, targets.dayIds)
+      if (closed) return { ok: false, error: closed }
       for (const dayId of targets.dayIds) {
         const result = collect({
           id: randomUUID(),
@@ -452,7 +507,9 @@ export function createDiscussTools(
         })
         if (!result.ok) return result
       }
-      return { ok: true, status: CARD_WAITING }
+      const waiting: CardResult = { ok: true, status: CARD_WAITING }
+      const [only, ...others] = targets.dayIds
+      return only && others.length === 0 ? forDay(only, waiting) : waiting
     },
   })
 
@@ -535,6 +592,13 @@ export function createDiscussTools(
       if (!target.ok) return { ok: false, error: target.error }
       const idCheck = await validateActivityIds(target.dayId, input.orderedActivityIds)
       if (!idCheck.ok) return idCheck
+      if (timesOutOfOrder(orderDayActivities(idCheck.stops, input.orderedActivityIds))) {
+        return {
+          ok: false,
+          error:
+            "Stops keep their times, so this order would leave the day's times out of order. Use proposeReschedule with a new start time for each stop on the better route instead.",
+        }
+      }
       return collect({
         id: randomUUID(),
         kind: "reorder-activities",
@@ -597,6 +661,8 @@ export function createDiscussTools(
       if (!idCheck.ok) return idCheck
       const misnamed = misnamedError([input.replace], idCheck.names)
       if (misnamed) return { ok: false, error: misnamed }
+      const closed = await closedError([input.activity], [target.dayId])
+      if (closed) return { ok: false, error: closed }
       return collect({
         id: randomUUID(),
         kind: "swap-activity",

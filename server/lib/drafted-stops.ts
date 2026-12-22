@@ -2,12 +2,14 @@ import type { Proposal } from "../../shared/utils/discuss-sse"
 import { latestDrafts } from "../../shared/utils/day-drafts"
 import type { ChatHistoryMessage } from "./trip-chat"
 
-type DraftedPayload = { activities: { name: string; type?: string }[] }
+type DraftedPayload = { activities: { name: string; type?: string; placeId?: string | null }[] }
 
-function stopsOf(proposal: Proposal): { name: string; type: string }[] {
+type DraftedStop = { name: string; type: string; placeId?: string | null }
+
+function stopsOf(proposal: Proposal): DraftedStop[] {
   if (proposal.kind !== "add-activities") return []
   const { activities }: DraftedPayload = proposal.payload
-  return activities.map((a) => ({ name: a.name, type: a.type ?? "attraction" }))
+  return activities.map((a) => ({ name: a.name, type: a.type ?? "attraction", placeId: a.placeId }))
 }
 
 type DraftRow = Pick<ChatHistoryMessage, "id" | "proposals" | "proposalStates">
@@ -27,10 +29,7 @@ function waitingDrafts(rows: DraftRow[]) {
 }
 
 /** Stops waiting as drafts on every other day. */
-export function draftedStops(
-  rows: DraftRow[],
-  exceptDayId: string,
-): { name: string; type: string }[] {
+export function draftedStops(rows: DraftRow[], exceptDayId: string): DraftedStop[] {
   return [...waitingDrafts(rows)]
     .filter(([dayId]) => dayId !== exceptDayId)
     .flatMap(([, { proposal }]) => stopsOf(proposal))

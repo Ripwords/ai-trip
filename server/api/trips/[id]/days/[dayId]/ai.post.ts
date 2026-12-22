@@ -203,14 +203,14 @@ export default defineEventHandler(async (event) => {
     const allTripDays = await db.query.itineraryDays.findMany({
       where: eq(itineraryDays.tripId, id),
       with: {
-        activities: { columns: { name: true, type: true } },
+        activities: { columns: { name: true, type: true, placeId: true } },
       },
     })
     const transportMode = normalizeTransportMode(trip.preferences?.transportMode)
     const otherDayActivities = [
       ...allTripDays
         .filter((d) => d.id !== dayId)
-        .flatMap((d) => d.activities.map((a) => ({ name: a.name, type: a.type }))),
+        .flatMap((d) => d.activities),
       ...draftedStops(await loadChatHistory(id, session.user.id).catch(() => []), dayId),
     ]
 
@@ -373,6 +373,7 @@ export default defineEventHandler(async (event) => {
         coords: dayCoords,
         transportMode,
         startLocation,
+        otherStops: otherDayActivities,
       },
       {
         suggest,

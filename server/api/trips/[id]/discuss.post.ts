@@ -30,7 +30,8 @@ import {
   worstCaseThinkingCredits,
 } from "../../../utils/ai-credit-cost"
 import { getTripWithRelations, loadPartySize } from "../../../lib/trips"
-import { buildFindingsCtx, buildTripContext } from "../../../lib/discuss-context"
+import { buildFindingsCtx, buildTripContext, openDayLine } from "../../../lib/discuss-context"
+import type { DayRef } from "../../../lib/proposal-targeting"
 import { allFindings } from "../../../lib/itinerary-review"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
 import { aiProviderOptions, thinkingAvailable } from "../../../lib/ai-config"
@@ -157,7 +158,7 @@ export default defineEventHandler(async (event) => {
   let cleanMessages: { role: "user" | "assistant"; content: string }[]
   let dayId: string | null
   let transportMode: ReturnType<typeof normalizeTransportMode>
-  let days: { id: string; dayNumber: number }[]
+  let days: DayRef[]
   let proposalCollector: Proposal[]
   // The user's own words for this turn, captured BEFORE the trip context is
   // prefixed onto the last user message below. Persisting the prefixed copy
@@ -192,7 +193,11 @@ export default defineEventHandler(async (event) => {
     // Load the trip with days+activities once — reused for both the injected
     // trip context and the tools' day list, avoiding a redundant second fetch.
     const tripForCtx = await getTripWithRelations(id)
-    days = (tripForCtx?.days ?? []).map((d) => ({ id: d.id, dayNumber: d.dayNumber }))
+    days = (tripForCtx?.days ?? []).map((d) => ({
+      id: d.id,
+      dayNumber: d.dayNumber,
+      date: d.date,
+    }))
 
     // Flight context — arrival/departure times bound what the agent may schedule
     // on those days. Degrades to "no flights" on failure rather than blocking.
@@ -275,7 +280,7 @@ export default defineEventHandler(async (event) => {
         const original = cleanMessages[lastUserIdx]!
         cleanMessages[lastUserIdx] = {
           role: original.role,
-          content: `[Trip context — current state of the user's plan]\n${tripContext}\n\n[User]\n${original.content}`,
+          content: `[Trip context — current state of the user's plan]\n${tripContext}\n\n${openDayLine(days, dayId)}[User]\n${original.content}`,
         }
       }
     }

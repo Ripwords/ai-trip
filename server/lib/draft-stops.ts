@@ -6,6 +6,7 @@ import {
   orderDayActivities,
   parseClockMinutes,
   parseOpeningTime,
+  parseOpeningWindow,
 } from "../utils/schedule"
 import type { TransportMode } from "../utils/transport"
 import type { AIActivity } from "./ai"
@@ -37,6 +38,8 @@ export interface DraftInput {
   coords?: { lat: number; lng: number }
   transportMode: TransportMode
   startLocation: Point | null
+  /** Stops planned or waiting as drafts on the trip's other days. */
+  otherStops?: { name: string; placeId?: string | null }[]
 }
 
 export interface DraftDeps {
@@ -139,6 +142,24 @@ function fitAroundStops(stops: EnrichedActivity[], day: DraftInput["day"]) {
   }
 }
 
+const MAY_REPEAT = new Set(["hotel", "transport"])
+
+/** Drops places that are shut that weekday or that the traveler would visit twice. */
+function pickUsable(stops: EnrichedActivity[], input: DraftInput) {
+  const taken = [...input.day.activities, ...(input.otherStops ?? [])]
+  const usable: EnrichedActivity[] = []
+  const closedNames: string[] = []
+  const repeatNames: string[] = []
+  for (const stop of stops) {
+    const { duplicates } = filterDuplicateActivities([stop], [...taken, ...usable])
+    if (duplicates.length > 0 && !MAY_REPEAT.has(stop.type)) repeatNames.push(stop.name)
+    else if (parseOpeningWindow(stop.openingHours, input.day.date) === "closed") {
+      closedNames.push(stop.placeName ?? stop.name)
+    } else usable.push(stop)
+  }
+  return { usable, closedNames, repeatNames }
+}
+
 function draftProposal(stops: EnrichedActivity[], day: DraftInput["day"]): DraftProposal {
   return {
     id: randomUUID(),
@@ -148,7 +169,7 @@ function draftProposal(stops: EnrichedActivity[], day: DraftInput["day"]): Draft
     draft: true,
     payload: {
       activities: stops.map((s) => ({
-        name: s.name,
+        name: s.placeName ?? s.name,
         type: s.type,
         description: s.description,
         suggestedTime: s.suggestedTime,
@@ -215,11 +236,14 @@ export async function draftStops(input: DraftInput, deps: DraftDeps): Promise<Dr
   const unlocatedNames = unlocated.map((a) => a.name)
   if (located.length === 0) return fail(422, notFoundMessage(unlocatedNames))
 
+  const { usable, closedNames, repeatNames } = pickUsable(located, input)
+  if (usable.length === 0) return nothingNew()
+
   const { placed, skippedNames } =
     day.activities.length > 0
-      ? fitAroundStops(located, day)
+      ? fitAroundStops(usable, day)
       : {
-          placed: await scheduleEmptyDay(located, input, deps.fetchMatrix).catch((e: unknown) =>
+          placed: await scheduleEmptyDay(usable, input, deps.fetchMatrix).catch((e: unknown) =>
             fail(502, "Couldn't work out travel times. Please try again.", e),
           ),
           skippedNames: [],
@@ -232,6 +256,8 @@ export async function draftStops(input: DraftInput, deps: DraftDeps): Promise<Dr
     added: placed.length,
     skippedNames,
     unlocatedNames,
+    closedNames,
+    repeatNames,
   })
   const messageId = await deps
     .store({ content: message, proposals: [proposal] })
