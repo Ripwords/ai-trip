@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { TripResponse } from "~/types/trip"
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
+import {
+  PARTY_SIZE_HINT,
+  PARTY_SIZE_MAX,
+  PARTY_SIZE_MIN,
+  parsePartySize,
+} from "#shared/utils/party-size"
 
 interface DayToDelete {
   id: string
@@ -46,30 +52,26 @@ useModalA11y(sheetRef, {
 // Shared with the per-expense currency picker — see shared/utils/currency.ts.
 const currencies = TRIP_CURRENCIES
 
-// Mirrors PARTY_SIZE_MIN/MAX in server/lib/party-size.ts, which is what the
-// request schema enforces.
-const PARTY_SIZE_MIN = 1
-const PARTY_SIZE_MAX = 50
+const partySizeDraft = ref<string | number>(props.trip.preferences?.partySize ?? "")
+const partySizeProblem = ref("")
 
-/**
- * Clearing the field sends `null` (unset — fall back to the member count, then
- * to the AI stating its assumption); anything outside the supported range is
- * discarded rather than sent, since the server would reject it anyway and the
- * input's own min/max already flag it.
- */
-function onPartySizeChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const raw = input.value.trim()
-  if (!raw) {
-    emit("updatePreference", "partySize", null)
+watch(
+  () => [props.open, props.trip.preferences?.partySize],
+  () => {
+    partySizeDraft.value = props.trip.preferences?.partySize ?? ""
+    partySizeProblem.value = ""
+  },
+)
+
+/** Clearing the field sends `null`, which unsets it; 0 is not a valid count. */
+function onPartySizeChange() {
+  const size = parsePartySize(partySizeDraft.value)
+  if (size === undefined) {
+    partySizeProblem.value = PARTY_SIZE_HINT
     return
   }
-  const n = Number(raw)
-  if (!Number.isInteger(n) || n < PARTY_SIZE_MIN || n > PARTY_SIZE_MAX) {
-    input.value = String(props.trip.preferences?.partySize ?? "")
-    return
-  }
-  emit("updatePreference", "partySize", n)
+  partySizeProblem.value = ""
+  emit("updatePreference", "partySize", size)
 }
 
 const mustRespect = ref(props.trip.preferences?.mustRespect ?? "")
@@ -245,31 +247,24 @@ async function commitTripInfo() {
         <h3 :id="headingId" class="font-display text-lg text-sand-900">
           {{ stage === "settings" ? "Trip settings" : "Delete days and activities?" }}
         </h3>
-        <button
-          type="button"
-          class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 focus-ring"
-          aria-label="Close"
-          @click="emit('close')"
-        >
-          <Icon name="lucide:x" class="h-4 w-4" />
-        </button>
+        <AppButton look="quiet" icon="lucide:x" label="Close" @click="emit('close')" />
       </div>
 
       <!-- Settings stage -->
       <template v-if="stage === 'settings'">
         <!-- Trip info section -->
         <section class="mt-5">
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-sand-500">Trip info</h4>
+          <h4 class="text-base font-semibold text-sand-900">Trip info</h4>
           <form class="mt-3 space-y-3" @submit.prevent="handleTripInfoSubmit">
             <div ref="countryFieldRef">
-              <label class="block text-xs font-medium text-sand-500">Destination</label>
+              <label class="block text-sm font-medium text-sand-700">Destination</label>
               <div class="mt-1">
                 <CountryCombobox v-model="countryCode" placeholder="Pick a country" />
               </div>
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-sand-500">Trip name</label>
+              <label class="block text-sm font-medium text-sand-700">Trip name</label>
               <input
                 v-model="name"
                 type="text"
@@ -281,7 +276,7 @@ async function commitTripInfo() {
 
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-medium text-sand-500">Start date</label>
+                <label class="block text-sm font-medium text-sand-700">Start date</label>
                 <input
                   v-model="startDate"
                   type="date"
@@ -290,7 +285,7 @@ async function commitTripInfo() {
                 />
               </div>
               <div>
-                <label class="block text-xs font-medium text-sand-500">End date</label>
+                <label class="block text-sm font-medium text-sand-700">End date</label>
                 <input
                   v-model="endDate"
                   type="date"
@@ -310,7 +305,7 @@ async function commitTripInfo() {
               />
               <span>
                 <span class="block text-sm font-medium text-sand-800">Cancelled</span>
-                <span class="block text-xs leading-5 text-sand-500">
+                <span class="block text-sm text-sand-600">
                   Hide this trip from upcoming travel prompts.
                 </span>
               </span>
@@ -319,13 +314,15 @@ async function commitTripInfo() {
             <p v-if="tripInfoError" class="text-sm text-red-700">{{ tripInfoError }}</p>
 
             <div class="flex justify-end">
-              <button
+              <AppButton
+                look="primary"
+                :loading="savingTripInfo"
+                loading-text="Saving…"
                 type="submit"
-                :disabled="savingTripInfo || !canSaveTripInfo"
-                class="inline-flex min-h-11 items-center rounded-lg bg-cta px-3 text-xs font-medium text-white hover:bg-cta-hover disabled:opacity-50"
+                :disabled="!canSaveTripInfo"
               >
-                {{ savingTripInfo ? "Saving..." : "Save changes" }}
-              </button>
+                Save changes
+              </AppButton>
             </div>
           </form>
         </section>
@@ -334,7 +331,7 @@ async function commitTripInfo() {
 
         <!-- Preferences section -->
         <section>
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-sand-500">Preferences</h4>
+          <h4 class="text-base font-semibold text-sand-900">Preferences</h4>
           <MustRespectField
             id="prefMustRespect"
             v-model="mustRespect"
@@ -347,7 +344,7 @@ async function commitTripInfo() {
 
           <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label class="block text-xs font-medium text-sand-500">Budget</label>
+              <label class="block text-sm font-medium text-sand-700">Budget</label>
               <select
                 :value="trip.preferences?.budget || ''"
                 class="input-focus mt-1 block min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm"
@@ -363,7 +360,7 @@ async function commitTripInfo() {
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-sand-500">Pace</label>
+              <label class="block text-sm font-medium text-sand-700">Pace</label>
               <select
                 :value="trip.preferences?.pace || ''"
                 class="input-focus mt-1 block min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm"
@@ -379,30 +376,33 @@ async function commitTripInfo() {
             </div>
 
             <div class="sm:col-span-2">
-              <label for="prefPartySize" class="block text-xs font-medium text-sand-500">
+              <label for="prefPartySize" class="block text-sm font-medium text-sand-700">
                 Travellers
               </label>
               <input
                 id="prefPartySize"
-                :value="trip.preferences?.partySize ?? ''"
+                v-model="partySizeDraft"
                 type="number"
                 inputmode="numeric"
                 :min="PARTY_SIZE_MIN"
                 :max="PARTY_SIZE_MAX"
                 step="1"
-                placeholder="Not set"
+                :aria-invalid="!!partySizeProblem"
                 class="input-focus mt-1 block min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm"
                 aria-describedby="prefPartySizeHelp"
                 @change="onPartySizeChange"
               />
-              <p id="prefPartySizeHelp" class="mt-1 text-xs text-sand-500">
+              <p v-if="partySizeProblem" role="alert" class="mt-1 text-sm text-red-700">
+                {{ partySizeProblem }}
+              </p>
+              <p id="prefPartySizeHelp" class="mt-1 text-sm text-sand-600">
                 Sizes costs, rooms and bookings. Leave it blank and we'll count the people on this
-                trip — failing that, the AI will tell you what it assumed.
+                trip. If nobody else is on it, the AI tells you what it assumed.
               </p>
             </div>
 
             <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-sand-500">Currency</label>
+              <label class="block text-sm font-medium text-sand-700">Currency</label>
               <select
                 :value="trip.currencyCode || 'USD'"
                 :disabled="currencyConverting"
@@ -416,7 +416,7 @@ async function commitTripInfo() {
             </div>
 
             <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-sand-500">Travel time mode</label>
+              <label class="block text-sm font-medium text-sand-700">Travel time mode</label>
               <select
                 :value="trip.preferences?.transportMode || 'driving'"
                 class="input-focus mt-1 block min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm"
@@ -435,7 +435,7 @@ async function commitTripInfo() {
             </div>
 
             <div class="sm:col-span-2">
-              <label class="block text-xs font-medium text-sand-500">Interests</label>
+              <label class="block text-sm font-medium text-sand-700">Interests</label>
               <input
                 :value="trip.preferences?.interests?.join(', ') || ''"
                 type="text"
@@ -472,7 +472,7 @@ async function commitTripInfo() {
             <p class="text-sm font-medium text-red-700">
               Day {{ d.dayNumber }} ({{ formatDate(d.date) }})
             </p>
-            <p class="mt-1 text-xs text-red-700 break-words">
+            <p class="mt-1 text-sm text-red-700 break-words">
               {{ d.activityCount }}
               {{ d.activityCount === 1 ? "activity" : "activities" }}:
               {{ d.activityNames.join(", ") }}
@@ -483,21 +483,15 @@ async function commitTripInfo() {
         <p v-if="tripInfoError" class="mt-3 text-sm text-red-700">{{ tripInfoError }}</p>
 
         <div class="flex justify-end gap-3 pt-4">
-          <button
-            type="button"
-            class="rounded-lg border border-sand-300 px-4 py-2 text-sm font-medium text-sand-700 hover:bg-sand-50"
-            @click="stage = 'settings'"
-          >
-            Back
-          </button>
-          <button
-            type="button"
-            :disabled="savingTripInfo"
-            class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50"
+          <AppButton look="quiet" @click="stage = 'settings'"> Back </AppButton>
+          <AppButton
+            look="danger"
+            :loading="savingTripInfo"
+            loading-text="Saving…"
             @click="commitTripInfo"
           >
             Delete and save
-          </button>
+          </AppButton>
         </div>
       </template>
     </div>

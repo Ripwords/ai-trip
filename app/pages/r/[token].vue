@@ -55,21 +55,10 @@ useSeoMeta({
       <RecapCard :recap="data.recap" :headline="headline" />
 
       <div class="flex flex-wrap items-center gap-3">
-        <NuxtLink
-          to="/"
-          class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
-        >
-          <Icon name="lucide:plane-takeoff" class="h-4 w-4" />
-          Plan your next trip on Plantrip
-        </NuxtLink>
-        <a
-          :href="`/api/recap/shared/${token}/story.png`"
-          download
-          class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sand-200 px-4 text-sm font-medium text-sand-700 transition hover:border-sand-300 focus-ring"
-        >
-          <Icon name="lucide:download" class="h-4 w-4" />
+        <AppButton look="primary" to="/" icon="lucide:plane-takeoff">Plan your next trip</AppButton>
+        <AppButton :href="`/api/recap/shared/${token}/story.png`" download icon="lucide:download">
           Save image
-        </a>
+        </AppButton>
       </div>
     </template>
   </div>

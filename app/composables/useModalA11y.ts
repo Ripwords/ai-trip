@@ -75,6 +75,7 @@ export function useModalA11y(
 
   onScopeDispose(() => {
     popDialog(id)
+    previouslyFocused?.focus?.()
     if (import.meta.client) document.removeEventListener("keydown", onKeydown, true)
   })
 }

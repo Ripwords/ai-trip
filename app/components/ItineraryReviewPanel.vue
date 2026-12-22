@@ -51,14 +51,9 @@ function heading(dayId: string, dayNumber: number): string {
               : "Couldn't check your trip."
           }}
         </p>
-        <button
-          type="button"
-          :disabled="checking"
-          class="min-h-11 rounded-lg px-2 font-medium underline-offset-4 hover:underline disabled:opacity-60 focus-ring"
-          @click="emit('check')"
-        >
-          {{ checking ? "Checking" : "Try again" }}
-        </button>
+        <AppButton :loading="checking" loading-text="Checking…" @click="emit('check')">
+          Try again
+        </AppButton>
       </div>
 
       <div v-if="!checked && !checkFailed" class="mt-5 space-y-2" aria-busy="true">
@@ -144,19 +139,14 @@ function heading(dayId: string, dayNumber: number): string {
 
       <p v-if="deeperError" role="alert" class="mt-3 text-sm text-red-700">{{ deeperError }}</p>
       <div v-if="!deeper || deeperIsOld" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button
-          type="button"
-          :disabled="deeperLoading"
-          class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-4 text-sm font-medium text-sand-700 transition hover:bg-sand-50 disabled:opacity-60 focus-ring"
+        <AppButton
+          icon="lucide:sparkles"
+          :loading="deeperLoading"
+          loading-text="Reading your plan…"
           @click="emit('askDeeper')"
         >
-          <Icon
-            name="lucide:sparkles"
-            class="h-4 w-4"
-            :class="{ 'animate-pulse': deeperLoading }"
-          />
-          {{ deeperLoading ? "Reading your plan" : "Ask AI to look deeper" }}
-        </button>
+          Ask AI to look deeper
+        </AppButton>
         <span class="text-sm text-sand-600">Uses 1 AI credit</span>
       </div>
     </section>

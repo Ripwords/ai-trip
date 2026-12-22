@@ -45,6 +45,11 @@ describe("the AI panel", () => {
     )
   })
 
+  it("moves focus on when the card in use has just been hidden", () => {
+    const keep = dock.match(/function keepFocus\(\)[\s\S]*?\n}/)?.[0] ?? ""
+    expect(keep).toContain("active.getClientRects().length === 0")
+  })
+
   it("says what thinking longer costs in words", () => {
     expect(dock).not.toContain("3×")
     expect(dock).toContain("3 credits per message")
@@ -59,5 +64,14 @@ describe("the AI panel", () => {
     expect(toasts).toContain("sm:left-4")
     expect(toasts).toContain("sm:bottom-20")
     expect(toasts).not.toContain("sm:right-4")
+  })
+
+  it("sits under every dialog, so it never covers a dialog's buttons", () => {
+    const layer = (source: string, opener: RegExp) => Number(source.match(opener)?.[1])
+    const panel = layer(dock, /class="dock-sheet[^"]*z-\[(\d+)\]/)
+    for (const name of ["AddActivityModal", "EditActivityModal", "GenerateSheet"]) {
+      const dialog = layer(read(`./components/${name}.vue`), /class="fixed inset-0 z-\[(\d+)\]/)
+      expect(dialog, name).toBeGreaterThan(panel)
+    }
   })
 })

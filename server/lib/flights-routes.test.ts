@@ -194,6 +194,7 @@ describe("POST /api/flights (B24)", () => {
     await assertStatus(
       createFlight(makeEvent({ body: { flightNumber: "nh 10", flightDate: "2026-11-01" } })),
       409,
+      /^You've already added NH10 on Nov 1, 2026\.$/,
     )
     assert.equal(flights.length, 1)
   })

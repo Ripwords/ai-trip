@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { authClient } from "../lib/auth-client"
+import { RETURN_TO_PARAM } from "../utils/auth-redirect"
+import { authErrorPath, signInReason } from "../utils/sign-in-reason"
 
 // The default layout carries its own "Sign in with Google" button hardcoded to
 // callbackURL: "/dashboard". Rendering it here would give a visitor a second
@@ -14,28 +15,36 @@ useSeoMeta({
 const route = useRoute()
 const carriesAuthorization = computed(() => !!route.query.client_id && !!route.query.sig)
 
-const heading = computed(() =>
-  carriesAuthorization.value ? "Sign in to continue" : "Welcome back",
-)
-const blurb = computed(() =>
-  carriesAuthorization.value
-    ? "An app is asking to connect to your Plantrip account. Sign in first, then you can review what it wants."
-    : "Sign in to plan and manage your trips.",
-)
+const reason = computed(() => {
+  const target = route.query[RETURN_TO_PARAM]
+  return typeof target === "string" ? signInReason(target) : null
+})
 
-const signInPending = ref(false)
+const heading = computed(() => {
+  if (carriesAuthorization.value) return "Sign in to continue"
+  return reason.value ?? "Sign in to Plantrip"
+})
+const blurb = computed(() => {
+  if (carriesAuthorization.value)
+    return "An app is asking to connect to your Plantrip account. Sign in first, then you can review what it wants."
+  if (reason.value === "Sign in to copy this trip")
+    return "You'll come straight back to pick your first day."
+  if (reason.value === "Sign in to join this trip")
+    return "Use the email address the invite was sent to. You'll go straight to the trip."
+  return "Plan and manage your trips. New here? This creates your account."
+})
 
-function signInWithGoogle() {
-  signInPending.value = true
-  authClient.signIn.social({
-    provider: "google",
-    // The raw string, not `route.query`: flattening the query to an object drops
-    // the repeated `resource` and `ba_param` entries the authorization signature
-    // covers. `resolveSignInTarget` owns where this may send someone afterwards.
-    callbackURL: resolveSignInTarget(window.location.search),
-    errorCallbackURL: "/auth/error",
-  })
-}
+const {
+  pending: signInPending,
+  failed: signInFailed,
+  start: signInWithGoogle,
+} = useGoogleSignIn(() => {
+  // The raw string, not `route.query`: flattening the query to an object drops
+  // the repeated `resource` and `ba_param` entries the authorization signature
+  // covers. `resolveSignInTarget` owns where this may send someone afterwards.
+  const target = resolveSignInTarget(window.location.search)
+  return { callbackURL: target, errorCallbackURL: authErrorPath(target) }
+})
 </script>
 
 <template>
@@ -49,19 +58,15 @@ function signInWithGoogle() {
       <h1 class="font-display text-xl text-sand-900">{{ heading }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-sand-600">{{ blurb }}</p>
 
-      <button
-        type="button"
-        :disabled="signInPending"
-        class="focus-ring mt-6 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white shadow-sm transition-all hover:bg-cta-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70"
+      <AppButton
+        look="primary"
+        block
+        class="mt-6"
+        :loading="signInPending"
+        loading-text="Opening Google…"
         @click="signInWithGoogle"
       >
-        <Icon
-          v-if="signInPending"
-          name="lucide:loader"
-          class="h-4 w-4 animate-spin"
-          aria-hidden="true"
-        />
-        <svg v-else class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
           <path
             d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
             fill="#fff"
@@ -82,8 +87,11 @@ function signInWithGoogle() {
             fill="#fff"
           />
         </svg>
-        {{ signInPending ? "Redirecting..." : "Sign in with Google" }}
-      </button>
+        Sign in with Google
+      </AppButton>
+      <p v-if="signInFailed" role="alert" class="mt-3 text-sm text-red-700">
+        Couldn't open Google. Check your connection and try again.
+      </p>
     </div>
   </div>
 </template>

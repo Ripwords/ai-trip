@@ -273,15 +273,14 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
         <p class="text-center text-sm text-sand-700">
           Nothing planned for {{ dayLabel(day.date) }}
         </p>
-        <button
+        <AppButton
           v-if="!readonly"
-          type="button"
-          class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+          look="primary"
+          icon="lucide:plus"
           @click="emit('addActivity', day.id)"
         >
-          <Icon name="lucide:plus" class="h-4 w-4" />
           Add a place
-        </button>
+        </AppButton>
       </div>
     </slot>
 

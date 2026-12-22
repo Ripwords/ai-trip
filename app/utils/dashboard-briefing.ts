@@ -1,3 +1,4 @@
+import { flightRoute } from "./flight-facts"
 import { countryByAlpha2 } from "#shared/utils/countries"
 import { iataToCountry } from "./iata-to-country"
 import { compareFlightsByDeparture } from "#shared/utils/flight-order"
@@ -114,6 +115,7 @@ export function getPreTripCandidate<T extends DashboardTrip>(
 export function buildPreTripBriefing(input: {
   trip: DashboardTrip | null | undefined
   flights?: DashboardFlight[] | null
+  /** Null while they aren't known, so nobody is told to add a passport they already have. */
   passports?: DashboardPassport[] | null
   visaByCountry?: Record<string, DashboardVisaInfo> | null
   today?: Date
@@ -143,16 +145,17 @@ export function buildPreTripBriefing(input: {
   const hasAccommodation = !!trip.days?.some((day) => day.accommodationName)
 
   const signals = compact<BriefingSignal>([
-    buildVisaSignal({ defaultPassport, finalCountry, layoverCountries, visaByCountry }),
+    passports
+      ? buildVisaSignal({ defaultPassport, finalCountry, layoverCountries, visaByCountry })
+      : null,
     defaultPassport ? buildPassportSignal(defaultPassport, trip.endDate) : null,
     buildFlightSignal(nextFlight),
     buildStaySignal(hasAccommodation),
   ]).slice(0, 3)
 
   const chips = compact<BriefingChip>([
-    nextFlight ? { label: flightRoute(nextFlight) } : null,
+    nextFlight ? { label: flightRoute(nextFlight) ?? nextFlight.flightNumber } : null,
     nextFlight?.terminal ? { label: `Terminal ${nextFlight.terminal}` } : null,
-    hasAccommodation ? { label: "Stay saved" } : null,
     layoverCountries.length > 0
       ? { label: `Layover: ${layoverCountries.join(", ")}`, tone: "warn" }
       : null,
@@ -167,7 +170,7 @@ export function buildPreTripBriefing(input: {
     departureDate,
     startDate: trip.startDate,
     endDate: trip.endDate,
-    summary: buildSummary({ trip, nextFlight, signals, daysUntil }),
+    summary: buildSummary({ nextFlight, signals }),
     chips,
     signals,
   }
@@ -320,7 +323,7 @@ function buildFlightSignal(flight: DashboardFlight | undefined): BriefingSignal 
   return {
     key: "flight-saved",
     title: "Flight saved",
-    detail: `${flight.flightNumber} ${flightRoute(flight)}${formatFlightTime(flight.departureTime, flight.departureTimeZone)}`,
+    detail: `${[flight.flightNumber, flightRoute(flight)].filter(Boolean).join(" ")}${formatFlightTime(flight.departureTime, flight.departureTimeZone)}`,
     tone: "info",
     icon: "lucide:plane",
     to: "/flights",
@@ -346,19 +349,16 @@ function buildStaySignal(hasAccommodation: boolean): BriefingSignal {
 }
 
 function buildSummary(input: {
-  trip: DashboardTrip
   nextFlight: DashboardFlight | undefined
   signals: BriefingSignal[]
-  daysUntil: number
 }): string {
-  const { trip, nextFlight, signals, daysUntil } = input
+  const { nextFlight, signals } = input
   const issue = signals.find((signal) => signal.tone === "warn")
-  const lead = nextFlight
+  const flightLine = nextFlight
     ? `${nextFlight.flightNumber} leaves ${nextFlight.departureAirport ?? "your departure airport"}${formatFlightTime(nextFlight.departureTime, nextFlight.departureTimeZone)}.`
-    : `${trip.destination} starts in ${daysUntil} ${daysUntil === 1 ? "day" : "days"}.`
-  return issue
-    ? `${lead} ${issue.title}: ${issue.detail}`
-    : `${lead} Key travel details look ready.`
+    : ""
+  // The heading already counts down and the signals already list what needs doing.
+  return issue ? flightLine : `${flightLine} Key travel details look ready.`.trim()
 }
 
 function deriveArrivalCountries(flights: DashboardFlight[]): string[] {
@@ -415,10 +415,6 @@ function effectiveTravelDate(
     .toSorted(compareFlightsByDeparture)[0]
   if (firstFlight && firstFlight.flightDate < trip.startDate) return firstFlight.flightDate
   return trip.startDate
-}
-
-function flightRoute(flight: DashboardFlight): string {
-  return `${flight.departureAirport ?? "???"} -> ${flight.arrivalAirport ?? "???"}`
 }
 
 function formatFlightTime(value: string | null, timeZone: string | null | undefined): string {

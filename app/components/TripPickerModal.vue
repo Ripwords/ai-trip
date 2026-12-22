@@ -1,65 +1,56 @@
 <script setup lang="ts">
+import { formatCalendarDate } from "../utils/calendar-date"
+import { tripsForFlight } from "../utils/flight-facts"
+
 const props = defineProps<{
-  open: boolean
+  /** The flight being put in a trip, or null while the picker is closed. */
+  flight: { flightNumber: string; flightDate: string } | null
 }>()
 
 const emit = defineEmits<{
-  select: [tripId: string]
+  select: [trip: { id: string; destination: string }]
   close: []
 }>()
 
-const { data: trips } = await useFetch<
-  { id: string; destination: string; startDate: string; endDate: string }[]
->("/api/trips", {
-  transform: (data: { id: string; destination: string; startDate: string; endDate: string }[]) =>
-    data.map((t) => ({
-      id: t.id,
-      destination: t.destination,
-      startDate: t.startDate,
-      endDate: t.endDate,
-    })),
-})
+const open = computed(() => props.flight !== null)
 
+const {
+  data: trips,
+  error: tripsError,
+  execute: loadTrips,
+} = useLazyFetch("/api/trips", { immediate: false })
+
+const today = useCalendarToday()
 const search = ref("")
-const today = new Date().toISOString().split("T")[0]!
 
+const offered = computed(() =>
+  props.flight ? tripsForFlight(trips.value ?? [], props.flight.flightDate, today.value) : [],
+)
 const filtered = computed(() => {
-  const upcoming = (trips.value ?? []).filter((t) => t.endDate >= today)
   const q = search.value.toLowerCase().trim()
-  if (!q) return upcoming
-  return upcoming.filter((t) => t.destination.toLowerCase().includes(q))
+  return q ? offered.value.filter((t) => t.destination.toLowerCase().includes(q)) : offered.value
 })
 
-function selectTrip(tripId: string) {
-  emit("select", tripId)
+watch(open, (isOpen) => {
+  if (!isOpen) return
   search.value = ""
-}
+  loadTrips()
+})
 
 function close() {
   emit("close")
-  search.value = ""
 }
 
-const searchInput = ref<HTMLInputElement>()
 const panelRef = ref<HTMLElement | null>(null)
 
 useModalA11y(panelRef, {
-  isOpen: () => props.open,
+  isOpen: () => open.value,
   onClose: close,
 })
 
 // Freeze the page behind the modal: without this the list underneath scrolls
 // under the finger and iOS rubber-bands the whole document.
-useBodyScrollLock(() => props.open)
-
-watch(
-  () => props.open,
-  (val) => {
-    if (val) {
-      nextTick(() => searchInput.value?.focus())
-    }
-  },
-)
+useBodyScrollLock(() => open.value)
 </script>
 
 <template>
@@ -72,7 +63,7 @@ watch(
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
     >
-      <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
+      <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center">
         <div class="fixed inset-0 bg-black/40" @click="close" />
         <div
           ref="panelRef"
@@ -80,71 +71,77 @@ watch(
           aria-modal="true"
           aria-labelledby="trip-picker-title"
           tabindex="-1"
-          class="relative z-10 mx-4 w-full max-w-md rounded-2xl bg-white shadow-2xl"
+          class="relative z-10 mx-4 flex max-h-[85dvh] w-full max-w-md flex-col rounded-2xl bg-white shadow-2xl"
         >
           <!-- Header -->
           <div class="flex items-center justify-between border-b border-sand-200 px-5 py-4">
-            <h3 id="trip-picker-title" class="font-display text-base text-sand-900">
-              Link to trip
-            </h3>
-            <button
-              type="button"
-              class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-sand-400 hover:bg-sand-100 focus-ring"
-              aria-label="Close"
-              @click="close"
-            >
-              <Icon name="lucide:x" class="h-4 w-4" />
-            </button>
+            <h2 id="trip-picker-title" class="min-w-0 font-display text-lg text-sand-900">
+              Add {{ flight?.flightNumber }} to a trip
+            </h2>
+            <AppButton look="quiet" icon="lucide:x" label="Close" class="-mr-2" @click="close" />
           </div>
 
-          <!-- Search -->
-          <div class="px-5 pt-4">
-            <label for="trip-picker-search" class="sr-only">Search trips</label>
-            <input
-              id="trip-picker-search"
-              ref="searchInput"
-              v-model="search"
-              type="text"
-              placeholder="Search trips..."
-              class="min-h-11 w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 placeholder:text-sand-500 focus:border-terra-400 focus:outline-none"
-            />
+          <div
+            v-if="tripsError && !trips"
+            role="alert"
+            class="flex flex-wrap items-center justify-between gap-3 p-5"
+          >
+            <p class="min-w-0 text-sm text-sand-700">Couldn't load your trips.</p>
+            <AppButton look="primary" @click="loadTrips()">Try again</AppButton>
           </div>
 
-          <!-- Trip list -->
-          <div class="max-h-64 overflow-y-auto px-2 py-3">
-            <button
-              v-for="trip in filtered"
-              :key="trip.id"
-              class="flex w-full items-center justify-between rounded-xl px-3 py-3 text-left transition hover:bg-sand-50"
-              @click="selectTrip(trip.id)"
-            >
-              <div>
-                <p class="text-sm font-medium text-sand-900">{{ trip.destination }}</p>
-                <p class="text-xs text-sand-500">
-                  <NuxtTime
-                    :datetime="trip.startDate + 'T00:00:00Z'"
-                    time-zone="UTC"
-                    locale="en-US"
-                    month="short"
-                    day="numeric"
-                  />
-                  -
-                  <NuxtTime
-                    :datetime="trip.endDate + 'T00:00:00Z'"
-                    time-zone="UTC"
-                    locale="en-US"
-                    month="short"
-                    day="numeric"
-                    year="numeric"
-                  />
-                </p>
-              </div>
-              <Icon name="lucide:chevron-right" class="h-4 w-4 text-sand-400" />
-            </button>
-            <p v-if="filtered.length === 0" class="px-3 py-6 text-center text-sm text-sand-500">
-              {{ search ? "No trips match your search" : "No trips yet" }}
+          <p v-else-if="!trips" role="status" class="p-5 text-sm text-sand-600">
+            Loading your trips…
+          </p>
+
+          <div v-else-if="!offered.length" class="flex flex-col items-center px-5 py-8 text-center">
+            <p class="text-sm text-sand-700">
+              {{ trips.length ? "No upcoming trips to add this to." : "No trips yet." }}
             </p>
+            <AppButton look="primary" icon="lucide:plus" to="/trips/new" class="mt-4">
+              Plan a trip
+            </AppButton>
           </div>
+
+          <template v-else>
+            <div v-if="offered.length > 6" class="px-5 pt-4">
+              <label for="trip-picker-search" class="sr-only">Search trips</label>
+              <input
+                id="trip-picker-search"
+                v-model="search"
+                type="search"
+                placeholder="Search trips"
+                class="min-h-11 w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 placeholder:text-sand-600 focus-ring"
+              />
+            </div>
+            <div class="min-h-0 overflow-y-auto px-2 py-3">
+              <button
+                v-for="trip in filtered"
+                :key="trip.id"
+                type="button"
+                class="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-sand-50 focus-ring"
+                @click="emit('select', trip)"
+              >
+                <span class="min-w-0">
+                  <span class="block text-sm font-medium text-sand-900">{{
+                    trip.destination
+                  }}</span>
+                  <span class="block text-sm text-sand-600">
+                    {{ formatCalendarDate(trip.startDate) }} to
+                    {{ formatCalendarDate(trip.endDate) }}
+                  </span>
+                </span>
+                <Icon
+                  name="lucide:chevron-right"
+                  class="h-4 w-4 shrink-0 text-sand-500"
+                  aria-hidden="true"
+                />
+              </button>
+              <p v-if="!filtered.length" class="px-3 py-6 text-center text-sm text-sand-600">
+                No trips match "{{ search }}".
+              </p>
+            </div>
+          </template>
         </div>
       </div>
     </Transition>

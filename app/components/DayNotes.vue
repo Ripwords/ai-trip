@@ -17,7 +17,7 @@ const editorOpen = computed(
   () => !props.readonly && (editing.value || noteChanged(props.notes, draft.value)),
 )
 const field = ref<HTMLTextAreaElement | null>(null)
-const opener = ref<HTMLButtonElement | null>(null)
+const opener = ref<{ focus: () => void } | null>(null)
 
 // The editor closes only once the save lands, so focus goes back then.
 let returnFocus = false
@@ -62,14 +62,7 @@ function onBlur() {
       @blur="onBlur"
       @keydown.esc.stop="done"
     />
-    <button
-      type="button"
-      class="min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
-      @mousedown.prevent
-      @click="done"
-    >
-      Save note
-    </button>
+    <AppButton @mousedown.prevent @click="done"> Save note </AppButton>
   </div>
 
   <div v-else-if="notes" class="flex items-start gap-3">
@@ -78,25 +71,12 @@ function onBlur() {
       <span class="sr-only">Note for this day:</span>
       {{ notes }}
     </p>
-    <button
-      v-if="!readonly"
-      ref="opener"
-      type="button"
-      class="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
-      @click="open"
-    >
+    <AppButton v-if="!readonly" ref="opener" look="quiet" class="shrink-0" @click="open">
       Edit <span class="sr-only">note</span>
-    </button>
+    </AppButton>
   </div>
 
-  <button
-    v-else-if="!readonly"
-    ref="opener"
-    type="button"
-    class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
-    @click="open"
-  >
-    <Icon name="lucide:plus" class="h-4 w-4" />
+  <AppButton v-else-if="!readonly" ref="opener" look="quiet" icon="lucide:plus" @click="open">
     Add a note
-  </button>
+  </AppButton>
 </template>

@@ -1,3 +1,5 @@
+import { PARTY_SIZE_HINT, parsePartySize } from "#shared/utils/party-size"
+
 export interface NewTripForm {
   countryCode: string | null
   startDate: string
@@ -11,20 +13,6 @@ export interface NewTripProblem {
   message: string
 }
 
-/** The bounds the server enforces, from server/lib/party-size.ts. */
-export const PARTY_SIZE_MIN = 1
-export const PARTY_SIZE_MAX = 50
-
-/** The traveller count, null when left blank, undefined when it can't be used. */
-export function parsePartySize(value: string | number): number | null | undefined {
-  const raw = String(value).trim()
-  if (!raw) return null
-  const count = Number(raw)
-  return Number.isInteger(count) && count >= PARTY_SIZE_MIN && count <= PARTY_SIZE_MAX
-    ? count
-    : undefined
-}
-
 /** The first thing standing between this form and a trip, in the order it is read. */
 export function firstMissing(form: NewTripForm): NewTripProblem | null {
   if (!form.countryCode) return { field: "country", message: "Pick a country to continue." }
@@ -36,7 +24,7 @@ export function firstMissing(form: NewTripForm): NewTripProblem | null {
   if (parsePartySize(form.partySize) === undefined) {
     return {
       field: "partySize",
-      message: `Enter a whole number from ${PARTY_SIZE_MIN} to ${PARTY_SIZE_MAX}, or leave it blank.`,
+      message: PARTY_SIZE_HINT,
     }
   }
   return null

@@ -2,13 +2,8 @@
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
 
 import { defaultTripCurrency } from "#shared/utils/countries"
-import {
-  firstMissing,
-  PARTY_SIZE_MAX,
-  PARTY_SIZE_MIN,
-  parsePartySize,
-  type NewTripProblem,
-} from "~/utils/new-trip"
+import { PARTY_SIZE_MAX, PARTY_SIZE_MIN, parsePartySize } from "#shared/utils/party-size"
+import { firstMissing, type NewTripProblem } from "~/utils/new-trip"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({
@@ -345,7 +340,7 @@ async function handleCreate() {
               :class="
                 travelStyle.includes(style)
                   ? 'border-terra-400 bg-terra-50 text-terra-700'
-                  : 'border-sand-200 bg-sand-50 text-sand-600 hover:border-sand-300'
+                  : 'border-sand-200 bg-white text-sand-700 hover:border-sand-300'
               "
               @click="toggleStyle(style)"
             >
@@ -359,15 +354,9 @@ async function handleCreate() {
         {{ error }}
       </p>
 
-      <button
-        type="submit"
-        :disabled="loading"
-        :aria-busy="loading"
-        class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-cta-hover focus-ring disabled:opacity-50"
-      >
-        <Icon v-if="loading" name="lucide:loader" class="h-4 w-4 animate-spin" />
-        {{ loading ? "Creating trip" : "Create trip" }}
-      </button>
+      <AppButton look="primary" :loading="loading" loading-text="Creating trip" block type="submit">
+        Create trip
+      </AppButton>
     </form>
   </div>
 </template>

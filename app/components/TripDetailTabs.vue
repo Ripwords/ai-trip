@@ -28,6 +28,13 @@ function pick(value: string) {
   overflowOpen.value = false
 }
 
+const moreButton = ref<HTMLButtonElement | null>(null)
+function closeOverflow() {
+  if (!overflowOpen.value) return
+  overflowOpen.value = false
+  moreButton.value?.focus()
+}
+
 function onDocumentClick(e: MouseEvent) {
   if (overflowOpen.value && !(e.target as HTMLElement).closest("[data-tabs-more]")) {
     overflowOpen.value = false
@@ -71,8 +78,9 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div data-tabs-more class="relative shrink-0">
+    <div data-tabs-more class="relative shrink-0" @keydown.esc="closeOverflow">
       <button
+        ref="moreButton"
         type="button"
         aria-haspopup="menu"
         :aria-expanded="overflowOpen"

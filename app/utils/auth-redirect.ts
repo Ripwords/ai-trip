@@ -17,9 +17,10 @@ export type SignedOutDestination =
 /**
  * A table rather than a list plus a special case, because "protected" is really
  * two policies. Most routes can afford to drop the URL on the floor and land
- * the visitor on the marketing page. `/oauth/consent` cannot: its query string
+ * the visitor on the marketing page. Two cannot. `/oauth/consent`'s query string
  * is a signed authorization request with a bounded lifetime, and losing it
- * strands the OAuth client with no way back.
+ * strands the OAuth client with no way back. An `/invite/` link is the only way
+ * into someone else's trip.
  *
  * `/sign-in` is deliberately in neither this table nor `GUEST_ONLY_ROUTES`.
  * Protecting it would bounce arrivals to `/` and drop the return URL; making it
@@ -33,7 +34,9 @@ export const PROTECTED_PREFIXES: Readonly<Record<string, SignedOutDestination>> 
   "/settings": "landing",
   "/flights": "landing",
   "/passport": "landing",
+  "/travels": "landing",
   "/recap": "landing",
+  "/invite/": "sign-in-and-return",
   "/oauth/consent": "sign-in-and-return",
 }
 

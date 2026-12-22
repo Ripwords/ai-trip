@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../db"
 import { tripMembers } from "../../db/schema"
+import { joinedMember } from "../../lib/trip-members"
 
 const paramsSchema = z.object({
   token: z.string().uuid(),
@@ -30,27 +31,27 @@ export default defineEventHandler(async (event) => {
     where: eq(tripMembers.inviteToken, hashedToken),
   })
 
-  if (!invite) {
-    // The session-create auto-accept hook may have already activated this invite
-    // and cleared the token. The previous fallback queried "most recent active
-    // membership for this email" with no trip scoping, so it returned the wrong
-    // tripId for users who were members of multiple trips. The auto-accept hook
-    // already redirects on first sign-in; if the user revisits a stale invite
-    // URL later, return 410 Gone rather than guess.
-    throw createError({
-      statusCode: 410,
-      message: "This invite has already been used. You'll find the trip on your dashboard.",
-    })
+  // Signing in accepts pending invites on its own (see the session hook in
+  // `auth.ts`), so by the time this runs the invite may already be theirs.
+  if (invite?.status === "active" && invite.userId === session.user.id) {
+    return { success: true, tripId: invite.tripId, message: "Already accepted" }
   }
 
-  if (invite.status === "active") {
-    return { success: true, tripId: invite.tripId, message: "Already accepted" }
+  if (!invite || invite.status === "active") {
+    throw createError({
+      statusCode: 410,
+      message:
+        "This invite has already been used or was withdrawn. Ask the person who sent it for a new one.",
+    })
   }
 
   // Check expiration
   if (invite.expiresAt && new Date() > invite.expiresAt) {
     await db.update(tripMembers).set({ status: "expired" }).where(eq(tripMembers.id, invite.id))
-    throw createError({ statusCode: 410, message: "This invite has expired" })
+    throw createError({
+      statusCode: 410,
+      message: "This invite has expired. Ask the person who sent it for a new one.",
+    })
   }
 
   // Check email matches (if the invite has a specific email)
@@ -60,19 +61,14 @@ export default defineEventHandler(async (event) => {
   ) {
     throw createError({
       statusCode: 403,
-      message:
-        "This invite was sent to a different email address. Please sign in with the correct account.",
+      message: `You're signed in as ${session.user.email}, but this invite was sent to a different email address.`,
     })
   }
 
   // Accept the invite
   await db
     .update(tripMembers)
-    .set({
-      userId: session.user.id,
-      status: "active",
-      inviteToken: null,
-    })
+    .set(joinedMember(session.user.id))
     .where(eq(tripMembers.id, invite.id))
 
   await logTripAction({

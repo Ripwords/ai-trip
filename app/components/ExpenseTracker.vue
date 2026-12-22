@@ -103,7 +103,13 @@ const editingExpenseId = ref<string | null>(null)
 const savingBudget = ref(false)
 const submittingExpense = ref(false)
 
+const formHeading = ref<HTMLElement | null>(null)
+const receiptDialog = ref<HTMLElement | null>(null)
+const budgetField = ref<HTMLInputElement | null>(null)
+
 const uid = useId()
+const addButtonId = `${uid}-add`
+const budgetButtonId = `${uid}-edit-budget`
 const descriptionId = `${uid}-description`
 const amountId = `${uid}-amount`
 const currencyId = `${uid}-currency`
@@ -144,10 +150,10 @@ const sortValue = computed({
 const sortOptions: { value: string; label: string }[] = [
   { value: "createdAt:desc", label: "Recently added" },
   { value: "createdAt:asc", label: "Oldest added" },
-  { value: "paidAt:desc", label: "Date — newest" },
-  { value: "paidAt:asc", label: "Date — oldest" },
-  { value: "amount:desc", label: "Amount — highest" },
-  { value: "amount:asc", label: "Amount — lowest" },
+  { value: "paidAt:desc", label: "Date, newest first" },
+  { value: "paidAt:asc", label: "Date, oldest first" },
+  { value: "amount:desc", label: "Amount, highest first" },
+  { value: "amount:asc", label: "Amount, lowest first" },
 ]
 
 const filtersActive = computed(
@@ -181,6 +187,11 @@ const receiptInput = ref<HTMLInputElement | null>(null)
 const uploadingFor = ref<string | null>(null)
 /** The receipt open in the lightbox, if any. */
 const openReceipt = ref<ExpenseReceipt | null>(null)
+useModalA11y(receiptDialog, {
+  isOpen: () => openReceipt.value !== null,
+  onClose: () => (openReceipt.value = null),
+})
+useBodyScrollLock(() => openReceipt.value !== null)
 /** Which expense the hidden file input is currently acting for. */
 const receiptTargetExpenseId = ref<string | null>(null)
 
@@ -222,7 +233,7 @@ async function onReceiptChosen(event: Event) {
     refresh()
   } catch (e: unknown) {
     console.error("Failed to upload receipt:", e)
-    toast.error("Couldn't attach that receipt. JPEG, PNG, WebP and PDF are supported.")
+    toast.error(reason(e, "Couldn't add that receipt. JPEG, PNG, WebP and PDF files work."))
   } finally {
     uploadingFor.value = null
     receiptTargetExpenseId.value = null
@@ -239,9 +250,9 @@ function deleteOpenReceipt() {
 
 async function deleteReceipt(expenseId: string, receipt: ExpenseReceipt) {
   const ok = await confirm({
-    title: "Delete receipt",
-    message: `Delete ${receipt.fileName}? This cannot be undone.`,
-    confirmText: "Delete",
+    title: `Delete ${receipt.fileName}?`,
+    message: "The expense stays. The receipt can't be brought back.",
+    confirmText: "Delete receipt",
     destructive: true,
   })
   if (!ok) return
@@ -253,7 +264,7 @@ async function deleteReceipt(expenseId: string, receipt: ExpenseReceipt) {
     refresh()
   } catch (e: unknown) {
     console.error("Failed to delete receipt:", e)
-    toast.error("Couldn't delete that receipt. Please try again.")
+    toast.error(reason(e, "Couldn't delete that receipt. Please try again."))
   }
 }
 
@@ -386,6 +397,49 @@ function splitValuesForForm(
   return Object.fromEntries(entries)
 }
 
+/** The button that opened the form, so closing it gives focus back. */
+let opener = addButtonId
+
+const editingName = computed(
+  () => props.expenses.find((e) => e.id === editingExpenseId.value)?.description ?? "expense",
+)
+
+async function openForm(from: string) {
+  opener = from
+  showAddForm.value = true
+  await nextTick()
+  formHeading.value?.focus()
+}
+
+async function closeForm() {
+  showAddForm.value = false
+  resetForm()
+  await nextTick()
+  document.getElementById(opener)?.focus()
+}
+
+function startAdd() {
+  resetForm()
+  openForm(addButtonId)
+}
+
+async function openBudget() {
+  budgetInput.value = (props.budget ?? "").replace(/\.00$/, "")
+  editingBudget.value = true
+  await nextTick()
+  budgetField.value?.focus()
+}
+
+async function closeBudget() {
+  editingBudget.value = false
+  await nextTick()
+  document.getElementById(budgetButtonId)?.focus()
+}
+
+function reason(e: unknown, fallback: string) {
+  return humanMessage((e as { data?: { message?: string } }).data?.message, fallback)
+}
+
 function startEdit(expense: Expense) {
   editingExpenseId.value = expense.id
   formDescription.value = expense.description
@@ -417,7 +471,7 @@ function startEdit(expense: Expense) {
     formParticipantIds.value = []
     formSplitValues.value = {}
   }
-  showAddForm.value = true
+  openForm(`edit-expense-${expense.id}`)
 }
 
 /**
@@ -465,11 +519,12 @@ async function saveBudget() {
       method: "PUT",
       body: { budget: budgetInput.value || null },
     })
-    editingBudget.value = false
+    toast.success(budgetInput.value ? "Budget saved." : "Budget removed.")
     emit("budgetUpdated")
+    await closeBudget()
   } catch (e: unknown) {
     console.error("Failed to save budget:", e)
-    toast.error("Couldn't save budget. Please try again.")
+    toast.error(reason(e, "Couldn't save the budget. Please try again."))
   } finally {
     savingBudget.value = false
   }
@@ -519,12 +574,12 @@ async function submitExpense() {
         body,
       })
     }
-    resetForm()
-    showAddForm.value = false
+    toast.success(editingExpenseId.value ? "Expense saved." : "Expense added.")
     refresh()
+    await closeForm()
   } catch (e: unknown) {
     console.error("Failed to save expense:", e)
-    toast.error("Couldn't save expense. Please try again.")
+    toast.error(reason(e, "Couldn't save the expense. Please try again."))
   } finally {
     submittingExpense.value = false
   }
@@ -532,22 +587,26 @@ async function submitExpense() {
 
 const { confirm } = useConfirm()
 
-async function deleteExpense(expenseId: string) {
+async function deleteExpense(expense: Expense) {
   const ok = await confirm({
-    title: "Delete expense",
-    message: "Delete this expense? This cannot be undone.",
-    confirmText: "Delete",
+    title: `Delete ${expense.description}?`,
+    message: expense.attachments.length
+      ? "Its receipts go with it, and the totals change for everyone. This can't be undone."
+      : "The totals change for everyone on the trip. This can't be undone.",
+    confirmText: "Delete expense",
     destructive: true,
   })
   if (!ok) return
   try {
-    await $fetch(`/api/trips/${props.tripId}/expenses/${expenseId}`, {
+    await $fetch(`/api/trips/${props.tripId}/expenses/${expense.id}`, {
       method: "DELETE",
     })
+    toast.success("Expense deleted.")
     refresh()
+    document.getElementById(addButtonId)?.focus()
   } catch (e: unknown) {
     console.error("Failed to delete expense:", e)
-    toast.error("Couldn't delete the expense. Please try again.")
+    toast.error(reason(e, "Couldn't delete the expense. Please try again."))
   }
 }
 
@@ -613,39 +672,49 @@ function getMemberName(userId: string | null): string {
 <template>
   <div class="space-y-6">
     <!-- Budget section -->
-    <div class="rounded-2xl border border-sand-200 bg-white p-6">
+    <div class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-sand-900">Budget</h3>
-        <button
-          v-if="!readonly"
-          type="button"
-          class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:bg-sand-100 hover:text-sand-900 focus-ring"
-          aria-label="Edit budget"
-          :aria-expanded="editingBudget"
-          @click="editingBudget = !editingBudget"
+        <h3 class="text-base font-semibold text-sand-900">Budget</h3>
+        <AppButton
+          look="quiet"
+          :icon="budgetNum ? 'lucide:pencil' : 'lucide:plus'"
+          v-if="!readonly && !editingBudget"
+          :id="budgetButtonId"
+          class="-mr-2"
+          @click="openBudget"
         >
-          <Icon name="lucide:edit" class="h-4 w-4" />
-        </button>
+          {{ budgetNum ? "Edit budget" : "Set budget" }}
+        </AppButton>
       </div>
 
-      <div v-if="editingBudget && !readonly" class="mt-3 flex gap-2">
-        <label :for="`${uid}-budget`" class="sr-only">Budget amount</label>
-        <input
-          :id="`${uid}-budget`"
-          v-model="budgetInput"
-          type="text"
-          placeholder="e.g. 2000"
-          class="block min-h-11 flex-1 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-        />
-        <button
-          type="button"
-          :disabled="savingBudget"
-          class="min-h-11 rounded-lg bg-cta px-3 py-2 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50"
-          @click="saveBudget"
-        >
-          {{ savingBudget ? "Saving..." : "Save" }}
-        </button>
-      </div>
+      <form
+        v-if="editingBudget && !readonly"
+        class="mt-2"
+        @submit.prevent="saveBudget"
+        @keydown.esc="closeBudget"
+      >
+        <label :for="`${uid}-budget`" class="mb-1 block text-sm font-medium text-sand-700">
+          Budget in {{ currencyCode }}
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <input
+            :id="`${uid}-budget`"
+            ref="budgetField"
+            v-model="budgetInput"
+            type="text"
+            inputmode="decimal"
+            placeholder="e.g. 2000"
+            class="block min-h-11 min-w-0 basis-full rounded-lg sm:flex-1 sm:basis-0 border border-sand-300 px-3 py-2 text-sm input-focus"
+          />
+          <AppButton type="submit" :loading="savingBudget" loading-text="Saving…"
+            >Save budget</AppButton
+          >
+          <AppButton look="quiet" @click="closeBudget">Cancel</AppButton>
+        </div>
+        <p v-if="budgetNum" class="mt-1 text-sm text-sand-600">
+          Leave it empty to remove the budget.
+        </p>
+      </form>
 
       <div class="mt-3">
         <div class="flex items-baseline justify-between">
@@ -668,7 +737,7 @@ function getMemberName(userId: string | null): string {
               :style="{ width: `${Math.min(budgetPercent, 100)}%` }"
             />
           </div>
-          <p class="mt-1 text-xs text-sand-500 tabular-nums">
+          <p class="mt-1 text-sm text-sand-500 tabular-nums">
             {{ budgetPercent.toFixed(0) }}% used
           </p>
         </div>
@@ -678,14 +747,14 @@ function getMemberName(userId: string | null): string {
     <!-- Settlement summary (only for group trips with paid-by data) -->
     <div
       v-if="settlement.length > 0 || unattributedTotal > 0"
-      class="rounded-2xl border border-sand-200 bg-white p-6"
+      class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6"
     >
-      <h3 class="text-sm font-semibold text-sand-900">Settlement</h3>
+      <h3 class="text-base font-semibold text-sand-900">Settlement</h3>
 
       <!-- Who pays whom. Balances alone left the group working the transfers
            out by hand, which is the chore this feature exists to remove. -->
       <div v-if="transfers.length > 0" class="mt-3 space-y-2">
-        <p class="text-xs font-medium uppercase tracking-wide text-sand-500">Settle up</p>
+        <p class="text-sm font-medium text-sand-700">Settle up</p>
         <div
           v-for="t in transfers"
           :key="`${t.fromUserId}-${t.toUserId}`"
@@ -702,12 +771,7 @@ function getMemberName(userId: string | null): string {
         </div>
       </div>
 
-      <p
-        v-if="settlement.length > 0"
-        class="mt-4 text-xs font-medium uppercase tracking-wide text-sand-500"
-      >
-        Balances
-      </p>
+      <p v-if="settlement.length > 0" class="mt-4 text-sm font-medium text-sand-700">Balances</p>
       <div v-if="settlement.length > 0" class="mt-2 space-y-2">
         <div
           v-for="person in settlement"
@@ -717,7 +781,7 @@ function getMemberName(userId: string | null): string {
           <span class="text-sand-700">{{ person.name }}</span>
           <span
             class="font-medium tabular-nums"
-            :class="person.balance > 0 ? 'text-forest-600' : 'text-red-600'"
+            :class="person.balance > 0 ? 'text-forest-600' : 'text-red-700'"
           >
             {{ person.balance > 0 ? "is owed" : "owes" }}
             {{ formatCurrency(Math.abs(person.balance)) }}
@@ -728,10 +792,11 @@ function getMemberName(userId: string | null): string {
            total above still counts them, and the two numbers never reconcile. -->
       <p
         v-if="unattributedTotal > 0"
-        class="mt-3 border-t border-sand-100 pt-3 text-xs text-sand-500"
+        class="mt-3 border-t border-sand-100 pt-3 text-sm text-sand-500"
       >
-        {{ formatCurrency(unattributedTotal) }} not included — no payer recorded. Edit those
-        expenses to set who paid.
+        {{ formatCurrency(unattributedTotal) }} isn't counted here because nobody is recorded as
+        paying.
+        <template v-if="!readonly">Edit those expenses to set who paid.</template>
       </p>
     </div>
 
@@ -743,7 +808,7 @@ function getMemberName(userId: string | null): string {
       class="group rounded-2xl border border-sand-200 bg-white"
     >
       <summary
-        class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-6 py-3 text-sm font-semibold text-sand-900 focus-ring [&::-webkit-details-marker]:hidden"
+        class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 py-3 text-base font-semibold sm:px-6 text-sand-900 focus-ring [&::-webkit-details-marker]:hidden"
       >
         Breakdown
         <Icon
@@ -751,9 +816,9 @@ function getMemberName(userId: string | null): string {
           class="h-4 w-4 shrink-0 text-sand-500 transition-transform group-open:rotate-180"
         />
       </summary>
-      <div class="space-y-5 px-6 pb-6">
+      <div class="space-y-5 px-4 pb-6 sm:px-6">
         <div v-if="byCurrency.length > 0">
-          <h4 class="text-xs font-medium uppercase tracking-wide text-sand-700">Currencies</h4>
+          <h4 class="text-sm font-medium text-sand-700">Currencies</h4>
           <div class="mt-2 space-y-2">
             <div
               v-for="row in byCurrency"
@@ -773,9 +838,7 @@ function getMemberName(userId: string | null): string {
         </div>
 
         <div v-if="plannedVsActual.length > 0">
-          <h4 class="text-xs font-medium uppercase tracking-wide text-sand-700">
-            Planned vs actual
-          </h4>
+          <h4 class="text-sm font-medium text-sand-700">Planned vs actual</h4>
           <div class="mt-2 space-y-2">
             <div
               v-for="row in plannedVsActual"
@@ -784,16 +847,16 @@ function getMemberName(userId: string | null): string {
             >
               <div class="min-w-0">
                 <p class="truncate text-sand-800">{{ row.name }}</p>
-                <p class="text-xs text-sand-500">Day {{ row.dayNumber }}</p>
+                <p class="text-sm text-sand-500">Day {{ row.dayNumber }}</p>
               </div>
               <div class="shrink-0 text-right tabular-nums">
-                <p class="text-sand-600 text-xs">
+                <p class="text-sm text-sand-600">
                   est. {{ formatCurrency(row.planned) }} · actual
                   {{ formatCurrency(row.actual) }}
                 </p>
                 <p
-                  class="text-xs font-medium"
-                  :class="row.variance > 0 ? 'text-red-600' : 'text-forest-600'"
+                  class="text-sm font-medium"
+                  :class="row.variance > 0 ? 'text-red-700' : 'text-forest-600'"
                 >
                   {{ row.variance > 0 ? "+" : "" }}{{ formatCurrency(row.variance) }}
                 </p>
@@ -805,169 +868,50 @@ function getMemberName(userId: string | null): string {
     </details>
 
     <!-- Expenses section -->
-    <div class="rounded-2xl border border-sand-200 bg-white p-6">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-sand-900">Expenses</h3>
-        <div class="flex items-center gap-2">
-          <button
-            v-if="filterVisibility.showToggle"
-            type="button"
-            class="inline-flex min-h-11 items-center gap-1 rounded-lg border border-sand-200 px-2.5 text-xs font-medium text-sand-600 hover:bg-sand-50 focus-ring"
-            :aria-expanded="filtersOpen"
-            :aria-controls="filterGridId"
-            @click="filtersOpen = !filtersOpen"
-          >
-            <Icon name="lucide:list-filter" class="h-3 w-3" />
-            Filter
-          </button>
-          <button
-            v-if="filteredCount > 0"
-            class="inline-flex min-h-11 items-center gap-1 rounded-lg border border-sand-200 px-2.5 text-xs font-medium text-sand-600 hover:bg-sand-50"
-            title="Export as CSV"
-            @click="emit('exportCsv')"
-          >
-            <Icon name="lucide:download" class="h-3 w-3" />
-            <span class="hidden sm:inline">CSV</span>
-          </button>
-          <button
-            v-if="!readonly"
-            class="inline-flex min-h-11 items-center gap-1 rounded-lg bg-cta px-3 text-xs font-medium text-white hover:bg-cta-hover"
-            @click="
-              () => {
-                resetForm()
-                showAddForm = !showAddForm
-              }
-            "
-          >
-            <Icon name="lucide:plus" class="h-3 w-3" />
-            Add
-          </button>
-        </div>
+    <div class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6">
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-base font-semibold text-sand-900">Expenses</h3>
+        <AppButton
+          v-if="!readonly && !showAddForm"
+          :id="addButtonId"
+          look="primary"
+          icon="lucide:plus"
+          @click="startAdd"
+        >
+          Add expense
+        </AppButton>
       </div>
-
-      <!-- Filter / sort bar (#49). Every control below is a query parameter on
-           the list endpoint; nothing here filters an array in the browser. -->
-      <div
-        v-if="filterVisibility.showGrid"
-        :id="filterGridId"
-        class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3"
-      >
-        <div>
-          <label :for="filterCategoryId" class="mb-1 block text-xs font-medium text-sand-600">
-            Category
-          </label>
-          <select
-            :id="filterCategoryId"
-            :value="filters.category"
-            class="block min-h-11 w-full rounded-lg border border-sand-300 px-2 text-xs input-focus"
-            @change="setFilter('category', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">All categories</option>
-            <option v-for="cat in categories" :key="cat" :value="cat">
-              {{ formatType(cat) }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="members && members.length > 1">
-          <label :for="filterPayerId" class="mb-1 block text-xs font-medium text-sand-600">
-            Paid by
-          </label>
-          <select
-            :id="filterPayerId"
-            :value="filters.payerId"
-            class="block min-h-11 w-full rounded-lg border border-sand-300 px-2 text-xs input-focus"
-            @change="setFilter('payerId', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">Anyone</option>
-            <option v-for="m in members" :key="m.userId" :value="m.userId">
-              {{ m.user.name }}
-            </option>
-            <option value="none">No payer recorded</option>
-          </select>
-        </div>
-
-        <div>
-          <label :for="filterSortId" class="mb-1 block text-xs font-medium text-sand-600">
-            Sort
-          </label>
-          <select
-            :id="filterSortId"
-            v-model="sortValue"
-            class="block min-h-11 w-full rounded-lg border border-sand-300 px-2 text-xs input-focus"
-          >
-            <option v-for="option in sortOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </div>
-
-        <div>
-          <label :for="filterFromId" class="mb-1 block text-xs font-medium text-sand-600">
-            From
-          </label>
-          <input
-            :id="filterFromId"
-            :value="filters.from"
-            type="date"
-            class="block min-h-11 w-full rounded-lg border border-sand-300 px-2 text-xs input-focus"
-            @change="setFilter('from', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-
-        <div>
-          <label :for="filterToId" class="mb-1 block text-xs font-medium text-sand-600">To</label>
-          <input
-            :id="filterToId"
-            :value="filters.to"
-            type="date"
-            class="block min-h-11 w-full rounded-lg border border-sand-300 px-2 text-xs input-focus"
-            @change="setFilter('to', ($event.target as HTMLInputElement).value)"
-          />
-        </div>
-
-        <div v-if="filtersActive" class="flex items-end">
-          <button
-            type="button"
-            class="min-h-9 w-full rounded-lg border border-sand-300 px-2 py-1.5 text-xs font-medium text-sand-700 hover:bg-sand-50"
-            @click="clearFilters"
-          >
-            Clear filters
-          </button>
-        </div>
-      </div>
-
-      <!-- What the filter selected. The trip's own total stays above, server
-           computed and unfiltered — a budget or settlement derived from a
-           subset of the expenses would be wrong, not merely narrower. -->
-      <p v-if="filtersActive" class="mt-2 text-xs text-sand-500 tabular-nums">
-        {{ filteredCount }} matching {{ filteredCount === 1 ? "expense" : "expenses" }} ·
-        {{ formatCurrency(filteredTotal) }}
-        <span class="text-sand-700">(trip total above is unfiltered)</span>
-      </p>
 
       <!-- Add/Edit form -->
       <form
         v-if="showAddForm && !readonly"
-        class="mt-4 space-y-3 border-b border-sand-100 pb-4"
+        class="mt-4 space-y-4 border-b border-sand-100 pb-5"
         @submit.prevent="submitExpense"
+        @keydown.esc="closeForm"
       >
+        <h4
+          ref="formHeading"
+          tabindex="-1"
+          class="text-sm font-semibold text-sand-900 focus:outline-none"
+        >
+          {{ editingExpenseId ? `Edit ${editingName}` : "New expense" }}
+        </h4>
         <div>
-          <label :for="descriptionId" class="mb-1 block text-xs font-medium text-sand-600">
+          <label :for="descriptionId" class="mb-1 block text-sm font-medium text-sand-700">
             Description
           </label>
           <input
             :id="descriptionId"
             v-model="formDescription"
             type="text"
-            placeholder="Description"
+            placeholder="e.g. Dinner at Ichiran"
             required
-            class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
           />
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <div>
-            <label :for="amountId" class="mb-1 block text-xs font-medium text-sand-600">
+            <label :for="amountId" class="mb-1 block text-sm font-medium text-sand-700">
               Amount
             </label>
             <input
@@ -975,62 +919,63 @@ function getMemberName(userId: string | null): string {
               v-model="formAmount"
               type="number"
               step="0.01"
-              placeholder="Amount"
+              inputmode="decimal"
+              placeholder="0.00"
               required
-              class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+              class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             />
           </div>
           <div>
             <!-- What was actually paid, in the currency it was paid in. The
                  trip currency is a reporting projection, not a constraint. -->
-            <label :for="currencyId" class="mb-1 block text-xs font-medium text-sand-600">
+            <label :for="currencyId" class="mb-1 block text-sm font-medium text-sand-700">
               Currency
             </label>
             <select
               :id="currencyId"
               v-model="formCurrency"
-              class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+              class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             >
               <option v-for="c in currencies" :key="c.code" :value="c.code">
                 {{ c.code }}
               </option>
             </select>
           </div>
-          <div>
-            <label :for="categoryId" class="mb-1 block text-xs font-medium text-sand-600">
+          <div class="col-span-2 sm:col-span-1">
+            <label :for="categoryId" class="mb-1 block text-sm font-medium text-sand-700">
               Category
             </label>
             <select
               :id="categoryId"
               v-model="formCategory"
-              class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+              class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             >
               <option v-for="cat in categories" :key="cat" :value="cat">
-                {{ cat }}
+                {{ formatType(cat) }}
               </option>
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-2 gap-4">
           <div>
-            <label :for="dateId" class="mb-1 block text-xs font-medium text-sand-600">Date</label>
+            <label :for="dateId" class="mb-1 block text-sm font-medium text-sand-700">Date</label>
             <input
               :id="dateId"
               v-model="formDate"
               type="date"
-              class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+              class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             />
           </div>
           <div v-if="members && members.length > 1">
-            <label :for="paidById" class="mb-1 block text-xs font-medium text-sand-600">
+            <label :for="paidById" class="mb-1 block text-sm font-medium text-sand-700">
               Who paid?
             </label>
             <select
               :id="paidById"
               v-model="formPaidById"
-              class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+              class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
             >
-              <option value="">Who paid?</option>
+              <option value="">Not recorded</option>
               <option v-for="m in members" :key="m.userId" :value="m.userId">
                 {{ m.user.name }}
               </option>
@@ -1039,13 +984,13 @@ function getMemberName(userId: string | null): string {
         </div>
         <!-- Link to a planned activity so estimate and actual can meet (#39). -->
         <div v-if="activities && activities.length > 0">
-          <label :for="activityFieldId" class="mb-1 block text-xs font-medium text-sand-600">
+          <label :for="activityFieldId" class="mb-1 block text-sm font-medium text-sand-700">
             Activity (optional)
           </label>
           <select
             :id="activityFieldId"
             v-model="formActivityId"
-            class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
           >
             <option value="">Not linked to an activity</option>
             <option v-for="a in activities" :key="a.id" :value="a.id">
@@ -1057,38 +1002,40 @@ function getMemberName(userId: string | null): string {
         <!-- Who actually shared this. Leaving it untouched means everyone,
              which is what the tracker used to assume unconditionally (#35). -->
         <div v-if="canSplit" class="rounded-xl border border-sand-200 p-3">
-          <label :for="splitModeId" class="mb-1 block text-xs font-medium text-sand-600">
+          <label :for="splitModeId" class="mb-1 block text-sm font-medium text-sand-700">
             Split
           </label>
           <select
             :id="splitModeId"
             v-model="formSplitMode"
-            class="block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
           >
             <option v-for="mode in splitModes" :key="mode" :value="mode">
               {{ splitModeLabels[mode] }}
             </option>
           </select>
 
-          <p class="mt-2 text-xs text-sand-500">
+          <p class="mt-2 text-sm text-sand-500">
             {{
               formParticipantIds.length === 0
-                ? "Shared by everyone on the trip."
+                ? formSplitMode === "equal"
+                  ? "Shared by everyone on the trip. Pick people to narrow it."
+                  : "Pick who shares this to set each part. Until then it's split equally."
                 : `Shared by ${formParticipantIds.length} of ${splittableMembers.length}.`
             }}
           </p>
 
-          <div class="mt-2 space-y-1.5">
+          <div class="mt-1">
             <div
               v-for="m in splittableMembers"
               :key="m.userId"
               class="flex items-center justify-between gap-2"
             >
-              <label class="flex min-w-0 items-center gap-2 text-sm text-sand-700">
+              <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-sm text-sand-700">
                 <input
                   type="checkbox"
                   :checked="formParticipantIds.includes(m.userId)"
-                  class="h-4 w-4 rounded border-sand-300"
+                  class="h-5 w-5 shrink-0 accent-(--color-cta) focus-ring"
                   @change="toggleParticipant(m.userId)"
                 />
                 <span class="truncate">{{ m.user.name }}</span>
@@ -1099,6 +1046,7 @@ function getMemberName(userId: string | null): string {
                 type="number"
                 step="0.01"
                 min="0"
+                :aria-label="`${m.user.name}: ${splitModeLabels[formSplitMode]}`"
                 :placeholder="
                   formSplitMode === 'percent'
                     ? '%'
@@ -1106,34 +1054,143 @@ function getMemberName(userId: string | null): string {
                       ? 'shares'
                       : 'amount'
                 "
-                class="w-24 shrink-0 rounded-lg border border-sand-300 px-2 py-1 text-sm input-focus"
+                class="min-h-11 w-24 shrink-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
               />
             </div>
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="min-h-11 rounded-lg border border-sand-300 px-3 py-2 text-sm font-medium text-sand-700 hover:bg-sand-50"
-            @click="
-              () => {
-                showAddForm = false
-                resetForm()
-              }
-            "
-          >
-            Cancel
-          </button>
-          <button
+        <div class="flex flex-wrap items-center gap-2">
+          <AppButton
             type="submit"
-            :disabled="submittingExpense"
-            class="min-h-11 rounded-lg bg-cta px-4 py-2 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50"
+            look="primary"
+            :loading="submittingExpense"
+            loading-text="Saving…"
           >
-            {{ submittingExpense ? "Saving..." : editingExpenseId ? "Update" : "Add" }}
-          </button>
+            {{ editingExpenseId ? "Save expense" : "Add expense" }}
+          </AppButton>
+          <AppButton look="quiet" @click="closeForm">Cancel</AppButton>
         </div>
       </form>
+
+      <div
+        v-if="filterVisibility.showToggle || filteredCount > 0"
+        class="-ml-2 mt-2 flex flex-wrap items-center"
+      >
+        <AppButton
+          v-if="filterVisibility.showToggle"
+          look="quiet"
+          icon="lucide:list-filter"
+          :aria-expanded="filtersOpen"
+          :aria-controls="filterGridId"
+          @click="filtersOpen = !filtersOpen"
+        >
+          Filter and sort
+        </AppButton>
+        <AppButton
+          v-if="filteredCount > 0"
+          look="quiet"
+          icon="lucide:download"
+          @click="emit('exportCsv')"
+        >
+          Export CSV
+        </AppButton>
+      </div>
+
+      <!-- Filter / sort bar (#49). Every control below is a query parameter on
+           the list endpoint; nothing here filters an array in the browser. -->
+      <div
+        v-if="filterVisibility.showGrid"
+        :id="filterGridId"
+        class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3"
+      >
+        <div>
+          <label :for="filterCategoryId" class="mb-1 block text-sm font-medium text-sand-700">
+            Category
+          </label>
+          <select
+            :id="filterCategoryId"
+            :value="filters.category"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-2 text-sm input-focus"
+            @change="setFilter('category', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">All categories</option>
+            <option v-for="cat in categories" :key="cat" :value="cat">
+              {{ formatType(cat) }}
+            </option>
+          </select>
+        </div>
+
+        <div v-if="members && members.length > 1">
+          <label :for="filterPayerId" class="mb-1 block text-sm font-medium text-sand-700">
+            Paid by
+          </label>
+          <select
+            :id="filterPayerId"
+            :value="filters.payerId"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-2 text-sm input-focus"
+            @change="setFilter('payerId', ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">Anyone</option>
+            <option v-for="m in members" :key="m.userId" :value="m.userId">
+              {{ m.user.name }}
+            </option>
+            <option value="none">No payer recorded</option>
+          </select>
+        </div>
+
+        <div>
+          <label :for="filterSortId" class="mb-1 block text-sm font-medium text-sand-700">
+            Sort
+          </label>
+          <select
+            :id="filterSortId"
+            v-model="sortValue"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-2 text-sm input-focus"
+          >
+            <option v-for="option in sortOptions" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </div>
+
+        <div>
+          <label :for="filterFromId" class="mb-1 block text-sm font-medium text-sand-700">
+            From
+          </label>
+          <input
+            :id="filterFromId"
+            :value="filters.from"
+            type="date"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-2 text-sm input-focus"
+            @change="setFilter('from', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+
+        <div>
+          <label :for="filterToId" class="mb-1 block text-sm font-medium text-sand-700">To</label>
+          <input
+            :id="filterToId"
+            :value="filters.to"
+            type="date"
+            class="block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 px-2 text-sm input-focus"
+            @change="setFilter('to', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+
+        <div v-if="filtersActive" class="flex items-end">
+          <AppButton block @click="clearFilters"> Clear filters </AppButton>
+        </div>
+      </div>
+
+      <!-- What the filter selected. The trip's own total stays above, server
+           computed and unfiltered — a budget or settlement derived from a
+           subset of the expenses would be wrong, not merely narrower. -->
+      <p v-if="filtersActive" class="mt-2 text-sm text-sand-500 tabular-nums">
+        {{ filteredCount }} matching {{ filteredCount === 1 ? "expense" : "expenses" }} ·
+        {{ formatCurrency(filteredTotal) }}
+        <span class="text-sand-700">(trip total above is unfiltered)</span>
+      </p>
 
       <!-- Expense list -->
       <div v-if="expenses?.length" class="mt-4 space-y-2">
@@ -1142,12 +1199,12 @@ function getMemberName(userId: string | null): string {
           :key="expense.id"
           class="rounded-xl border border-sand-200 px-3 py-2"
         >
-          <div class="flex items-center justify-between">
+          <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <p class="text-sm font-medium text-sand-900 truncate">{{ expense.description }}</p>
-              <div class="mt-0.5 flex items-center gap-2 text-xs text-sand-500">
+              <p class="break-words text-sm font-medium text-sand-900">{{ expense.description }}</p>
+              <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-sand-500">
                 <span
-                  class="inline-block rounded-full px-2 py-0.5 text-xs font-medium"
+                  class="inline-block rounded-full px-2 py-0.5 text-sm font-medium"
                   :class="expenseCategoryBadgeClasses(expense.category)"
                 >
                   {{ formatType(expense.category) }}
@@ -1157,20 +1214,20 @@ function getMemberName(userId: string | null): string {
                 <span v-if="expense.paidAt">{{ formatCalendarDate(expense.paidAt) }}</span>
                 <span
                   v-if="expense.paidById && members && members.length > 1"
-                  class="text-sand-400"
+                  class="text-sand-600"
                 >
-                  paid by {{ getMemberName(expense.paidById) }}
+                  Paid by {{ getMemberName(expense.paidById) }}
                 </span>
                 <span v-if="expense.activityId" class="text-sand-700">
-                  · {{ activityName(expense.activityId) }}
+                  {{ activityName(expense.activityId) }}
                 </span>
                 <span v-if="expense.splits" class="text-sand-700">
-                  · split {{ Object.keys(expense.splits).length }} ways
+                  Split {{ Object.keys(expense.splits).length }} ways
                 </span>
               </div>
             </div>
-            <div class="flex items-center gap-1.5">
-              <span class="text-right">
+            <div class="shrink-0">
+              <span class="block text-right">
                 <!-- What was paid, in the currency paid. The converted figure is
                      secondary and never replaces it. -->
                 <span class="block text-sm font-semibold text-sand-900 tabular-nums">
@@ -1178,31 +1235,11 @@ function getMemberName(userId: string | null): string {
                 </span>
                 <span
                   v-if="formatConverted(expense)"
-                  class="block text-xs text-sand-500 tabular-nums"
+                  class="block text-sm text-sand-500 tabular-nums"
                 >
                   {{ formatConverted(expense) }}
                 </span>
               </span>
-              <button
-                v-if="!readonly"
-                type="button"
-                class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 transition hover:text-terra-500 active:scale-95 focus-ring"
-                title="Edit"
-                aria-label="Edit expense"
-                @click="startEdit(expense)"
-              >
-                <Icon name="lucide:edit" class="h-3.5 w-3.5" />
-              </button>
-              <button
-                v-if="!readonly"
-                type="button"
-                class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 transition hover:text-red-700 active:scale-95 focus-ring"
-                title="Delete"
-                aria-label="Delete expense"
-                @click="deleteExpense(expense.id)"
-              >
-                <Icon name="lucide:trash-2" class="h-3.5 w-3.5" />
-              </button>
             </div>
           </div>
 
@@ -1210,7 +1247,7 @@ function getMemberName(userId: string | null): string {
                membership — never from the public share link. -->
           <div
             v-if="expense.attachments.length > 0 || !readonly"
-            class="mt-2 flex flex-wrap items-center gap-2"
+            class="mt-1 flex flex-wrap items-center gap-1"
           >
             <button
               v-for="receipt in expense.attachments"
@@ -1225,34 +1262,56 @@ function getMemberName(userId: string | null): string {
                 v-if="isImageReceipt(receipt)"
                 :src="receipt.url"
                 :alt="receipt.fileName"
-                class="h-10 w-10 object-cover"
+                class="h-11 w-11 object-cover"
                 loading="lazy"
               />
               <span
                 v-else
-                class="flex h-10 w-14 items-center justify-center gap-1 bg-sand-50 text-[10px] font-medium text-sand-600"
+                class="flex h-11 w-16 items-center justify-center gap-1 bg-sand-50 text-sm font-medium text-sand-600"
               >
                 <Icon name="lucide:file-text" class="h-3.5 w-3.5" />
                 PDF
               </span>
             </button>
 
-            <button
+            <AppButton
               v-if="!readonly"
-              type="button"
-              :disabled="uploadingFor === expense.id"
-              class="inline-flex min-h-9 items-center gap-1 rounded-lg border border-dashed border-sand-300 px-2 py-1.5 text-xs font-medium text-sand-500 hover:bg-sand-50 disabled:opacity-50"
+              look="quiet"
+              icon="lucide:paperclip"
+              class="-ml-2"
+              :loading="uploadingFor === expense.id"
+              loading-text="Uploading…"
               @click="chooseReceipt(expense.id)"
             >
-              <Icon name="lucide:paperclip" class="h-3 w-3" />
-              {{ uploadingFor === expense.id ? "Uploading…" : "Receipt" }}
-            </button>
+              Add receipt
+            </AppButton>
+            <div v-if="!readonly" class="ml-auto flex">
+              <AppButton
+                :id="`edit-expense-${expense.id}`"
+                look="quiet"
+                icon="lucide:pencil"
+                :label="`Edit ${expense.description}`"
+                @click="startEdit(expense)"
+              />
+              <AppButton
+                look="quiet-danger"
+                icon="lucide:trash-2"
+                :label="`Delete ${expense.description}`"
+                @click="deleteExpense(expense)"
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      <p v-else class="mt-4 text-center text-xs text-sand-700">
-        {{ filtersActive ? "No expenses match these filters." : "No expenses tracked yet." }}
+      <p v-else class="mt-3 text-sm text-sand-700">
+        {{
+          filtersActive
+            ? "No expenses match these filters."
+            : readonly
+              ? "No expenses yet."
+              : "Add what you spend to see the total and who owes whom."
+        }}
       </p>
 
       <!-- One input for the whole list; `chooseReceipt` records which row it
@@ -1269,26 +1328,28 @@ function getMemberName(userId: string | null): string {
            where the browser's own viewer handles it. -->
       <div
         v-if="openReceipt"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
         role="dialog"
         aria-modal="true"
         :aria-label="openReceipt.fileName"
         @click.self="openReceipt = null"
-        @keydown.esc="openReceipt = null"
       >
-        <div class="max-h-full w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4">
-          <div class="flex items-start justify-between gap-3">
+        <div
+          ref="receiptDialog"
+          tabindex="-1"
+          class="max-h-full w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4 focus:outline-none"
+        >
+          <div class="flex items-center justify-between gap-3">
             <p class="min-w-0 truncate text-sm font-medium text-sand-900">
               {{ openReceipt.fileName }}
             </p>
-            <button
-              type="button"
-              class="min-h-9 min-w-9 shrink-0 rounded text-sand-500 hover:text-sand-800 focus-ring"
-              aria-label="Close receipt"
+            <AppButton
+              look="quiet"
+              icon="lucide:x"
+              class="shrink-0"
+              label="Close receipt"
               @click="openReceipt = null"
-            >
-              <Icon name="lucide:x" class="h-4 w-4" />
-            </button>
+            />
           </div>
 
           <img
@@ -1297,39 +1358,28 @@ function getMemberName(userId: string | null): string {
             :alt="openReceipt.fileName"
             class="mt-3 max-h-[70dvh] w-full rounded-lg object-contain"
           />
-          <a
+          <AppButton
             v-else
+            class="mt-3"
+            icon="lucide:external-link"
             :href="openReceipt.url"
             target="_blank"
             rel="noopener noreferrer"
-            class="mt-3 inline-flex items-center gap-1 rounded-lg border border-sand-300 px-3 py-2 text-sm font-medium text-sand-700 hover:bg-sand-50"
           >
-            <Icon name="lucide:download" class="h-4 w-4" />
-            Download {{ openReceipt.fileName }}
-          </a>
+            Open PDF
+          </AppButton>
 
           <div v-if="!readonly" class="mt-4 flex justify-end">
-            <button
-              type="button"
-              class="min-h-9 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
-              @click="deleteOpenReceipt"
-            >
-              Delete receipt
-            </button>
+            <AppButton look="quiet-danger" @click="deleteOpenReceipt"> Delete receipt </AppButton>
           </div>
         </div>
       </div>
 
       <!-- Cursor pagination (#49): the rows above are one page, not the trip. -->
       <div v-if="hasMore" class="mt-3 text-center">
-        <button
-          type="button"
-          :disabled="loadingMore"
-          class="min-h-11 rounded-lg border border-sand-300 px-4 py-2 text-xs font-medium text-sand-700 hover:bg-sand-50 disabled:opacity-50"
-          @click="emit('loadMore')"
-        >
-          {{ loadingMore ? "Loading…" : `Load more (${filteredCount - expenses.length} left)` }}
-        </button>
+        <AppButton :loading="loadingMore" loading-text="Loading…" @click="emit('loadMore')">
+          {{ `Load more (${filteredCount - expenses.length} left)` }}
+        </AppButton>
       </div>
     </div>
   </div>

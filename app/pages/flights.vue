@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { deleteFlightPrompt } from "../utils/flight-facts"
 import { compareFlightsByDeparture, isUpcomingFlight } from "#shared/utils/flight-order"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({
-  title: "My Flights",
+  title: "Flights",
   description: "Track your flight details, gates, and visa requirements.",
 })
 
@@ -29,27 +30,71 @@ interface Flight {
   trip?: { id: string; destination: string } | null
 }
 
-const { data: flights, status, refresh } = useLazyFetch<Flight[]>("/api/flights")
+const { data: flights, error: flightsError, refresh } = useLazyFetch<Flight[]>("/api/flights")
+const toast = useToast()
+const { confirm } = useConfirm()
 
-async function linkTrip(flightId: string, tripId: string | null) {
-  await $fetch(`/api/flights/${flightId}`, {
-    method: "PATCH",
-    body: { tripId },
-  })
+useKeepLastLoaded(flights, flightsError, () =>
+  toast.error("Couldn't refresh your flights. Showing the last loaded list."),
+)
+
+const find = (id: string) => flights.value?.find((flight) => flight.id === id)
+
+const pickingId = ref<string | null>(null)
+const pickingFlight = computed(() => (pickingId.value && find(pickingId.value)) || null)
+
+async function setTrip(flight: Flight, trip: { id: string; destination: string } | null) {
+  const from = flight.trip?.destination
+  try {
+    await $fetch(`/api/flights/${flight.id}`, {
+      method: "PATCH",
+      body: { tripId: trip?.id ?? null },
+    })
+  } catch (e: unknown) {
+    console.error("Failed to change a flight's trip:", e)
+    toast.error(
+      trip
+        ? `Couldn't add ${flight.flightNumber} to ${trip.destination}. Please try again.`
+        : `Couldn't remove ${flight.flightNumber} from the trip. Please try again.`,
+    )
+    return
+  }
+  toast.success(
+    trip
+      ? `${flight.flightNumber} added to ${trip.destination}`
+      : `${flight.flightNumber} removed from ${from ?? "the trip"}`,
+  )
   await refresh()
 }
 
-const { confirm } = useConfirm()
+function onTripPicked(trip: { id: string; destination: string }) {
+  const flight = pickingFlight.value
+  pickingId.value = null
+  if (flight) setTrip(flight, trip)
+}
 
-async function deleteFlight(flightId: string) {
+function removeFromTrip(id: string) {
+  const flight = find(id)
+  if (flight) setTrip(flight, null)
+}
+
+async function deleteFlight(id: string) {
+  const flight = find(id)
+  if (!flight) return
   const ok = await confirm({
-    title: "Delete flight",
-    message: "Are you sure you want to delete this flight?",
-    confirmText: "Delete",
+    ...deleteFlightPrompt(flight),
+    confirmText: "Delete flight",
     destructive: true,
   })
   if (!ok) return
-  await $fetch(`/api/flights/${flightId}`, { method: "DELETE" })
+  try {
+    await $fetch(`/api/flights/${id}`, { method: "DELETE" })
+  } catch (e: unknown) {
+    console.error("Failed to delete flight:", e)
+    toast.error(`Couldn't delete ${flight.flightNumber}. Please try again.`)
+    return
+  }
+  toast.success(`${flight.flightNumber} deleted`)
   await refresh()
 }
 
@@ -67,147 +112,103 @@ const pastFlights = computed(() =>
     .toSorted((a, b) => -compareFlightsByDeparture(a, b)),
 )
 
+const PAGE = 5
+const upcomingShown = ref(PAGE)
+const pastShown = ref(PAGE)
 const showPast = ref(false)
-
 const showImportModal = ref(false)
-function openImportModal() {
-  showImportModal.value = true
-}
-async function onImported() {
-  await refresh()
-}
-
-// Pagination for upcoming
-const upcomingPage = ref(1)
-const perPage = 5
-const upcomingTotalPages = computed(() => Math.ceil(upcomingFlights.value.length / perPage))
-const paginatedUpcoming = computed(() => {
-  const start = (upcomingPage.value - 1) * perPage
-  return upcomingFlights.value.slice(start, start + perPage)
-})
-
-// Pagination for past
-const pastPage = ref(1)
-const pastTotalPages = computed(() => Math.ceil(pastFlights.value.length / perPage))
-const paginatedPast = computed(() => {
-  const start = (pastPage.value - 1) * perPage
-  return pastFlights.value.slice(start, start + perPage)
-})
 </script>
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6">
-    <h1 class="font-display text-2xl text-sand-900">My Flights</h1>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="font-display text-2xl text-sand-900">Flights</h1>
+      <AppButton icon="lucide:upload" @click="showImportModal = true"
+        >Import from Flighty</AppButton
+      >
+    </div>
 
     <AddFlightForm @added="refresh" />
 
-    <div class="flex justify-end">
-      <button
-        type="button"
-        class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-sand-200 px-3 text-xs font-medium text-sand-700 transition hover:bg-sand-100"
-        @click="openImportModal"
-      >
-        <Icon name="lucide:upload" class="h-3.5 w-3.5" />
-        Import from Flighty
-      </button>
-    </div>
-
-    <!-- Loading skeleton -->
-    <SkeletonFlights v-if="status === 'pending'" />
-
-    <!-- Upcoming flights -->
-    <section v-else-if="upcomingFlights.length > 0">
-      <h2 class="mb-3 text-sm font-semibold text-sand-600">
-        Upcoming ({{ upcomingFlights.length }})
-      </h2>
-      <div class="space-y-3">
-        <FlightCard
-          v-for="flight in paginatedUpcoming"
-          :key="flight.id"
-          :flight="flight"
-          show-link-to-trip
-          @link-trip="linkTrip"
-          @delete="deleteFlight"
-        />
-      </div>
-      <div v-if="upcomingTotalPages > 1" class="mt-4 flex items-center justify-center gap-2">
-        <button
-          type="button"
-          :disabled="upcomingPage <= 1"
-          aria-label="Previous page"
-          class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg border border-sand-200 text-sand-500 transition hover:bg-sand-50 focus-ring disabled:opacity-30"
-          @click="upcomingPage--"
-        >
-          <Icon name="lucide:chevron-left" class="h-4 w-4" />
-        </button>
-        <span class="text-xs text-sand-500">{{ upcomingPage }} / {{ upcomingTotalPages }}</span>
-        <button
-          type="button"
-          :disabled="upcomingPage >= upcomingTotalPages"
-          aria-label="Next page"
-          class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg border border-sand-200 text-sand-500 transition hover:bg-sand-50 focus-ring disabled:opacity-30"
-          @click="upcomingPage++"
-        >
-          <Icon name="lucide:chevron-right" class="h-4 w-4" />
-        </button>
-      </div>
-    </section>
-
-    <!-- Empty state -->
     <div
-      v-if="!flights?.length"
-      class="rounded-2xl border border-dashed border-sand-300 p-12 text-center"
+      v-if="flightsError && !flights"
+      role="alert"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-5"
     >
-      <Icon name="lucide:plane" class="mx-auto h-10 w-10 text-sand-300" />
-      <p class="mt-3 text-sm text-sand-500">No flights yet. Add a flight above to get started.</p>
+      <p class="min-w-0 text-sm text-sand-700">Couldn't load your flights.</p>
+      <AppButton look="primary" @click="refresh()">Try again</AppButton>
     </div>
 
-    <!-- Past flights (collapsed) -->
-    <section v-if="pastFlights.length > 0">
-      <button
-        class="flex items-center gap-1 text-sm font-semibold text-sand-500 transition hover:text-sand-700"
-        @click="showPast = !showPast"
-      >
-        <Icon :name="showPast ? 'lucide:chevron-down' : 'lucide:chevron-right'" class="h-4 w-4" />
-        Past Flights ({{ pastFlights.length }})
-      </button>
-      <div v-if="showPast" class="mt-3 space-y-3">
-        <FlightCard
-          v-for="flight in paginatedPast"
-          :key="flight.id"
-          :flight="flight"
-          show-link-to-trip
-          @link-trip="linkTrip"
-          @delete="deleteFlight"
-        />
-        <div v-if="pastTotalPages > 1" class="mt-4 flex items-center justify-center gap-2">
-          <button
-            type="button"
-            :disabled="pastPage <= 1"
-            aria-label="Previous page"
-            class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg border border-sand-200 text-sand-500 transition hover:bg-sand-50 focus-ring disabled:opacity-30"
-            @click="pastPage--"
-          >
-            <Icon name="lucide:chevron-left" class="h-4 w-4" />
-          </button>
-          <span class="text-xs text-sand-500">{{ pastPage }} / {{ pastTotalPages }}</span>
-          <button
-            type="button"
-            :disabled="pastPage >= pastTotalPages"
-            aria-label="Next page"
-            class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg border border-sand-200 text-sand-500 transition hover:bg-sand-50 focus-ring disabled:opacity-30"
-            @click="pastPage++"
-          >
-            <Icon name="lucide:chevron-right" class="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-    </section>
+    <SkeletonFlights v-else-if="!flights" />
 
+    <div
+      v-else-if="!flights.length"
+      class="rounded-2xl border border-dashed border-sand-300 px-5 py-10 text-center"
+    >
+      <Icon name="lucide:plane" class="mx-auto h-10 w-10 text-sand-400" aria-hidden="true" />
+      <p class="mt-3 text-sm text-sand-700">
+        No flights yet. Add one above to see its times, terminal and gate here.
+      </p>
+    </div>
+
+    <template v-else>
+      <section>
+        <h2 class="mb-3 text-sm font-semibold text-sand-700">
+          Upcoming<template v-if="upcomingFlights.length"> ({{ upcomingFlights.length }})</template>
+        </h2>
+        <p v-if="!upcomingFlights.length" class="text-sm text-sand-600">No upcoming flights.</p>
+        <div v-else class="space-y-3">
+          <FlightCard
+            v-for="flight in upcomingFlights.slice(0, upcomingShown)"
+            :key="flight.id"
+            :flight="flight"
+            show-link-to-trip
+            @pick-trip="pickingId = $event"
+            @remove-from-trip="removeFromTrip"
+            @delete="deleteFlight"
+          />
+          <AppButton
+            v-if="upcomingFlights.length > upcomingShown"
+            block
+            @click="upcomingShown += PAGE"
+          >
+            Show more flights
+          </AppButton>
+        </div>
+      </section>
+
+      <section v-if="pastFlights.length">
+        <AppButton
+          look="quiet"
+          :icon="showPast ? 'lucide:chevron-down' : 'lucide:chevron-right'"
+          :aria-expanded="showPast"
+          class="-ml-4"
+          @click="showPast = !showPast"
+        >
+          Past flights ({{ pastFlights.length }})
+        </AppButton>
+        <div v-if="showPast" class="mt-3 space-y-3">
+          <FlightCard
+            v-for="flight in pastFlights.slice(0, pastShown)"
+            :key="flight.id"
+            :flight="flight"
+            show-link-to-trip
+            @pick-trip="pickingId = $event"
+            @remove-from-trip="removeFromTrip"
+            @delete="deleteFlight"
+          />
+          <AppButton v-if="pastFlights.length > pastShown" block @click="pastShown += PAGE">
+            Show more flights
+          </AppButton>
+        </div>
+      </section>
+    </template>
+
+    <TripPickerModal :flight="pickingFlight" @select="onTripPicked" @close="pickingId = null" />
     <ImportFlightyModal
       :open="showImportModal"
       @close="showImportModal = false"
-      @imported="onImported"
+      @imported="refresh()"
     />
   </div>
 </template>

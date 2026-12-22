@@ -101,20 +101,16 @@ async function copy() {
           <p v-if="error" role="alert" class="mt-3 text-sm text-red-600">{{ error }}</p>
 
           <div class="mt-5 flex justify-end gap-3">
-            <button
-              type="button"
-              class="min-h-11 rounded-lg border border-sand-300 px-4 py-2 text-sm font-medium text-sand-700 transition hover:bg-sand-50 focus-ring"
-              @click="emit('close')"
-            >
-              Cancel
-            </button>
-            <button
+            <AppButton @click="emit('close')">Cancel</AppButton>
+            <AppButton
+              look="primary"
               type="submit"
-              :disabled="busy || !startDate"
-              class="min-h-11 rounded-lg bg-cta px-4 py-2 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring disabled:opacity-50"
+              :disabled="!startDate"
+              :loading="busy"
+              loading-text="Copying…"
             >
-              {{ busy ? "Copying…" : "Copy trip" }}
-            </button>
+              Copy trip
+            </AppButton>
           </div>
         </form>
       </div>

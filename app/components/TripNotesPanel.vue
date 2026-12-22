@@ -41,19 +41,19 @@ async function handleBlur() {
     }, 2000)
   } catch (e: unknown) {
     console.error("Failed to save notes:", e)
-    toast.error("Could not save the trip notes. Please try again.")
+    toast.error("Couldn't save the trip notes. Please try again.")
   }
 }
 </script>
 
 <template>
-  <div class="rounded-2xl border border-sand-200 bg-white p-6">
+  <div class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6">
     <div class="flex items-center justify-between">
-      <label v-if="!readonly" :for="textareaId" class="text-sm font-semibold text-sand-700"
-        >Trip Notes</label
+      <label v-if="!readonly" :for="textareaId" class="text-base font-semibold text-sand-900"
+        >Trip notes</label
       >
-      <h3 v-else class="text-sm font-semibold text-sand-700">Trip Notes</h3>
-      <span role="status" aria-live="polite" class="text-xs text-forest-600 transition">
+      <h3 v-else class="text-base font-semibold text-sand-900">Trip notes</h3>
+      <span role="status" aria-live="polite" class="text-sm text-forest-700 transition">
         <template v-if="saved">Saved</template>
       </span>
     </div>
@@ -63,14 +63,14 @@ async function handleBlur() {
       <p v-if="notes" class="mt-2 whitespace-pre-wrap break-words text-sm text-sand-700">
         {{ notes }}
       </p>
-      <p v-else class="mt-2 text-sm text-sand-500">No trip notes yet.</p>
+      <p v-else class="mt-2 text-sm text-sand-600">No trip notes yet.</p>
     </template>
     <textarea
       v-else
       :id="textareaId"
       v-model="value"
       rows="6"
-      placeholder="Write your trip notes here..."
+      placeholder="Door codes, bookings, things to remember…"
       class="mt-2 block w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
       @blur="handleBlur"
     />

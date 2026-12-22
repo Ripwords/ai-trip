@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const emit = defineEmits<{ keep: []; discard: [] }>()
 
-const keepRef = ref<HTMLButtonElement | null>(null)
+const keepRef = ref<{ focus: () => void } | null>(null)
 let cameFrom: HTMLElement | null = null
 
 onMounted(() => {
@@ -24,21 +24,8 @@ async function keep() {
       Discard what you typed?
     </p>
     <div class="flex gap-3">
-      <button
-        type="button"
-        class="inline-flex min-h-11 items-center rounded-lg border border-sand-300 px-4 text-sm font-medium text-red-700 hover:bg-sand-50 focus-ring"
-        @click="emit('discard')"
-      >
-        Discard
-      </button>
-      <button
-        ref="keepRef"
-        type="button"
-        class="inline-flex min-h-11 items-center rounded-lg bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover focus-ring"
-        @click="keep"
-      >
-        Keep editing
-      </button>
+      <AppButton look="quiet-danger" @click="emit('discard')">Discard</AppButton>
+      <AppButton ref="keepRef" look="primary" @click="keep">Keep editing</AppButton>
     </div>
   </div>
 </template>

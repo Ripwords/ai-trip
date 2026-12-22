@@ -7,7 +7,11 @@ useSeoMeta({
 
 import { authClient } from "../lib/auth-client"
 const { data: session } = await authClient.useSession(useFetch)
-const { data: aiUsage } = useLazyFetch<{
+const {
+  data: aiUsage,
+  error: aiUsageError,
+  refresh: refreshAiUsage,
+} = useLazyFetch<{
   used: number
   limit: number
   remaining: number
@@ -48,9 +52,9 @@ const modeIcons: Record<string, string> = {
         >
           {{ session.user.name?.charAt(0) ?? "?" }}
         </div>
-        <div>
+        <div class="min-w-0">
           <p class="font-medium text-sand-900">{{ session.user.name }}</p>
-          <p class="text-sm text-sand-600">{{ session.user.email }}</p>
+          <p class="break-words text-sm text-sand-600">{{ session.user.email }}</p>
         </div>
       </div>
     </div>
@@ -58,8 +62,8 @@ const modeIcons: Record<string, string> = {
     <!-- Passports -->
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">Passports</h2>
-      <p class="mt-1 text-xs text-sand-600">
-        Used for visa requirement checks. Add multiple if you hold dual citizenship.
+      <p class="mt-1 text-sm text-sand-600">
+        Used for visa rules and renewal reminders. Add every passport you travel on.
       </p>
       <div class="mt-4">
         <PassportManager />
@@ -75,13 +79,22 @@ const modeIcons: Record<string, string> = {
     <!-- AI Usage -->
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">AI credits</h2>
-      <div v-if="aiUsage" class="mt-4">
+      <div
+        v-if="aiUsageError && !aiUsage"
+        role="alert"
+        class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-sand-700"
+      >
+        <p class="min-w-0">Couldn't load your AI credits.</p>
+        <AppButton @click="refreshAiUsage()">Try again</AppButton>
+      </div>
+      <div v-else-if="!aiUsage" class="mt-4 h-14 animate-pulse rounded-xl bg-sand-100" />
+      <div v-else class="mt-4">
         <div class="flex items-baseline justify-between">
           <p class="text-sm text-sand-600">
             <span class="font-semibold text-sand-900">{{ aiUsage.used }}</span> /
             {{ aiUsage.limit }} credits used
           </p>
-          <p class="text-xs text-sand-600">Resets monthly</p>
+          <p class="text-sm text-sand-600">Resets monthly</p>
         </div>
         <div
           role="progressbar"
@@ -96,14 +109,14 @@ const modeIcons: Record<string, string> = {
             :style="{ width: `${Math.min((aiUsage.used / aiUsage.limit) * 100, 100)}%` }"
           />
         </div>
-        <p class="mt-1 text-xs text-sand-600">{{ aiUsage.remaining }} remaining</p>
+        <p class="mt-1 text-sm text-sand-600">{{ aiUsage.remaining }} remaining</p>
       </div>
     </div>
 
     <!-- Theme -->
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">Theme</h2>
-      <div class="mt-4 flex gap-2">
+      <div role="group" aria-label="Theme" class="mt-4 flex flex-wrap gap-2">
         <button
           v-for="m in ['light', 'dark', 'system']"
           :key="m"

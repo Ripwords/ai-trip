@@ -12,20 +12,16 @@ const { data: session } = await authClient.useSession(clientOnlyUseFetch)
 const isLoggedIn = computed(() => !!session.value?.user)
 const { cycle, modeIcon, modeLabel } = useDarkMode()
 
-const signInPending = ref(false)
-
-function signInWithGoogle() {
-  signInPending.value = true
-  authClient.signIn.social({
-    provider: "google",
-    callbackURL: "/dashboard",
-    errorCallbackURL: "/auth/error",
-  })
-}
+const { pending: signInPending, failed: signInFailed, start: signInWithGoogle } = useGoogleSignIn()
+const toast = useToast()
+watch(signInFailed, (failed) => {
+  if (failed) toast.error("Couldn't open Google. Check your connection and try again.")
+})
 </script>
 
 <template>
   <div class="flex min-h-dvh flex-col bg-sand-50">
+    <SkipLink />
     <header class="glass sticky top-0 z-50 border-b border-sand-200/50">
       <nav class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
         <NuxtLink to="/" class="flex min-h-11 items-center gap-2">
@@ -34,38 +30,24 @@ function signInWithGoogle() {
         </NuxtLink>
         <div class="flex items-center gap-2 sm:gap-3">
           <ClientOnly>
-            <button
-              type="button"
-              class="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-700"
-              :title="`Theme: ${modeLabel}`"
-              :aria-label="`Theme: ${modeLabel}`"
+            <AppButton
+              look="quiet"
+              :icon="modeIcon"
+              :label="`Theme: ${modeLabel}`"
               @click="cycle"
-            >
-              <Icon :name="modeIcon" class="h-4 w-4" />
-            </button>
+            />
           </ClientOnly>
           <ClientOnly>
-            <NuxtLink
-              v-if="isLoggedIn"
-              to="/dashboard"
-              class="focus-ring inline-flex min-h-11 items-center rounded-xl bg-cta px-5 text-sm font-medium text-white shadow-sm transition-all hover:bg-cta-hover hover:shadow-md"
-            >
-              Dashboard
-            </NuxtLink>
-            <button
+            <AppButton v-if="isLoggedIn" look="primary" to="/dashboard">My trips</AppButton>
+            <AppButton
               v-else
-              type="button"
-              :disabled="signInPending"
-              class="focus-ring flex min-h-11 items-center gap-2 rounded-xl bg-cta px-4 text-sm font-medium whitespace-nowrap text-white shadow-sm sm:px-5 transition-all hover:bg-cta-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70"
+              look="primary"
+              class="whitespace-nowrap"
+              :loading="signInPending"
+              loading-text="Opening Google…"
               @click="signInWithGoogle"
             >
-              <Icon
-                v-if="signInPending"
-                name="lucide:loader"
-                class="h-4 w-4 animate-spin"
-                aria-hidden="true"
-              />
-              <svg v-else class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
                   fill="#fff"
@@ -86,15 +68,12 @@ function signInWithGoogle() {
                   fill="#fff"
                 />
               </svg>
-              <template v-if="signInPending">Redirecting...</template>
-              <template v-else>
-                <span class="sm:hidden">Sign in</span>
-                <span class="hidden sm:inline">Sign in with Google</span>
-              </template>
-            </button>
+              <span class="sm:hidden">Sign in</span>
+              <span class="hidden sm:inline">Sign in with Google</span>
+            </AppButton>
             <template #fallback>
               <span
-                class="rounded-xl bg-cta/60 px-5 py-2 text-sm font-medium text-white shadow-sm"
+                class="inline-flex min-h-11 items-center rounded-full bg-cta/60 px-5 text-sm font-medium text-white shadow-sm"
                 aria-hidden="true"
               >
                 &nbsp;
@@ -104,10 +83,10 @@ function signInWithGoogle() {
         </div>
       </nav>
     </header>
-    <main class="flex-1">
+    <main id="main" tabindex="-1" class="flex-1 outline-none">
       <slot />
     </main>
-    <footer class="border-t border-sand-200/50 py-6 text-center text-xs text-sand-400">
+    <footer class="border-t border-sand-200/50 py-6 text-center text-sm text-sand-600">
       <div class="mx-auto max-w-7xl px-6">
         &copy; {{ new Date().getFullYear() }} Plantrip. AI-powered travel planning with Google Maps
         verified places.

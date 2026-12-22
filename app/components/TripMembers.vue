@@ -21,7 +21,16 @@ const emit = defineEmits<{
   changed: []
 }>()
 
-const { data: members, refresh } = await useFetch<Member[]>(`/api/trips/${props.tripId}/members`)
+const toast = useToast()
+
+const {
+  data: members,
+  error,
+  refresh,
+} = await useFetch<Member[]>(`/api/trips/${props.tripId}/members`)
+useKeepLastLoaded(members, error, () =>
+  toast.error("Couldn't refresh the members. Showing who was here before."),
+)
 
 const activeMembers = computed(() => members.value?.filter((m) => m.status === "active") ?? [])
 const pendingInvites = computed(() => members.value?.filter((m) => m.status === "pending") ?? [])
@@ -37,10 +46,20 @@ const inviteLinkCopied = ref(false)
 
 const { confirm } = useConfirm()
 const dayjs = useDayjs()
-const toast = useToast()
+
+const vFocus = { mounted: (el: HTMLElement) => el.focus() }
+
+const inviteButton = ref<{ focus: () => void } | null>(null)
+
+async function closeInvite() {
+  showInvite.value = false
+  inviteError.value = ""
+  await nextTick()
+  inviteButton.value?.focus()
+}
 
 async function handleInvite() {
-  if (!inviteEmail.value.trim()) return
+  if (!inviteEmail.value.trim() || inviteLoading.value) return
   inviteError.value = ""
   inviteLoading.value = true
   pendingInviteLink.value = null
@@ -53,13 +72,17 @@ async function handleInvite() {
     // The invite exists either way; when its email failed, the inviter needs
     // the link to send it themselves.
     pendingInviteLink.value = inviteLinkToShare(result)
+    if (!pendingInviteLink.value) toast.success(`Invite sent to ${inviteEmail.value.trim()}.`)
     inviteEmail.value = ""
-    showInvite.value = false
+    await closeInvite()
     await refresh()
     emit("changed")
   } catch (e: unknown) {
     const err = e as { data?: { message?: string } }
-    inviteError.value = humanMessage(err.data?.message, "Failed to invite")
+    inviteError.value = humanMessage(
+      err.data?.message,
+      "Couldn't send the invite. Please try again.",
+    )
   } finally {
     inviteLoading.value = false
   }
@@ -79,12 +102,12 @@ async function copyInviteLink() {
 async function handleRemove(member: Member) {
   const name = member.user?.name || member.invitedEmail || "this member"
   const ok = await confirm({
-    title: member.status === "pending" ? "Revoke invite" : "Remove member",
+    title: member.status === "pending" ? "Revoke the invite?" : `Remove ${name}?`,
     message:
       member.status === "pending"
-        ? `Revoke the invite sent to ${member.invitedEmail}?`
-        : `Remove ${name} from this trip?`,
-    confirmText: member.status === "pending" ? "Revoke" : "Remove",
+        ? `The link sent to ${name} will stop working.`
+        : "They won't be able to open this trip any more. What they added stays.",
+    confirmText: member.status === "pending" ? "Revoke invite" : "Remove member",
     destructive: true,
   })
   if (!ok) return
@@ -107,9 +130,9 @@ async function handleRemove(member: Member) {
 
 async function handleLeave() {
   const ok = await confirm({
-    title: "Leave trip",
-    message: "Are you sure you want to leave this trip? You'll lose access unless re-invited.",
-    confirmText: "Leave",
+    title: "Leave this trip?",
+    message: "You won't be able to open it again unless someone invites you back.",
+    confirmText: "Leave trip",
     destructive: true,
   })
   if (!ok) return
@@ -130,6 +153,7 @@ async function handleChangeRole(memberId: string, newRole: string) {
       method: "PUT",
       body: { role: newRole },
     })
+    toast.success("Role changed.")
     await refresh()
     emit("changed")
   } catch (e: unknown) {
@@ -155,17 +179,18 @@ const roleBadgeClass: Record<string, string> = {
 </script>
 
 <template>
-  <div class="rounded-2xl border border-sand-200 bg-white p-6">
-    <div class="flex items-center justify-between">
-      <h3 class="text-sm font-semibold text-sand-900">Trip Members</h3>
-      <button
-        v-if="currentRole === 'owner' || currentRole === 'editor'"
-        class="inline-flex min-h-11 items-center gap-1 rounded-lg bg-cta px-3 text-xs font-medium text-white hover:bg-cta-hover"
-        @click="showInvite = !showInvite"
+  <div class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6">
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="text-base font-semibold text-sand-900">Trip members</h3>
+      <AppButton
+        v-if="(currentRole === 'owner' || currentRole === 'editor') && !showInvite"
+        ref="inviteButton"
+        look="primary"
+        icon="lucide:user-plus"
+        @click="showInvite = true"
       >
-        <Icon name="lucide:user-plus" class="h-3 w-3" />
-        Invite
-      </button>
+        Invite someone
+      </AppButton>
     </div>
 
     <!-- Invite form -->
@@ -173,31 +198,36 @@ const roleBadgeClass: Record<string, string> = {
       v-if="showInvite"
       class="mt-4 space-y-3 border-b border-sand-100 pb-4"
       @submit.prevent="handleInvite"
+      @keydown.esc="closeInvite"
     >
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <input
           v-model="inviteEmail"
+          v-focus
           type="email"
+          autocomplete="email"
+          aria-label="Email address"
           placeholder="Email address"
           required
-          class="block flex-1 rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm input-focus"
+          class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus basis-full sm:flex-1 sm:basis-0"
         />
         <select
           v-model="inviteRole"
-          class="rounded-lg border border-sand-200 bg-sand-50/50 px-2 py-2 text-sm input-focus"
+          aria-label="Role"
+          class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
         >
           <option value="editor">Editor</option>
           <option value="viewer">Viewer</option>
         </select>
       </div>
-      <p v-if="inviteError" role="alert" class="text-xs text-red-700">{{ inviteError }}</p>
-      <button
-        type="submit"
-        :disabled="inviteLoading"
-        class="rounded-lg bg-cta px-3 py-1.5 text-xs font-medium text-white hover:bg-cta-hover disabled:opacity-50"
-      >
-        {{ inviteLoading ? "Sending..." : "Send invite" }}
-      </button>
+      <p class="text-sm text-sand-600">Editors can change the plan. Viewers can only look.</p>
+      <p v-if="inviteError" role="alert" class="text-sm text-red-700">{{ inviteError }}</p>
+      <div class="flex gap-2">
+        <AppButton type="submit" look="primary" :loading="inviteLoading" loading-text="Sending…">
+          Send invite
+        </AppButton>
+        <AppButton look="quiet" @click="closeInvite">Cancel</AppButton>
+      </div>
     </form>
 
     <!-- Invite saved but not emailed: hand the link over instead -->
@@ -206,7 +236,7 @@ const roleBadgeClass: Record<string, string> = {
       role="status"
       class="mt-4 rounded-lg border border-sand-200 bg-sand-50 p-3"
     >
-      <p class="text-xs text-sand-700">
+      <p class="text-sm text-sand-700">
         The invite is saved, but its email could not be sent. Share this link with them yourself.
       </p>
       <div class="mt-2 flex min-w-0 items-center gap-2">
@@ -214,18 +244,22 @@ const roleBadgeClass: Record<string, string> = {
           :value="pendingInviteLink"
           readonly
           aria-label="Invite link"
-          class="block min-w-0 flex-1 truncate rounded-lg border border-sand-200 bg-white px-2 py-1.5 text-xs text-sand-700 input-focus"
+          class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1 truncate bg-white text-sand-700"
           @focus="($event.target as HTMLInputElement).select()"
         />
-        <button
-          type="button"
-          class="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-sand-200 px-3 text-xs font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
+        <AppButton
+          class="shrink-0"
+          :icon="inviteLinkCopied ? 'lucide:check' : 'lucide:copy'"
           @click="copyInviteLink"
         >
-          <Icon :name="inviteLinkCopied ? 'lucide:check' : 'lucide:copy'" class="h-3.5 w-3.5" />
           {{ inviteLinkCopied ? "Copied" : "Copy invite link" }}
-        </button>
+        </AppButton>
       </div>
+    </div>
+
+    <div v-if="error && !members" role="alert" class="mt-3 space-y-3">
+      <p class="text-sm text-sand-700">Couldn't load the members.</p>
+      <AppButton @click="refresh()">Try again</AppButton>
     </div>
 
     <!-- Active members -->
@@ -245,7 +279,7 @@ const roleBadgeClass: Record<string, string> = {
           />
           <div
             v-else
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-terra-100 text-xs font-semibold text-terra-700"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-terra-100 text-sm font-semibold text-terra-700"
           >
             {{ member.user?.name?.charAt(0)?.toUpperCase() || "?" }}
           </div>
@@ -255,7 +289,7 @@ const roleBadgeClass: Record<string, string> = {
             </p>
             <p
               v-if="member.user?.email"
-              class="truncate text-xs text-sand-500"
+              class="truncate text-sm text-sand-600"
               :title="member.user.email"
             >
               {{ member.user.email }}
@@ -266,7 +300,8 @@ const roleBadgeClass: Record<string, string> = {
           <select
             v-if="currentRole === 'owner' && member.role !== 'owner' && member.status === 'active'"
             :value="member.role"
-            class="input-focus rounded-lg border border-sand-200 bg-sand-50 py-1 pl-2.5 pr-1.5 text-xs font-medium text-sand-700"
+            :aria-label="`Role for ${member.user?.name || 'this member'}`"
+            class="min-h-11 rounded-lg border border-sand-300 px-2 text-sm text-sand-700 input-focus"
             @change="handleChangeRole(member.id, ($event.target as HTMLSelectElement).value)"
           >
             <option value="editor">Editor</option>
@@ -274,19 +309,18 @@ const roleBadgeClass: Record<string, string> = {
           </select>
           <span
             v-else
-            class="rounded-full px-2 py-0.5 text-xs font-medium"
+            class="rounded-full px-2.5 py-0.5 text-sm font-medium"
             :class="roleBadgeClass[member.role] || 'bg-sand-100 text-sand-700'"
           >
             {{ formatType(member.role) }}
           </span>
-          <button
+          <AppButton
             v-if="currentRole === 'owner' && member.role !== 'owner'"
-            class="rounded p-1 text-sand-300 transition hover:text-red-700"
-            title="Remove"
+            look="quiet"
+            icon="lucide:x"
+            :label="`Remove ${member.user?.name || 'this member'}`"
             @click="handleRemove(member)"
-          >
-            <Icon name="lucide:x" class="h-3.5 w-3.5" />
-          </button>
+          />
         </div>
       </div>
     </div>
@@ -296,7 +330,7 @@ const roleBadgeClass: Record<string, string> = {
       v-if="pendingInvites.length > 0 && currentRole === 'owner'"
       class="mt-4 border-t border-sand-100 pt-4"
     >
-      <h4 class="text-xs font-medium uppercase tracking-wide text-sand-700">Pending Invites</h4>
+      <h4 class="text-sm font-medium text-sand-900">Waiting to join</h4>
       <div class="mt-2 space-y-1">
         <div
           v-for="invite in pendingInvites"
@@ -313,30 +347,28 @@ const roleBadgeClass: Record<string, string> = {
               <p class="truncate text-sm text-sand-700" :title="invite.invitedEmail ?? undefined">
                 {{ invite.invitedEmail }}
               </p>
-              <p class="text-xs text-sand-700">
+              <p class="text-sm text-sand-600">
                 {{ formatType(invite.role) }} · {{ formatExpiry(invite.expiresAt) }}
               </p>
             </div>
           </div>
-          <button
-            class="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-sand-200 px-2.5 text-xs font-medium text-sand-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+          <AppButton
+            look="quiet-danger"
+            class="shrink-0"
+            :aria-label="`Revoke the invite to ${invite.invitedEmail}`"
             @click="handleRemove(invite)"
           >
             Revoke
-          </button>
+          </AppButton>
         </div>
       </div>
     </div>
 
     <!-- Leave trip (non-owners only) -->
     <div v-if="currentRole !== 'owner'" class="mt-4 border-t border-sand-100 pt-4">
-      <button
-        class="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50"
-        @click="handleLeave"
-      >
-        <Icon name="lucide:log-out" class="h-3.5 w-3.5" />
+      <AppButton look="quiet-danger" icon="lucide:log-out" @click="handleLeave">
         Leave trip
-      </button>
+      </AppButton>
     </div>
   </div>
 </template>

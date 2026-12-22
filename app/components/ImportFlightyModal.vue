@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import type { FetchError } from "ofetch"
+import { formatCalendarDate } from "../utils/calendar-date"
+import { importSummary } from "../utils/flight-facts"
 
-function extractErrorMessage(e: unknown, fallback: string): string {
-  if (e && typeof e === "object" && "data" in e) {
-    const data = (e as FetchError<{ statusMessage?: string; message?: string }>).data
-    // Route through humanMessage: a server that validates params with
-    // `schema.parse` puts a stringified ZodError here, which must never reach
-    // the user. See app/utils/human-message.ts.
-    const msg = humanMessage(data?.statusMessage ?? data?.message, "")
-    if (msg) return msg
-  }
-  if (e instanceof Error && e.message) return e.message
-  return fallback
+function failure(e: unknown, fallback: string): string {
+  return humanMessage((e as { data?: { message?: string } }).data?.message, fallback)
 }
 
 interface PreviewRow {
@@ -86,9 +78,11 @@ async function onPick(e: Event) {
     })
     phase.value = "previewing"
   } catch (e: unknown) {
-    error.value = extractErrorMessage(e, "Failed to read CSV")
+    error.value = failure(e, "Couldn't read that file. Check it's the CSV exported from Flighty.")
   } finally {
     busy.value = false
+    // The same file can be chosen again after a failure.
+    target.value = ""
   }
 }
 
@@ -104,13 +98,27 @@ async function confirmImport() {
       headers: { "Content-Type": "text/csv" },
     })
     phase.value = "result"
-    if (result.value.imported > 0) emit("imported")
+    if (result.value.imported > 0) {
+      emit("imported")
+      if (!props.open) toast.success(resultText.value)
+    }
   } catch (e: unknown) {
-    error.value = extractErrorMessage(e, "Import failed")
+    error.value = failure(e, "Couldn't import your flights. Please try again.")
   } finally {
     busy.value = false
   }
 }
+
+const toast = useToast()
+
+const resultText = computed(() => {
+  if (!result.value) return ""
+  const { imported, skipped, failed } = result.value
+  const parts = [`${imported} ${imported === 1 ? "flight" : "flights"} imported.`]
+  if (skipped > 0) parts.push(`${skipped} skipped because you already have them.`)
+  if (failed > 0) parts.push(`${failed} couldn't be imported.`)
+  return parts.join(" ")
+})
 
 function close() {
   emit("close")
@@ -130,7 +138,7 @@ useBodyScrollLock(() => props.open)
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
+    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center">
       <div class="fixed inset-0 bg-black/40" @click="close" />
       <div
         ref="panelRef"
@@ -138,69 +146,57 @@ useBodyScrollLock(() => props.open)
         aria-modal="true"
         aria-labelledby="import-flighty-title"
         tabindex="-1"
-        class="relative z-10 mx-4 w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+        class="relative z-10 mx-4 max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
       >
         <div class="flex items-center justify-between">
           <h2 id="import-flighty-title" class="font-display text-lg text-sand-900">
             Import from Flighty
           </h2>
-          <button
-            type="button"
-            class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-sand-400 hover:bg-sand-100 hover:text-sand-700 focus-ring"
-            aria-label="Close"
-            @click="close"
-          >
-            <Icon name="lucide:x" class="h-5 w-5" />
-          </button>
+          <AppButton look="quiet" icon="lucide:x" label="Close" class="-mr-2" @click="close" />
         </div>
 
         <div v-if="phase === 'picker'" class="mt-4 space-y-3">
           <p class="text-sm text-sand-600">
-            Upload your Flighty CSV export. We'll show you a preview before importing.
+            Upload your Flighty CSV export. You'll see what's in it before anything is added.
           </p>
           <label
-            class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-sand-300 p-6 text-center transition hover:bg-sand-50"
+            class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-sand-300 p-6 text-center transition hover:bg-sand-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-terra-500"
             :class="busy && 'pointer-events-none opacity-60'"
           >
             <Icon v-if="busy" name="lucide:loader-2" class="h-6 w-6 animate-spin text-terra-500" />
             <Icon v-else name="lucide:upload" class="h-6 w-6 text-sand-400" />
             <span class="text-sm text-sand-600">
-              <template v-if="busy">Reading file and looking up airlines...</template>
-              <template v-else>{{ fileRef ? fileRef.name : "Choose a .csv file" }}</template>
+              <template v-if="busy">Reading your flights…</template>
+              <template v-else>Choose a CSV file</template>
             </span>
             <input
               ref="fileInput"
               type="file"
               accept=".csv,text/csv"
-              class="hidden"
+              class="sr-only"
               :disabled="busy"
               @change="onPick"
             />
           </label>
-          <p v-if="error" role="alert" class="text-xs text-red-700">{{ error }}</p>
+          <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
         </div>
 
         <div v-else-if="phase === 'previewing' && preview" class="mt-4 space-y-4">
-          <div class="grid grid-cols-3 gap-3 text-center">
-            <div class="rounded-xl border border-sand-200 p-3">
-              <div class="font-display text-2xl text-sand-900">{{ preview.importableCount }}</div>
-              <div class="text-xs text-sand-500">New</div>
-            </div>
-            <div class="rounded-xl border border-sand-200 p-3">
-              <div class="font-display text-2xl text-sand-500">{{ preview.duplicateCount }}</div>
-              <div class="text-xs text-sand-500">Duplicate</div>
-            </div>
-            <div class="rounded-xl border border-sand-200 p-3">
-              <div class="font-display text-2xl text-sand-500">{{ preview.invalidCount }}</div>
-              <div class="text-xs text-sand-500">Invalid</div>
-            </div>
-          </div>
+          <p aria-live="polite" class="text-sm text-sand-700">
+            {{
+              importSummary({
+                fresh: preview.importableCount,
+                known: preview.duplicateCount,
+                unreadable: preview.invalidCount,
+              })
+            }}
+          </p>
 
           <div
             v-if="preview.preview.length > 0"
             class="max-h-60 overflow-y-auto rounded-xl border border-sand-200 scrollbar-thin"
           >
-            <table class="w-full text-left text-xs">
+            <table class="w-full text-left text-sm">
               <thead class="bg-sand-100 text-sand-600">
                 <tr>
                   <th class="px-3 py-2 font-medium">Date</th>
@@ -210,7 +206,7 @@ useBodyScrollLock(() => props.open)
               </thead>
               <tbody>
                 <tr v-for="row in preview.preview" :key="row.line" class="border-t border-sand-100">
-                  <td class="px-3 py-2 text-sand-700">{{ row.flightDate }}</td>
+                  <td class="px-3 py-2 text-sand-700">{{ formatCalendarDate(row.flightDate) }}</td>
                   <td class="px-3 py-2 text-sand-900">{{ row.flightNumber }}</td>
                   <td class="px-3 py-2 text-sand-600">
                     {{ row.departureAirport }} → {{ row.arrivalAirport }}
@@ -220,7 +216,7 @@ useBodyScrollLock(() => props.open)
             </table>
             <div
               v-if="preview.importableCount > preview.preview.length"
-              class="px-3 py-2 text-xs text-sand-500"
+              class="px-3 py-2 text-sm text-sand-600"
             >
               + {{ preview.importableCount - preview.preview.length }} more
             </div>
@@ -228,10 +224,17 @@ useBodyScrollLock(() => props.open)
 
           <details
             v-if="preview.issues.length > 0"
-            class="rounded-xl border border-sand-200 p-3 text-xs"
+            class="group rounded-xl border border-sand-200 p-3 text-sm"
           >
-            <summary class="cursor-pointer text-sand-600">
-              {{ preview.issues.length }} issue(s): these rows will be skipped
+            <summary
+              class="-m-3 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl p-3 text-sand-700 focus-ring [&::-webkit-details-marker]:hidden"
+            >
+              Why some rows will be skipped
+              <Icon
+                name="lucide:chevron-down"
+                class="h-4 w-4 shrink-0 text-sand-500 transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
             </summary>
             <ul class="mt-2 space-y-1 text-sand-600">
               <li v-for="issue in preview.issues" :key="issue.line">
@@ -240,41 +243,39 @@ useBodyScrollLock(() => props.open)
             </ul>
           </details>
 
-          <p v-if="error" role="alert" class="text-xs text-red-700">{{ error }}</p>
+          <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
 
-          <div class="flex justify-end gap-2">
-            <button
-              type="button"
-              class="rounded-xl border border-sand-200 px-4 py-2 text-sm text-sand-700 hover:bg-sand-50"
-              :disabled="busy"
-              @click="close"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-2 rounded-xl bg-cta px-4 py-2 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50"
-              :disabled="busy || preview.importableCount === 0"
+          <div class="flex flex-wrap justify-end gap-2">
+            <AppButton look="quiet" :disabled="busy" @click="reset">Choose another file</AppButton>
+            <AppButton
+              v-if="preview.importableCount > 0"
+              look="primary"
+              :loading="busy"
+              loading-text="Importing…"
               @click="confirmImport"
             >
-              <Icon v-if="busy" name="lucide:loader-2" class="h-4 w-4 animate-spin" />
-              {{ busy ? "Importing..." : `Import ${preview.importableCount} flight(s)` }}
-            </button>
+              Import {{ preview.importableCount }}
+              {{ preview.importableCount === 1 ? "flight" : "flights" }}
+            </AppButton>
+            <AppButton v-else look="primary" @click="close">Close</AppButton>
           </div>
         </div>
 
         <div v-else-if="phase === 'result' && result" class="mt-4 space-y-4">
-          <p aria-live="polite" class="text-sm text-sand-700">
-            Imported <strong>{{ result.imported }}</strong> · Skipped
-            <strong>{{ result.skipped }}</strong> · Failed
-            <strong>{{ result.failed }}</strong>
-          </p>
+          <p aria-live="polite" class="text-sm text-sand-700">{{ resultText }}</p>
           <details
             v-if="result.issues.length > 0"
-            class="rounded-xl border border-sand-200 p-3 text-xs"
+            class="group rounded-xl border border-sand-200 p-3 text-sm"
           >
-            <summary class="cursor-pointer text-sand-600">
-              {{ result.issues.length }} issue(s)
+            <summary
+              class="-m-3 flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl p-3 text-sand-700 focus-ring [&::-webkit-details-marker]:hidden"
+            >
+              Why some flights were left out
+              <Icon
+                name="lucide:chevron-down"
+                class="h-4 w-4 shrink-0 text-sand-500 transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
             </summary>
             <ul class="mt-2 space-y-1 text-sand-600">
               <li v-for="issue in result.issues" :key="`${issue.line}-${issue.reason}`">
@@ -283,13 +284,7 @@ useBodyScrollLock(() => props.open)
             </ul>
           </details>
           <div class="flex justify-end">
-            <button
-              type="button"
-              class="rounded-xl bg-cta px-4 py-2 text-sm font-medium text-white hover:bg-cta-hover"
-              @click="close"
-            >
-              Close
-            </button>
+            <AppButton look="primary" @click="close">Done</AppButton>
           </div>
         </div>
       </div>

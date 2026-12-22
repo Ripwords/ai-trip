@@ -7,7 +7,7 @@ import { isSupportedCurrency } from "../../shared/utils/currency"
 import { MUST_RESPECT_MAX } from "../../shared/utils/must-respect"
 import { detectInjection } from "./sanitize"
 import { TRIP_LIFECYCLES } from "../../shared/utils/trip-status"
-import { PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "../lib/party-size"
+import { PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "../../shared/utils/party-size"
 import {
   EXPENSE_PAGE_SIZE_DEFAULT,
   EXPENSE_PAGE_SIZE_MAX,

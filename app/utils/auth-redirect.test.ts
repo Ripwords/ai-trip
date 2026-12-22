@@ -28,6 +28,7 @@ describe("resolveAuthRedirect", () => {
       "/settings",
       "/flights",
       "/passport",
+      "/travels",
       "/recap/2026",
     ]) {
       assert.equal(
@@ -74,7 +75,18 @@ describe("resolveAuthRedirect", () => {
 
   it("ignores routes that are neither protected nor guest-only", () => {
     assert.equal(
+      resolveAuthRedirect({ path: "/shared/xyz", isAuthenticated: false, isServer: true }),
+      null,
+    )
+  })
+
+  it("asks a signed-out invitee to sign in and brings them back to the invite", () => {
+    assert.equal(
       resolveAuthRedirect({ path: "/invite/xyz", isAuthenticated: false, isServer: true }),
+      "/sign-in?redirect=%2Finvite%2Fxyz",
+    )
+    assert.equal(
+      resolveAuthRedirect({ path: "/invite/xyz", isAuthenticated: true, isServer: true }),
       null,
     )
   })
@@ -92,6 +104,7 @@ describe("resolveAuthRedirect", () => {
         "/settings",
         "/flights",
         "/passport",
+        "/travels",
       ]) {
         for (const isServer of [true, false]) {
           assert.equal(

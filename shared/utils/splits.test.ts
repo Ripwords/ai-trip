@@ -96,7 +96,7 @@ describe("resolveSplits — shares", () => {
           participantIds: ["a", "b", "c"],
           values: { a: 0, b: 0, c: 0 },
         }),
-      /non-zero/i,
+      /at least one person/i,
     )
   })
 
@@ -110,7 +110,7 @@ describe("resolveSplits — shares", () => {
           participantIds: ["a", "b"],
           values: { a: 3, b: -1 },
         }),
-      /negative/i,
+      /can't be below zero/i,
     )
   })
 
@@ -123,7 +123,7 @@ describe("resolveSplits — shares", () => {
           participantIds: ["a", "b"],
           values: { a: 1, b: Number.NaN },
         }),
-      /finite/i,
+      /number for everyone/i,
     )
   })
 })
@@ -162,7 +162,7 @@ describe("resolveSplits — percent", () => {
           participantIds: ["a", "b"],
           values: { a: 50, b: 30 },
         }),
-      /must sum to 100/i,
+      /percentages must add up to 100/i,
     )
   })
 
@@ -190,7 +190,7 @@ describe("resolveSplits — percent", () => {
           participantIds: ["a", "b"],
           values: { a: 50, b: 150 },
         }),
-      /must sum to 100/i,
+      /percentages must add up to 100/i,
     )
   })
 
@@ -213,7 +213,7 @@ describe("resolveSplits — percent", () => {
           participantIds: ["a", "b"],
           values: { a: 0, b: 0 },
         }),
-      /must sum to 100/i,
+      /percentages must add up to 100/i,
     )
   })
 
@@ -226,7 +226,7 @@ describe("resolveSplits — percent", () => {
           participantIds: ["a", "b"],
           values: { a: 110, b: -10 },
         }),
-      /negative/i,
+      /can't be below zero/i,
     )
   })
 
@@ -261,7 +261,7 @@ describe("resolveSplits — exact", () => {
           participantIds: ["a", "b"],
           values: { a: 3500, b: 1000 },
         }),
-      /must sum to/i,
+      /amounts must add up to the total/i,
     )
   })
 

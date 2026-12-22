@@ -52,23 +52,12 @@ const headingId = useId()
     />
     <p v-if="chosen.keeps" class="mt-2 text-sm text-sand-600">{{ chosen.keeps }}</p>
     <div class="mt-3 flex flex-wrap items-center gap-2 sm:justify-end">
-      <button
-        type="button"
-        class="focus-ring min-h-11 rounded-full px-4 text-sm text-sand-700 hover:bg-sand-100 disabled:opacity-60"
-        :disabled="applying || locked"
-        @click="emit('discard')"
-      >
+      <AppButton look="quiet" :disabled="applying || locked" @click="emit('discard')">
         Discard
-      </button>
-      <button
-        type="button"
-        class="focus-ring min-h-11 rounded-full px-5 text-sm font-medium"
-        :class="noneTicked ? 'bg-sand-200 text-sand-700' : 'bg-cta text-white disabled:opacity-60'"
-        :disabled="!applicable || applying || locked"
-        @click="emit('add')"
-      >
+      </AppButton>
+      <AppButton look="primary" :disabled="!applicable || applying || locked" @click="emit('add')">
         {{ applyLabel }}
-      </button>
+      </AppButton>
     </div>
   </section>
 </template>

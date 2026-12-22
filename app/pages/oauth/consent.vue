@@ -36,7 +36,6 @@ const scopes = computed(() =>
 )
 
 const status = ref<ConsentStatus>(clientId.value ? { kind: "ready" } : { kind: "no-request" })
-const deciding = computed(() => status.value.kind === "deciding")
 const decidingAccept = computed(() =>
   status.value.kind === "deciding" ? status.value.accept : null,
 )
@@ -136,12 +135,7 @@ async function decide(accept: boolean) {
           This link is missing its authorization request, so there is nothing to approve. Start
           again from the app you were connecting.
         </p>
-        <NuxtLink
-          to="/dashboard"
-          class="inline-flex min-h-11 items-center justify-center text-sm text-terra-600 underline"
-        >
-          Go to dashboard
-        </NuxtLink>
+        <AppButton look="quiet" to="/dashboard">Go to my trips</AppButton>
       </div>
 
       <div v-else-if="status.kind === 'rejected'" role="alert" class="space-y-4 text-center">
@@ -150,20 +144,9 @@ async function decide(accept: boolean) {
         </div>
         <h1 class="font-display text-xl text-sand-900">This request is no longer valid</h1>
         <p class="text-sm leading-relaxed text-sand-600">{{ errorMessage }}</p>
-        <div class="flex flex-col items-center gap-1">
-          <a
-            v-if="clientId"
-            :href="startOverHref"
-            class="inline-flex min-h-11 items-center justify-center text-sm text-terra-600 underline"
-          >
-            Start over
-          </a>
-          <NuxtLink
-            to="/dashboard"
-            class="inline-flex min-h-11 items-center justify-center text-sm text-terra-600 underline"
-          >
-            Go to dashboard
-          </NuxtLink>
+        <div class="flex flex-col items-center gap-2">
+          <AppButton v-if="clientId" look="primary" :href="startOverHref">Start over</AppButton>
+          <AppButton look="quiet" to="/dashboard">Go to my trips</AppButton>
         </div>
       </div>
 
@@ -173,20 +156,8 @@ async function decide(accept: boolean) {
         </div>
         <h1 class="font-display text-xl text-sand-900">We couldn't save your decision</h1>
         <p class="text-sm leading-relaxed text-sand-600">{{ errorMessage }}</p>
-        <button
-          type="button"
-          class="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white shadow-sm transition-all hover:bg-cta-hover hover:shadow-md"
-          @click="decide(retryAccept)"
-        >
-          <Icon name="lucide:rotate-ccw" class="h-4 w-4" aria-hidden="true" />
-          Try again
-        </button>
-        <NuxtLink
-          to="/dashboard"
-          class="inline-flex min-h-11 items-center justify-center text-sm text-terra-600 underline"
-        >
-          Go to dashboard
-        </NuxtLink>
+        <AppButton look="primary" block @click="decide(retryAccept)">Try again</AppButton>
+        <AppButton look="quiet" to="/dashboard">Go to my trips</AppButton>
       </div>
 
       <div v-else>
@@ -215,7 +186,7 @@ async function decide(accept: boolean) {
               <span class="break-words">{{ row.label }}</span>
               <span
                 v-if="row.sensitive"
-                class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-800"
               >
                 <Icon name="lucide:shield-alert" class="h-3 w-3" aria-hidden="true" />
                 Sensitive
@@ -227,38 +198,27 @@ async function decide(accept: boolean) {
           </li>
         </ul>
         <p v-else class="mt-3 text-sm text-sand-600">
-          This app asked for no permissions beyond confirming that you have an Plantrip account.
+          This app asked for no permissions beyond confirming that you have a Plantrip account.
         </p>
 
         <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
-          <button
-            type="button"
-            :disabled="deciding"
-            class="focus-ring inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-sand-200 px-5 text-sm font-medium text-sand-700 transition hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-70"
+          <AppButton
+            class="flex-1"
+            :loading="decidingAccept === false"
+            :disabled="decidingAccept === true"
             @click="decide(false)"
           >
-            <Icon
-              v-if="decidingAccept === false"
-              name="lucide:loader"
-              class="h-4 w-4 animate-spin"
-              aria-hidden="true"
-            />
             Deny
-          </button>
-          <button
-            type="button"
-            :disabled="deciding"
-            class="focus-ring inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white shadow-sm transition-all hover:bg-cta-hover hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70"
+          </AppButton>
+          <AppButton
+            look="primary"
+            class="flex-1"
+            :loading="decidingAccept === true"
+            :disabled="decidingAccept === false"
             @click="decide(true)"
           >
-            <Icon
-              v-if="decidingAccept === true"
-              name="lucide:loader"
-              class="h-4 w-4 animate-spin"
-              aria-hidden="true"
-            />
             Allow
-          </button>
+          </AppButton>
         </div>
       </div>
     </div>

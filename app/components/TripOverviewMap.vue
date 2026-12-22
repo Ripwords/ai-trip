@@ -426,7 +426,7 @@ onMounted(() => {
       <div
         v-for="day in legendDays"
         :key="day.id"
-        class="map-overlay-text flex items-center gap-2 py-0.5 text-xs"
+        class="map-overlay-text flex items-center gap-2 py-0.5 text-sm"
       >
         <span
           class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
@@ -445,7 +445,7 @@ onMounted(() => {
         @click="cycleMapMode"
       >
         <Icon :name="mapModeIcon" class="h-4 w-4" />
-        <span class="text-xs font-medium">{{ mapModeLabel }}</span>
+        <span class="text-sm font-medium">{{ mapModeLabel }}</span>
       </button>
 
       <template v-if="uniqueTypes.length > 1">
@@ -457,7 +457,7 @@ onMounted(() => {
           @click="filterSheetOpen = !filterSheetOpen"
         >
           <Icon name="lucide:sliders-horizontal" class="h-4 w-4" />
-          <span class="text-xs font-medium">Filters</span>
+          <span class="text-sm font-medium">Filters</span>
         </button>
         <div
           v-if="filterSheetOpen"
@@ -467,7 +467,7 @@ onMounted(() => {
             v-for="type in uniqueTypes"
             :key="type"
             type="button"
-            class="map-filter-pill focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition"
+            class="map-filter-pill focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition"
             :class="{ 'is-hidden': hiddenTypes.has(type) }"
             :aria-pressed="!hiddenTypes.has(type)"
             :aria-label="`${formatType(type)} places${hiddenTypes.has(type) ? ' (hidden)' : ''}`"

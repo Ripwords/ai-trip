@@ -1,20 +1,5 @@
 <template>
   <div class="space-y-4" role="status" aria-busy="true" aria-label="Loading flights">
-    <!-- Add flight form skeleton -->
-    <div class="rounded-2xl border border-sand-200 bg-white p-5">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div class="flex-1 space-y-1">
-          <Skeleton variant="text" width="80px" height="12px" />
-          <Skeleton variant="block" height="40px" rounded="12px" />
-        </div>
-        <div class="flex-1 space-y-1">
-          <Skeleton variant="text" width="40px" height="12px" />
-          <Skeleton variant="block" height="40px" rounded="12px" />
-        </div>
-        <Skeleton variant="block" width="110px" height="40px" rounded="12px" />
-      </div>
-    </div>
-
     <!-- Flight card skeletons -->
     <div v-for="i in 3" :key="i" class="rounded-2xl border border-sand-200 bg-white p-5">
       <div class="flex items-start justify-between">

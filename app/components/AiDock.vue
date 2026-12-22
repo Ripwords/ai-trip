@@ -157,7 +157,7 @@ const emit = defineEmits<{
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const expanded = ref(false)
 const isDark = useState("dark-mode", () => false)
-const fabEl = ref<HTMLButtonElement | null>(null)
+const fabEl = ref<{ focus: (options?: FocusOptions) => void } | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 const userScrolledUp = ref(false)
 const newReplyPending = ref(false)
@@ -222,6 +222,7 @@ function keepFocus() {
       !active ||
       active === document.body ||
       active === dialogRef.value ||
+      active.getClientRects().length === 0 ||
       active.matches(":disabled")
     if (!expanded.value || !lost) return
     // Focusing the field on a phone would bring up the keyboard over the reply.
@@ -806,19 +807,19 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
 
   <!-- Collapsed FAB (original style) -->
   <Transition name="fab-pop">
-    <button
+    <AppButton
       v-if="!expanded && !buttonHidden"
       ref="fabEl"
-      type="button"
-      class="pointer-events-auto fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 focus-ring flex h-12 items-center justify-center gap-1.5 rounded-full bg-cta px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-cta-hover sm:bottom-6 sm:right-6"
+      look="primary"
+      icon="lucide:sparkles"
+      class="pointer-events-auto !fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 h-12 shadow-lg sm:bottom-6 sm:right-6"
       :aria-label="`Ask about ${dayName}`"
       @click="expand"
     >
-      <Icon name="lucide:sparkles" class="h-5 w-5 shrink-0" />
       <span
         >Ask<span class="hidden sm:inline"> about {{ dayName }}</span></span
       >
-    </button>
+    </AppButton>
   </Transition>
 
   <!-- Expanded chat: a full-screen layer on mobile (see the stylesheet), a
@@ -831,7 +832,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
       aria-modal="true"
       :aria-labelledby="dialogHeadingId"
       tabindex="-1"
-      class="dock-sheet pointer-events-auto z-[70] flex flex-col focus:outline-none md:fixed md:inset-x-auto md:bottom-4 md:right-4 md:top-4 md:max-h-[calc(100dvh-2rem)] md:w-[400px] md:rounded-3xl"
+      class="dock-sheet pointer-events-auto z-[65] flex flex-col focus:outline-none md:fixed md:inset-x-auto md:bottom-4 md:right-4 md:top-4 md:max-h-[calc(100dvh-2rem)] md:w-[400px] md:rounded-3xl"
       :style="layerStyle"
     >
       <!-- No drag handle below md any more. A handle promises a draggable sheet
@@ -847,25 +848,14 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
           </span>
         </div>
         <div class="flex shrink-0 items-center gap-1">
-          <button
+          <AppButton
             v-if="messages.length > 0"
-            type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center focus-ring rounded-full text-sand-600 transition hover:bg-sand-100 hover:text-sand-700"
-            title="Clear conversation"
-            aria-label="Clear conversation"
+            look="quiet"
+            icon="lucide:trash-2"
+            label="Clear conversation"
             @click="emit('clear')"
-          >
-            <Icon name="lucide:trash-2" class="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center focus-ring rounded-full text-sand-600 transition hover:bg-sand-100 hover:text-sand-700"
-            title="Close"
-            aria-label="Close"
-            @click="collapse"
-          >
-            <Icon name="lucide:x" class="h-4 w-4" />
-          </button>
+          />
+          <AppButton look="quiet" icon="lucide:x" label="Close" @click="collapse" />
         </div>
       </header>
       <div class="mx-auto mt-2 h-px w-full max-w-[28rem] shrink-0 bg-sand-300/60" />
@@ -894,7 +884,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                 v-for="s in starters"
                 :key="s"
                 type="button"
-                class="dock-chip"
+                class="dock-chip focus-ring"
                 @mousedown.prevent
                 @click="selectStarter(s)"
               >
@@ -959,20 +949,10 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                     Applies to {{ g.dayIds.length }} day{{ g.dayIds.length === 1 ? "" : "s" }}
                   </span>
                   <div class="ml-auto flex items-center gap-2">
-                    <button
-                      type="button"
-                      class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
-                      @click="onDismissGroup(msg, g)"
-                    >
+                    <AppButton look="quiet" @click="onDismissGroup(msg, g)">
                       Dismiss all
-                    </button>
-                    <button
-                      type="button"
-                      class="focus-ring min-h-11 rounded-full bg-cta px-4 text-sm font-medium text-white"
-                      @click="onApplyGroup(msg, g)"
-                    >
-                      Apply all
-                    </button>
+                    </AppButton>
+                    <AppButton look="primary" @click="onApplyGroup(msg, g)"> Apply all </AppButton>
                   </div>
                 </div>
 
@@ -1015,15 +995,14 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
           leave-from-class="opacity-100"
           leave-to-class="opacity-0"
         >
-          <button
+          <AppButton
             v-if="newReplyPending"
-            type="button"
+            icon="lucide:arrow-down"
             class="dock-new-reply"
             @click="scrollToBottom()"
           >
-            <Icon name="lucide:arrow-down" class="h-3.5 w-3.5" />
-            new reply
-          </button>
+            New reply
+          </AppButton>
         </Transition>
       </div>
 
@@ -1051,7 +1030,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
           <button
             v-if="thinkingAvailable"
             type="button"
-            class="dock-chip dock-chip-think"
+            class="dock-chip dock-chip-think focus-ring"
             :class="{ 'dock-chip-think--on': thinking }"
             :aria-pressed="thinking"
             aria-label="Think harder · 3 credits per message"
@@ -1065,7 +1044,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
             :key="qa.label"
             type="button"
             :disabled="loading"
-            class="dock-chip dock-chip-quick"
+            class="dock-chip dock-chip-quick focus-ring"
             @click="fireQuickAction(qa.emit)"
           >
             <Icon :name="qa.icon" class="h-3.5 w-3.5 text-terra-500" />
@@ -1120,16 +1099,13 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
               @blur="onComposerBlur"
               @keydown.enter.exact.prevent="handleSubmit"
             />
-            <button
-              type="button"
+            <AppButton
+              look="primary"
+              :icon="loading ? 'lucide:square' : 'lucide:arrow-up'"
+              :label="loading ? 'Stop' : 'Send'"
               :disabled="!loading && (!input.trim() || limitReached)"
-              class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center focus-ring rounded-full bg-cta text-white transition hover:bg-cta-hover disabled:opacity-40"
-              :title="loading ? 'Stop' : 'Send'"
-              :aria-label="loading ? 'Stop' : 'Send'"
               @click="handleSendClick"
-            >
-              <Icon :name="loading ? 'lucide:square' : 'lucide:arrow-up'" class="h-4 w-4" />
-            </button>
+            />
           </div>
         </BorderBeam>
       </div>
@@ -1531,16 +1507,9 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
 .dock-new-reply {
   position: sticky;
   bottom: 8px;
-  margin: 0 auto;
   display: flex;
-  align-items: center;
-  gap: 4px;
   width: fit-content;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  background: var(--color-sand-900);
-  color: var(--color-sand-50);
-  font-size: 14px;
+  margin: 0 auto;
   box-shadow: 0 6px 18px -6px rgba(28, 24, 16, 0.4);
 }
 

@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import { authClient } from "../lib/auth-client"
 
-const { data: session } = await authClient.useSession(useFetch)
+const route = useRoute()
+const { data: session, error: sessionError } = await authClient.useSession(useFetch)
+
+// A check that fails must not turn the person into "?".
+const lastUser = useState<{ name: string; email: string; image?: string | null } | null>(
+  "last-user",
+  () => null,
+)
+watchEffect(() => {
+  if (session.value?.user) lastUser.value = session.value.user
+})
+const user = computed(() => session.value?.user ?? lastUser.value)
+const recheckSession = () => authClient.$store.notify("$sessionSignal")
 
 const showUserMenu = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
 
 async function logout() {
   try {
@@ -26,6 +39,13 @@ function handleClickOutside(e: MouseEvent) {
 function handleEscape(e: KeyboardEvent) {
   if (e.key === "Escape" && showUserMenu.value) {
     showUserMenu.value = false
+    menuButton.value?.focus()
+  }
+}
+
+function closeWhenFocusLeaves(e: FocusEvent) {
+  if (e.relatedTarget && !menuRef.value?.contains(e.relatedTarget as Node)) {
+    showUserMenu.value = false
   }
 }
 
@@ -41,6 +61,7 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-dvh bg-sand-50">
+    <SkipLink />
     <header class="glass sticky top-0 z-50 border-b border-sand-200/50">
       <nav class="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
         <NuxtLink to="/dashboard" class="flex min-h-11 items-center gap-2">
@@ -49,67 +70,50 @@ onUnmounted(() => {
         </NuxtLink>
         <div class="flex items-center gap-2">
           <NuxtLink
-            to="/dashboard"
-            class="hidden min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 focus-ring sm:inline-flex"
-            active-class="bg-sand-100 text-sand-900"
+            v-for="tab in NAV_TABS"
+            :key="tab.to"
+            :to="tab.to"
+            class="hidden min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition focus-ring sm:inline-flex"
+            :class="
+              isTabActive(tab.to, route.path)
+                ? 'bg-sand-100 text-sand-900'
+                : 'text-sand-600 hover:bg-sand-100 hover:text-sand-800'
+            "
+            :aria-current="isTabActive(tab.to, route.path) ? 'page' : undefined"
           >
-            <Icon name="lucide:map" class="h-4 w-4" />
-            <span>Trips</span>
-          </NuxtLink>
-          <NuxtLink
-            to="/explore"
-            class="hidden min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 focus-ring sm:inline-flex"
-            active-class="bg-sand-100 text-sand-900"
-          >
-            <Icon name="lucide:globe" class="h-4 w-4" />
-            <span>Explore</span>
-          </NuxtLink>
-          <NuxtLink
-            to="/flights"
-            class="hidden min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 focus-ring sm:inline-flex"
-            active-class="bg-sand-100 text-sand-900"
-          >
-            <Icon name="lucide:plane" class="h-4 w-4" />
-            <span>Flights</span>
-          </NuxtLink>
-          <NuxtLink
-            to="/passport"
-            class="hidden min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-sand-500 transition hover:bg-sand-100 hover:text-sand-700 focus-ring sm:inline-flex"
-            active-class="bg-sand-100 text-sand-900"
-          >
-            <Icon name="lucide:stamp" class="h-4 w-4" />
-            <span>Travel history</span>
+            <Icon :name="tab.icon" class="h-4 w-4" />
+            <span>{{ tab.label }}</span>
           </NuxtLink>
           <!-- User pill with dropdown -->
-          <div ref="menuRef" class="relative">
+          <div ref="menuRef" class="relative" @focusout="closeWhenFocusLeaves">
             <button
+              ref="menuButton"
               type="button"
               class="flex min-h-11 items-center gap-2 rounded-full bg-sand-100 px-3 py-1.5 transition hover:bg-sand-200 focus-ring"
-              aria-haspopup="menu"
               :aria-expanded="showUserMenu"
               aria-label="Account menu"
               @click.stop="showUserMenu = !showUserMenu"
             >
               <ClientOnly>
                 <img
-                  v-if="session?.user?.image"
-                  :src="session.user.image"
-                  :alt="session.user.name || ''"
+                  v-if="user?.image"
+                  :src="user.image"
+                  :alt="user.name || ''"
                   class="h-6 w-6 rounded-full object-cover"
                   referrerpolicy="no-referrer"
                 />
                 <div
                   v-else
-                  class="flex h-6 w-6 items-center justify-center rounded-full bg-terra-100 text-xs font-semibold text-terra-700"
+                  class="flex h-6 w-6 items-center justify-center rounded-full bg-terra-100 text-sm font-semibold text-terra-700"
                 >
-                  {{ session?.user?.name?.charAt(0)?.toUpperCase() || "?" }}
+                  {{ user?.name?.charAt(0)?.toUpperCase() || "?" }}
                 </div>
                 <template #fallback>
                   <div class="h-6 w-6 rounded-full bg-sand-200" />
                 </template>
               </ClientOnly>
               <span class="hidden text-sm font-medium text-sand-700 sm:inline">
-                {{ session?.user?.name }}
+                {{ user?.name }}
               </span>
               <Icon
                 name="lucide:chevron-down"
@@ -133,24 +137,21 @@ onUnmounted(() => {
               >
                 <!-- User info -->
                 <div class="px-3 py-2">
-                  <p class="text-sm font-medium text-sand-900">{{ session?.user?.name }}</p>
-                  <p class="text-xs text-sand-500">{{ session?.user?.email }}</p>
+                  <p class="text-sm font-medium text-sand-900">{{ user?.name }}</p>
+                  <p class="text-sm text-sand-500">{{ user?.email }}</p>
+                </div>
+
+                <div v-if="sessionError" class="px-3 pb-2">
+                  <p class="text-sm text-sand-700">Couldn't check your account.</p>
+                  <AppButton class="mt-2" @click="recheckSession">Try again</AppButton>
                 </div>
 
                 <div class="my-1 border-t border-sand-100" />
 
                 <!-- Menu items -->
                 <NuxtLink
-                  to="/dashboard"
-                  class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sand-700 transition hover:bg-sand-50"
-                  @click="showUserMenu = false"
-                >
-                  <Icon name="lucide:layout-dashboard" class="h-4 w-4 text-sand-400" />
-                  Dashboard
-                </NuxtLink>
-                <NuxtLink
                   to="/settings"
-                  class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sand-700 transition hover:bg-sand-50"
+                  class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-sand-700 transition hover:bg-sand-50 focus-ring"
                   @click="showUserMenu = false"
                 >
                   <Icon name="lucide:settings" class="h-4 w-4 text-sand-400" />
@@ -160,7 +161,8 @@ onUnmounted(() => {
                 <div class="my-1 border-t border-sand-100" />
 
                 <button
-                  class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-700 transition hover:bg-red-50"
+                  type="button"
+                  class="focus-ring flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-700 transition hover:bg-red-50"
                   @click="logout"
                 >
                   <Icon name="lucide:log-out" class="h-4 w-4" />
@@ -172,7 +174,11 @@ onUnmounted(() => {
         </div>
       </nav>
     </header>
-    <main class="app-main mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-8">
+    <main
+      id="main"
+      tabindex="-1"
+      class="app-main outline-none mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-8"
+    >
       <slot />
     </main>
     <NavMobile />

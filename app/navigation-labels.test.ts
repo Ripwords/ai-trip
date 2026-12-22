@@ -8,29 +8,26 @@ function source(path: string): string {
 }
 
 /**
- * "Passport" used to name three different things: the /passport travel-history
- * page, the identity documents under Settings › Passports, and the nationality
- * picker on Explore. Only the documents keep the word (U11).
+ * "Passport" used to name three different things: the travel-history page, the
+ * identity documents under Settings, and the nationality picker on the map.
+ * Only the documents keep the word (U11).
  */
 describe("passport naming (U11)", () => {
-  it("labels the /passport nav entry Travel history on desktop and mobile", () => {
-    assert.match(source("./layouts/app.vue"), /to="\/passport"[\s\S]*?<span>Travel history<\/span>/)
-    assert.match(
-      source("./components/Nav/Mobile.vue"),
-      /\{ label: "Travel history", icon: "lucide:stamp", to: "\/passport" \}/,
-    )
+  it("draws both navs from the one list of tabs", () => {
+    for (const nav of ["./layouts/app.vue", "./components/Nav/Mobile.vue"]) {
+      assert.match(source(nav), /v-for="tab in NAV_TABS"/)
+      assert.doesNotMatch(source(nav), /label: "/)
+    }
   })
 
-  it("titles the /passport page Travel history", () => {
-    const page = source("./pages/passport.vue")
-    assert.match(page, /title: "Travel history"/)
-    assert.match(page, /<h1[^>]*>Travel history<\/h1>/)
+  it("calls the page Travels and its second view History", () => {
+    const page = source("./pages/travels.vue")
+    assert.match(page, /<h1[^>]*>Travels<\/h1>/)
+    assert.match(page, /label: "History"/)
     assert.doesNotMatch(page, /Travel Passport|Your passport is empty/)
   })
 
-  it("calls the Explore visa selector Nationality", () => {
-    const explore = source("./pages/explore.vue")
-    assert.match(explore, />Nationality<\/label>/)
-    assert.doesNotMatch(explore, />Your passport</)
+  it("does not call the visa selector a passport", () => {
+    assert.doesNotMatch(source("./pages/travels.vue"), />\s*Your passport\s*</)
   })
 })

@@ -571,7 +571,7 @@ function animateToCentroid(info: CountryInfo) {
         <div v-if="tooltipVisa" class="mt-1">
           <span class="globe-tooltip-visa" :class="tooltipVisa.cls">
             {{ tooltipVisa.label }}
-            <template v-if="tooltipVisa.maxStayDays">({{ tooltipVisa.maxStayDays }}d)</template>
+            <template v-if="tooltipVisa.maxStayDays">({{ tooltipVisa.maxStayDays }} days)</template>
           </span>
         </div>
       </div>
@@ -581,11 +581,11 @@ function animateToCentroid(info: CountryInfo) {
     <div class="absolute right-3 top-3 flex flex-col gap-1.5">
       <button
         type="button"
-        class="globe-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition sm:h-8 sm:w-8 sm:rounded-lg sm:shadow"
+        class="globe-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition"
         aria-label="Switch to 2D map"
         @click="emit('toggleView')"
       >
-        <Icon name="lucide:map" class="h-5 w-5 sm:h-4 sm:w-4" />
+        <Icon name="lucide:map" class="h-5 w-5" />
       </button>
     </div>
 
@@ -602,7 +602,7 @@ function animateToCentroid(info: CountryInfo) {
         <template v-if="wantCount">
           <span class="mx-1 opacity-40">&middot;</span>
           <span class="globe-want-accent text-lg font-bold">{{ wantCount }}</span>
-          wishlist
+          want to go
         </template>
       </p>
     </div>
@@ -628,7 +628,7 @@ function animateToCentroid(info: CountryInfo) {
   color: var(--map-tooltip-text, #f8f4ec);
   border-radius: 10px;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
   box-shadow:
     0 4px 16px rgba(0, 0, 0, 0.25),
@@ -645,21 +645,21 @@ function animateToCentroid(info: CountryInfo) {
 
 .globe-tooltip-name {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: -0.01em;
 }
 
 .globe-tooltip-status {
   margin-top: 2px;
   opacity: 0.6;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .globe-tooltip-visa {
   display: inline-block;
   padding: 2px 7px;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.01em;
 }

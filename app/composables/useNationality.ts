@@ -11,7 +11,8 @@ export function useNationality() {
     nationality.value = profile?.nationality ?? null
   }
 
-  async function save(value: string | null) {
+  /** Resolves to whether it was saved. */
+  async function save(value: string | null): Promise<boolean> {
     loading.value = true
     try {
       await $fetch("/api/user/profile", {
@@ -19,8 +20,10 @@ export function useNationality() {
         body: { nationality: value },
       })
       nationality.value = value
+      return true
     } catch (e: unknown) {
       console.error("Failed to save nationality:", e)
+      return false
     } finally {
       loading.value = false
     }

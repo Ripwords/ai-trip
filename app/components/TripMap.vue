@@ -525,7 +525,7 @@ defineExpose({ centerOnActivity, centerOnPoint })
         @click="cycleMapMode"
       >
         <Icon :name="mapModeIcon" class="h-4 w-4" />
-        <span class="text-xs font-medium">{{ mapModeLabel }}</span>
+        <span class="text-sm font-medium">{{ mapModeLabel }}</span>
       </button>
 
       <template v-if="uniqueTypes.length > 1">
@@ -537,17 +537,17 @@ defineExpose({ centerOnActivity, centerOnPoint })
           @click="filterSheetOpen = !filterSheetOpen"
         >
           <Icon name="lucide:sliders-horizontal" class="h-4 w-4" />
-          <span class="text-xs font-medium">Filters</span>
+          <span class="text-sm font-medium">Filters</span>
         </button>
         <div
           v-if="filterSheetOpen"
-          class="scrollbar-hide flex max-h-[60dvh] w-52 max-w-[75vw] flex-wrap justify-start gap-1 overflow-y-auto rounded-xl border border-sand-200 bg-sand-50/95 p-2 shadow-lg backdrop-blur"
+          class="scrollbar-hide flex max-h-[60dvh] w-60 max-w-[75vw] flex-wrap justify-start gap-1 overflow-y-auto rounded-xl border border-sand-200 bg-sand-50/95 p-2 shadow-lg backdrop-blur"
         >
           <button
             v-for="type in uniqueTypes"
             :key="type"
             type="button"
-            class="map-filter-pill focus-ring inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition"
+            class="map-filter-pill focus-ring inline-flex items-center gap-1.5 min-h-11 rounded-md px-3 text-sm font-medium transition"
             :class="{ 'is-hidden': hiddenTypes.has(type) }"
             :aria-pressed="!hiddenTypes.has(type)"
             :aria-label="`${formatType(type)} places${hiddenTypes.has(type) ? ' (hidden)' : ''}`"

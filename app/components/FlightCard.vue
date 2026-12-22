@@ -28,12 +28,14 @@ interface Flight {
 
 const props = defineProps<{
   flight: Flight
+  /** On the Flights page a flight can be put in a trip; inside a trip it already is. */
   showLinkToTrip?: boolean
   hideVisaBadge?: boolean
 }>()
 
 const emit = defineEmits<{
-  linkTrip: [flightId: string, tripId: string | null]
+  pickTrip: [flightId: string]
+  removeFromTrip: [flightId: string]
   delete: [flightId: string]
 }>()
 
@@ -101,33 +103,28 @@ const flown = computed(() => hasFlown(props.flight))
 const block = computed(() => blockMinutes(props.flight))
 const notes = computed(() => delayNotes(props.flight))
 
+const hasDeparture = computed(() =>
+  Boolean(props.flight.departureAirport || props.flight.departureTime),
+)
+const hasArrival = computed(() => Boolean(props.flight.arrivalAirport || props.flight.arrivalTime))
+const hasBothEnds = computed(() => hasDeparture.value && hasArrival.value)
+
 const arrivalCountry = computed(() => {
   if (!props.flight.arrivalAirport) return null
   return iataToCountry[props.flight.arrivalAirport] ?? null
 })
-
-const showTripPicker = ref(false)
-
-function onTripSelected(tripId: string) {
-  emit("linkTrip", props.flight.id, tripId)
-  showTripPicker.value = false
-}
-
-function unlinkTrip() {
-  emit("linkTrip", props.flight.id, null)
-}
 </script>
 
 <template>
   <div class="rounded-2xl border border-sand-200 bg-white p-5 transition hover:shadow-md">
     <!-- Header: airline logo + name + flight number + status -->
-    <div class="flex items-start justify-between">
-      <div class="flex items-center gap-3">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex min-w-0 items-center gap-3">
         <img
           v-if="airlineLogoUrl"
           :key="airlineLogoUrl"
           :src="airlineLogoUrl"
-          :alt="flight.airline ?? 'Airline'"
+          alt=""
           class="h-8 w-8 shrink-0 rounded-lg object-contain"
           @error="onLogoError"
         />
@@ -137,71 +134,73 @@ function unlinkTrip() {
         >
           <Icon name="lucide:plane" class="h-4 w-4 text-sand-400" />
         </div>
-        <div>
-          <p class="text-sm text-sand-600">
-            {{ flight.airline ?? "Unknown Airline" }}
-          </p>
+        <div class="min-w-0">
+          <p v-if="flight.airline" class="text-sm text-sand-600">{{ flight.airline }}</p>
           <p class="font-display text-lg text-sand-900">
             {{ flight.flightNumber }}
           </p>
         </div>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="statusBadge.color">
+      <div class="-mt-2 flex items-center gap-2">
+        <span
+          class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm font-medium"
+          :class="statusBadge.color"
+        >
           {{ statusBadge.label }}
         </span>
-        <button
-          type="button"
-          class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-sand-400 transition hover:bg-sand-100 hover:text-red-700 focus-ring"
-          aria-label="Delete flight"
+        <AppButton
+          look="quiet"
+          icon="lucide:trash-2"
+          :label="`Delete ${flight.flightNumber}`"
+          class="-mr-2"
           @click="emit('delete', flight.id)"
-        >
-          <Icon name="lucide:trash-2" class="h-4 w-4" />
-        </button>
+        />
       </div>
     </div>
 
-    <!-- Route: departure → arrival -->
-    <div class="mt-4 flex items-center gap-3">
-      <div class="text-center">
-        <p class="font-display text-xl text-sand-900">
-          {{ flight.departureAirport ?? "-" }}
+    <!-- Route: departure → arrival, leaving out whatever isn't known -->
+    <div v-if="hasDeparture || hasArrival" class="mt-4 flex items-center gap-3">
+      <div v-if="hasDeparture">
+        <p v-if="flight.departureAirport" class="font-display text-xl text-sand-900">
+          {{ flight.departureAirport }}
         </p>
-        <p class="text-xs text-sand-600">
+        <p v-if="flight.departureTime" class="text-sm text-sand-600">
+          <span :class="hasBothEnds && 'sr-only'">Leaves&nbsp;</span>
           <NuxtTime
-            v-if="flight.departureTime"
             :datetime="flight.departureTime"
             :time-zone="flight.departureTimeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
-          /><template v-else>--:--</template>
+          />
         </p>
+        <p v-else-if="!hasBothEnds" class="text-sm text-sand-600">Departure</p>
       </div>
-      <div class="flex flex-1 items-center">
+      <div v-if="hasBothEnds" class="flex flex-1 items-center" aria-hidden="true">
         <div class="h-px flex-1 bg-sand-200" />
         <Icon name="lucide:plane" class="mx-2 h-4 w-4 text-sand-400" />
         <div class="h-px flex-1 bg-sand-200" />
       </div>
-      <div class="text-center">
-        <p class="font-display text-xl text-sand-900">
-          {{ flight.arrivalAirport ?? "-" }}
+      <div v-if="hasArrival">
+        <p v-if="flight.arrivalAirport" class="font-display text-xl text-sand-900">
+          {{ flight.arrivalAirport }}
         </p>
-        <p class="text-xs text-sand-600">
+        <p v-if="flight.arrivalTime" class="text-sm text-sand-600">
+          <span :class="hasBothEnds && 'sr-only'">Lands&nbsp;</span>
           <NuxtTime
-            v-if="flight.arrivalTime"
             :datetime="flight.arrivalTime"
             :time-zone="flight.arrivalTimeZone ?? undefined"
             locale="en-US"
             hour="2-digit"
             minute="2-digit"
-          /><template v-else>--:--</template>
+          />
         </p>
+        <p v-else-if="!hasBothEnds" class="text-sm text-sand-600">Arrival</p>
       </div>
     </div>
 
     <!-- Date + terminal/gate + visa -->
-    <div class="mt-4 flex flex-wrap items-center gap-2 text-xs text-sand-600">
+    <div class="mt-4 flex flex-wrap items-center gap-2 text-sm text-sand-600">
       <span
         ><NuxtTime
           :datetime="flight.flightDate + 'T00:00:00Z'"
@@ -218,13 +217,13 @@ function unlinkTrip() {
 
     <!-- What actually happened, once the leg has operated -->
     <div v-if="flown" class="mt-2 space-y-1">
-      <p v-if="block" class="text-xs text-sand-600">
+      <p v-if="block" class="text-sm text-sand-600">
         {{ formatDuration(block.minutes) }} gate to gate
       </p>
       <p
         v-for="note in notes"
         :key="note.label"
-        class="text-xs"
+        class="text-sm"
         :class="note.tone === 'late' ? 'text-amber-700' : 'text-forest-700'"
       >
         {{ note.label }} · scheduled
@@ -239,33 +238,16 @@ function unlinkTrip() {
     </div>
 
     <!-- Trip link -->
-    <div class="mt-3 flex items-center gap-2">
-      <template v-if="flight.trip">
-        <NuxtLink
-          :to="`/trips/${flight.trip.id}`"
-          class="inline-flex items-center gap-1 rounded-full border border-sand-200 bg-white px-2.5 py-1 text-xs font-medium text-sand-700 transition hover:bg-sand-50"
-        >
-          <Icon name="lucide:map-pin" class="h-3 w-3" />
-          {{ flight.trip.destination }}
-        </NuxtLink>
-        <button class="text-xs text-sand-400 hover:text-sand-600" @click="unlinkTrip">
-          Unlink
-        </button>
-      </template>
-      <template v-else-if="showLinkToTrip">
-        <button
-          class="inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-sand-300 px-2.5 text-xs text-sand-700 transition hover:border-sand-400 hover:text-sand-900"
-          @click="showTripPicker = true"
-        >
-          <Icon name="lucide:link" class="h-3 w-3" />
-          Link to trip
-        </button>
-        <TripPickerModal
-          :open="showTripPicker"
-          @select="onTripSelected"
-          @close="showTripPicker = false"
-        />
-      </template>
+    <div v-if="flight.trip" class="mt-3 flex flex-wrap items-center gap-2">
+      <AppButton :to="`/trips/${flight.trip.id}`" icon="lucide:map-pin" class="min-w-0">
+        <span class="truncate">{{ flight.trip.destination }}</span>
+      </AppButton>
+      <AppButton v-if="showLinkToTrip" look="quiet" @click="emit('removeFromTrip', flight.id)">
+        Remove from trip
+      </AppButton>
+    </div>
+    <div v-else-if="showLinkToTrip" class="mt-3">
+      <AppButton icon="lucide:link" @click="emit('pickTrip', flight.id)">Add to trip</AppButton>
     </div>
   </div>
 </template>

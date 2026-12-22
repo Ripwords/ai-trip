@@ -2,13 +2,12 @@
 import { buildPassportRenewals } from "../utils/passport-renewal"
 import type { PassportRenewalTone, RenewalPassport } from "../utils/passport-renewal"
 
-const props = withDefaults(
-  defineProps<{
-    passports: RenewalPassport[] | null | undefined
-    loading?: boolean
-  }>(),
-  { loading: false },
-)
+const props = defineProps<{
+  passports: RenewalPassport[] | null | undefined
+  failed?: boolean
+}>()
+
+const emit = defineEmits<{ retry: [] }>()
 
 const renewals = computed(() => buildPassportRenewals(props.passports))
 
@@ -21,53 +20,55 @@ const TONE_CLASS: Record<PassportRenewalTone, string> = {
 </script>
 
 <template>
-  <section class="rounded-2xl border border-sand-200 bg-white/70 p-5">
-    <div class="mb-3 flex items-baseline justify-between gap-3">
-      <h2 class="font-display text-lg text-sand-900">Passport documents</h2>
-      <NuxtLink to="/settings" class="text-xs font-semibold text-terra-600 hover:text-terra-700">
-        Manage
-      </NuxtLink>
+  <section class="rounded-2xl border border-sand-200 bg-white p-5">
+    <div class="mb-3 flex min-h-11 items-center justify-between gap-3">
+      <h2 class="font-display text-lg text-sand-900">Passports</h2>
+      <AppButton v-if="renewals.length" look="quiet" to="/settings">Manage passports</AppButton>
     </div>
 
-    <div v-if="loading && !renewals.length" class="h-16 animate-pulse rounded-xl bg-sand-100" />
+    <div v-if="failed && !passports" role="alert" class="flex flex-col items-start gap-3">
+      <p class="text-sm text-sand-700">Couldn't load your passports.</p>
+      <AppButton @click="emit('retry')">Try again</AppButton>
+    </div>
 
-    <p v-else-if="!renewals.length" class="text-sm text-sand-500">
-      No passports saved yet.
-      <NuxtLink to="/settings" class="font-semibold text-terra-600 hover:text-terra-700">
-        Add one in settings
-      </NuxtLink>
-      to track expiry and renewal dates.
-    </p>
+    <div v-else-if="!passports" class="h-16 animate-pulse rounded-xl bg-sand-100" />
+
+    <div v-else-if="!renewals.length" class="flex flex-col items-start gap-3">
+      <p class="text-sm text-sand-600">
+        Add your passport to see visa rules and get a reminder before it runs out.
+      </p>
+      <AppButton to="/settings">Add a passport</AppButton>
+    </div>
 
     <ul v-else class="divide-y divide-sand-100">
       <li
         v-for="renewal in renewals"
         :key="renewal.countryCode"
-        class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"
+        class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
       >
         <PassportCover :country-code="renewal.countryCode" :width="44" />
 
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <p class="font-medium text-sand-900">{{ renewal.countryName }}</p>
             <span
               v-if="renewal.isDefault"
-              class="rounded-full bg-sand-100 px-1.5 py-0.5 text-[10px] font-medium text-sand-700"
+              class="rounded-full bg-sand-100 px-2 py-0.5 text-sm font-medium text-sand-700"
             >
               Default
             </span>
           </div>
-          <p class="mt-0.5 text-xs text-sand-500">{{ renewal.detail }}</p>
+          <p class="mt-0.5 text-sm text-sand-600">{{ renewal.detail }}</p>
         </div>
 
-        <dl class="flex items-center gap-5 tabular-nums">
+        <dl
+          v-if="renewal.expiryDate"
+          class="col-start-2 flex items-center gap-5 tabular-nums md:col-start-3"
+        >
           <div>
-            <dt class="text-[10px] font-semibold uppercase tracking-[0.14em] text-sand-500">
-              Expires
-            </dt>
+            <dt class="text-sm text-sand-600">Expires</dt>
             <dd class="mt-0.5 text-sm text-sand-800">
               <NuxtTime
-                v-if="renewal.expiryDate"
                 :datetime="renewal.expiryDate + 'T00:00:00Z'"
                 time-zone="UTC"
                 locale="en-US"
@@ -75,13 +76,10 @@ const TONE_CLASS: Record<PassportRenewalTone, string> = {
                 day="numeric"
                 year="numeric"
               />
-              <span v-else class="text-sand-400">—</span>
             </dd>
           </div>
           <div>
-            <dt class="text-[10px] font-semibold uppercase tracking-[0.14em] text-sand-500">
-              Renew by
-            </dt>
+            <dt class="text-sm text-sand-600">Renew by</dt>
             <dd class="mt-0.5 text-sm text-sand-800">
               <NuxtTime
                 v-if="renewal.recommendedRenewalDate"
@@ -92,13 +90,12 @@ const TONE_CLASS: Record<PassportRenewalTone, string> = {
                 day="numeric"
                 year="numeric"
               />
-              <span v-else class="text-sand-400">—</span>
             </dd>
           </div>
         </dl>
 
         <span
-          class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium"
+          class="col-start-2 justify-self-start rounded-full px-2.5 py-0.5 text-sm font-medium md:col-start-4"
           :class="TONE_CLASS[renewal.tone]"
         >
           {{ renewal.headline }}
