@@ -489,6 +489,8 @@ const placeholder = computed(() => {
 
 function handleSubmit() {
   if (props.loading || !props.input.trim() || limitReached.value) return
+  // Sending means they want to see what comes back, an error included.
+  userScrolledUp.value = false
   emit("submit", props.input.trim())
 }
 
@@ -521,9 +523,17 @@ function scrollToBottom(smooth = true) {
   newReplyPending.value = false
 }
 
+let lastScrollTop = 0
+
 function onListScroll() {
-  if (!listEl.value) return
-  userScrolledUp.value = !isAtBottom()
+  const el = listEl.value
+  if (!el) return
+  // Our own smooth scroll passes through "not at the bottom" on its way down, so
+  // only an upward move counts as the traveler scrolling away.
+  const movedUp = el.scrollTop < lastScrollTop
+  lastScrollTop = el.scrollTop
+  if (isAtBottom()) userScrolledUp.value = false
+  else if (movedUp) userScrolledUp.value = true
   if (!userScrolledUp.value) newReplyPending.value = false
 }
 

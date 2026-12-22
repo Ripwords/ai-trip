@@ -57,6 +57,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Exact proposal cards** — each AI suggestion lists the stops, times or stay it will change, checked against the day as it is now. Stops that have since left the day are marked and skipped, and removing stops warns when comments, votes or linked expenses would be lost
 - **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day
 - **Drag-and-drop reordering** — rearrange activities with automatic travel-time recalculation
+- **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
 - **Ideas bucket** — park places you're considering, promote them into the itinerary when ready
 

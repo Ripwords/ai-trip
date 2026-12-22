@@ -30,7 +30,28 @@ const transportModeOptions: { value: TransportMode; label: string; icon: string 
 const route = useRoute()
 const tripId = route.params.id as string
 
-const { data: trip, status, refresh } = useLazyFetch<TripResponse>(`/api/trips/${tripId}`)
+const { data: loadedTrip, status, refresh } = useLazyFetch<TripResponse>(`/api/trips/${tripId}`)
+
+const { heldIds, hold: holdDelete, undo: undoDelete, flush: flushDelete } = useHeldDelete()
+
+// The trip as the traveler sees it: a stop they just deleted is gone, even while
+// its delete is still held for Undo and even if a refresh returns it.
+const trip = computed({
+  get() {
+    const loaded = loadedTrip.value
+    if (!loaded?.days.some((d) => d.activities.some((a) => heldIds.value.has(a.id)))) return loaded
+    return {
+      ...loaded,
+      days: loaded.days.map((d) => ({
+        ...d,
+        activities: d.activities.filter((a) => !heldIds.value.has(a.id)),
+      })),
+    }
+  },
+  set(value) {
+    loadedTrip.value = value
+  },
+})
 
 const tripDisplayName = computed(() => {
   const t = trip.value
@@ -392,7 +413,12 @@ async function updateTripField(field: string, value: string) {
 }
 
 const { confirm } = useConfirm()
-const { error: toastError, success: toastSuccess, withAction: toastWithAction } = useToast()
+const {
+  error: toastError,
+  success: toastSuccess,
+  withAction: toastWithAction,
+  dismiss: dismissToast,
+} = useToast()
 const { snapshot: snapshotDay, restore: restoreDay } = useDayUndo(tripId)
 
 // Trip flights
@@ -553,6 +579,7 @@ onMounted(() => {
   document.addEventListener("click", closeTransportMenuOnOutsideClick)
   document.addEventListener("keydown", closeTransportMenuOnEscape)
 })
+onBeforeUnmount(() => void flushDelete())
 onUnmounted(() => {
   if (!import.meta.client) return
   document.removeEventListener("click", closeTransportMenuOnOutsideClick)
@@ -955,6 +982,8 @@ async function handleAiSubmit(text: string) {
       thinking: thinkingEnabled.value,
     }
 
+    // The request plugin covers $fetch only; this stream uses fetch directly.
+    await flushDelete()
     const res = await fetch(`/api/trips/${tripId}/discuss`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1537,29 +1566,28 @@ async function handleSaveActivity(data: {
   }
 }
 
-async function handleDeleteActivity(activity: TripActivity) {
-  const ok = await confirm({
-    title: "Delete activity",
-    message: `Remove "${activity.name}" from this day?`,
-    confirmText: "Delete",
-    destructive: true,
+function handleDeleteActivity(activity: TripActivity) {
+  let toastId = -1
+  // Held first: it sends any earlier delete, whose toast then goes away.
+  holdDelete({
+    tripId,
+    activityId: activity.id,
+    onSent: () => dismissToast(toastId),
+    onSettled: () => refresh(),
+    onError: async () => {
+      await refresh()
+      // The server can fail after the row is gone. Only say so if the stop is back.
+      if (allActivities.value.some((a) => a.id === activity.id)) {
+        toastError(`Could not delete ${activity.name}. It's back on your plan.`)
+      }
+    },
   })
-  if (!ok) return
-
-  const affectedDayId = findDayForActivity(activity.id)
-
-  try {
-    await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, {
-      method: "DELETE",
-    })
-    if (affectedDayId) {
-      await recomputeSegments(affectedDayId)
-    }
-    await refresh()
-  } catch (e: unknown) {
-    console.error("Failed to delete activity:", e)
-    toastError("Could not delete the activity. Please try again.")
-  }
+  toastId = toastWithAction(
+    `Deleted ${activity.name}.`,
+    { label: "Undo", onClick: () => undoDelete(activity.id) },
+    "success",
+    UNDO_MS,
+  )
 }
 
 function handleActivityClick(activity: TripActivity) {
