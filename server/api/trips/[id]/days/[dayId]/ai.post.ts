@@ -36,6 +36,7 @@ import {
   normalizeSuggestedTime,
   clampDurationMinutes,
 } from "../../../../../lib/normalize-ai-output"
+import { additionsOnly, fillMessage, planFill } from "../../../../../lib/fill-slots"
 
 const aiBodySchema = z.object({
   prompt: z.string().min(1).max(2000),
@@ -162,6 +163,8 @@ export default defineEventHandler(async (event) => {
         success: true,
         skipped: true,
         added: 0,
+        addedIds: [],
+        skippedNames: [],
         removed: 0,
         updated: 0,
         optimized: false,
@@ -400,6 +403,12 @@ export default defineEventHandler(async (event) => {
     await chargeExtraAiCredits(session.user.id, creditsCharged - 1, usageMonth)
     extraChargeApplied = true
 
+    // The traveler's own stops are theirs. On a day that already has some, Fill
+    // adds around them and touches nothing else. An empty day has nothing to
+    // protect, so its new stops still get the full schedule pass below.
+    const additive = intent === "fill_gaps" && day.activities.length > 0
+    if (additive) result = additionsOnly(result)
+
     // The AI picked a hotel Google could not resolve, so nothing is saved
     // (see accommodationOutcome). Only the accommodation intent sets a hotel,
     // and the hotel is all it does, so the request delivered nothing billable:
@@ -423,6 +432,8 @@ export default defineEventHandler(async (event) => {
     let enrichmentFailures = 0
     /** Names Google could not resolve — surfaced so the traveler knows what was dropped. */
     let unlocatedNames: string[] = []
+    let skippedNames: string[] = []
+    const addedIds: string[] = []
 
     // Handle removals
     if (result.removals.length > 0) {
@@ -539,8 +550,29 @@ export default defineEventHandler(async (event) => {
               ),
             )
 
-            await db.insert(activities).values(
-              located.map((activity, index) => ({
+            const plan = additive
+              ? planFill({
+                  date: day.date,
+                  existing: currentActivities,
+                  suggestions: located.map((a) => ({
+                    name: a.name,
+                    suggestedTime: a.suggestedTime,
+                    estimatedDurationMinutes: clampDurationMinutes(a.estimatedDurationMinutes),
+                    lat: a.lat,
+                    lng: a.lng,
+                    openingHours: a.openingHours,
+                  })),
+                })
+              : null
+            const slotFor = new Map(plan?.inserts.map((i) => [i.index, i.suggestedTime]))
+            const positionFor = new Map(
+              plan?.order.map((o, i) => ["id" in o ? o.id : o.insert, i] as const),
+            )
+            skippedNames = plan?.skippedNames ?? []
+
+            const rows = located.flatMap((activity, index) => {
+              if (plan && !slotFor.has(index)) return []
+              return {
                 itineraryDayId: dayId,
                 name: activity.name,
                 placeId: activity.placeId,
@@ -553,16 +585,36 @@ export default defineEventHandler(async (event) => {
                 priceLevel: activity.priceLevel,
                 openingHours: activity.openingHours,
                 photos: activity.photos,
-                suggestedTime: normalizeSuggestedTime(activity.suggestedTime),
+                suggestedTime: slotFor.get(index) ?? normalizeSuggestedTime(activity.suggestedTime),
                 estimatedDurationMinutes:
                   clampDurationMinutes(activity.estimatedDurationMinutes) ??
                   activity.estimatedDurationMinutes,
                 costEstimate: guardedCosts[index] ?? null,
                 tags: activity.tags,
-                sortOrder: maxSort + 1 + index,
-              })),
-            )
-            addedCount = located.length
+                sortOrder: positionFor.get(index) ?? maxSort + 1 + index,
+              }
+            })
+
+            if (rows.length > 0) {
+              await db.transaction(async (tx) => {
+                const inserted = await tx
+                  .insert(activities)
+                  .values(rows)
+                  .returning({ id: activities.id })
+                addedIds.push(...inserted.map((a) => a.id))
+                // Shift positions to make room. Relative order, times and every
+                // other field of the existing stops stay exactly as they were.
+                for (const a of plan ? currentActivities : []) {
+                  const position = positionFor.get(a.id)
+                  if (position === undefined || position === a.sortOrder) continue
+                  await tx
+                    .update(activities)
+                    .set({ sortOrder: position })
+                    .where(eq(activities.id, a.id))
+                }
+              })
+            }
+            addedCount = addedIds.length
           }
           unlocatedNames = unlocated.map((a) => a.name)
         } catch (e: unknown) {
@@ -602,6 +654,9 @@ export default defineEventHandler(async (event) => {
         }
       }
     }
+
+    const nothingFit = additive && addedCount === 0
+    if (nothingFit) await refundOnce(usageMonth)
 
     // Handle accommodation booking. One transaction with `reconcileTripStays`,
     // exactly like the accommodation routes and the set-accommodation apply:
@@ -765,6 +820,8 @@ export default defineEventHandler(async (event) => {
       success: true,
       skipped: false,
       added: addedCount,
+      addedIds,
+      skippedNames,
       removed: removedCount,
       updated: updatedCount,
       optimized,
@@ -773,8 +830,9 @@ export default defineEventHandler(async (event) => {
       intent: result.intent,
       // Name what was dropped. Silently returning a smaller number than the AI
       // suggested reads as the model under-delivering rather than Google failing.
-      message:
-        unlocatedNames.length > 0
+      message: additive
+        ? fillMessage({ date: day.date, added: addedCount, skippedNames, unlocatedNames })
+        : unlocatedNames.length > 0
           ? `${result.message} · couldn't locate ${unlocatedNames.length} (${unlocatedNames.join(", ")})`
           : result.message,
     }

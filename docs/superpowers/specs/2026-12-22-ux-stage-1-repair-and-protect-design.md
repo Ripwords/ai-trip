@@ -68,13 +68,13 @@ Within stage 1, the choice that matters is how to undo a delete:
 label comes from `fixButtonLabel` in `ItineraryReviewPanel.vue`, separately. Replace both with one
 mapping from finding to label and action, so they cannot disagree.
 
-| Finding | Button | Action |
-|---|---|---|
-| `missing-start-point` | Set accommodation | Go to that day in Itinerary and open the stay editor |
-| `missing-accommodation-coordinates` | Set accommodation | Go to the day that owns the stay and open its editor |
-| `missing-lunch`, `missing-dinner` | Add lunch, Add dinner | Open Add activity on that day |
-| Any other finding with an activity | Edit activity | Open the first activity's editor |
-| Anything else | Go to day | Go to that day in Itinerary |
+| Finding                             | Button                | Action                                               |
+| ----------------------------------- | --------------------- | ---------------------------------------------------- |
+| `missing-start-point`               | Set accommodation     | Go to that day in Itinerary and open the stay editor |
+| `missing-accommodation-coordinates` | Set accommodation     | Go to the day that owns the stay and open its editor |
+| `missing-lunch`, `missing-dinner`   | Add lunch, Add dinner | Open Add activity on that day                        |
+| Any other finding with an activity  | Edit activity         | Open the first activity's editor                     |
+| Anything else                       | Go to day             | Go to that day in Itinerary                          |
 
 A day can start from the previous night's stay. When that stay is the one missing coordinates, the
 finding must say which day owns it, so the button never invites a hotel for the wrong night.
@@ -165,14 +165,14 @@ Other people on the trip see the stop until the delete is sent.
 A card's headline and list are built from its payload and the current day. The model's `summary`
 appears only as "Why".
 
-| Kind | Headline | List |
-|---|---|---|
-| Add | Add 2 stops to Day 1 | Name and time of each |
-| Remove | Remove Ueno Park from Day 1 | Name and time of each |
-| Reschedule | Change 2 times on Day 1 | Name, old time to new time, and duration if it changes |
-| Reorder | Reorder Day 1 | New order. "Times stay the same" |
+| Kind           | Headline                       | List                                                                                                                                              |
+| -------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add            | Add 2 stops to Day 1           | Name and time of each                                                                                                                             |
+| Remove         | Remove Ueno Park from Day 1    | Name and time of each                                                                                                                             |
+| Reschedule     | Change 2 times on Day 1        | Name, old time to new time, and duration if it changes                                                                                            |
+| Reorder        | Reorder Day 1                  | New order. "Times stay the same"                                                                                                                  |
 | Optimize route | Reorder Day 1 and update times | New order, and new times when the payload has them. With an order but no times, "Times stay the same". With neither, "Times will be recalculated" |
-| Stay | Set stay for Day 1 | Old stay to new stay |
+| Stay           | Set stay for Day 1             | Old stay to new stay                                                                                                                              |
 
 ```
 Remove Ueno Park from Day 1
