@@ -23,7 +23,7 @@ How each part of the app works. For setup, architecture and the API, see the [de
 - **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
 - **Saved for later** — places you save while searching wait in one folded line on the trip. Open it to add a place to the day you're viewing, or pick another day. Adding and deleting both offer **Undo**.
-- **Stays** — each day shows where you sleep that night. Press **Set stay** and pick a hotel: it covers every night from that day until the next one that already has a stay, leaving out the day you go home, and − and + change the number. **Edit** opens the whole stay, so you can shorten it, change hotel or remove one night or all of them. If a longer stay would replace another hotel, the form names it before you save. Every change offers **Undo**
+- **Stays** — the card at the top of each day shows the flights you take or land on that day, in order and in the airport's local time, then where you sleep that night. Press **Set stay** and pick a hotel: it covers every night from that day until the next one that already has a stay, leaving out the day you go home, and − and + change the number. **Edit** opens the whole stay, so you can shorten it, change hotel or remove one night or all of them. If a longer stay would replace another hotel, the form names it before you save. Every change offers **Undo**
 
 ## Collaboration
 

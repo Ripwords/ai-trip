@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import type { PlaceResult } from "~/composables/usePlaceSearch"
+import type { FlightInfo } from "~/utils/day-flights"
 import type { StayDay, StayFields } from "~/utils/stay-nights"
-
-interface FlightInfo {
-  flightNumber: string
-  time: string | null
-  /** The airport's IANA zone; null shows the viewer's zone. */
-  timeZone: string | null
-  airport: string | null
-}
 
 const props = defineProps<{
   tripId: string
@@ -27,14 +20,12 @@ const emit = defineEmits<{
   editing: [open: boolean]
 }>()
 
+const TILE =
+  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sand-200 text-sand-800"
+
 const { withAction, error: toastError } = useToast()
 
-/** A same-day hop leaves before it lands, so list its takeoff first. */
-const departsFirst = computed(() => {
-  const leave = props.departureFlight?.time
-  const land = props.arrivalFlight?.time
-  return !!leave && !!land && Date.parse(leave) < Date.parse(land)
-})
+const flights = computed(() => dayFlights(props.arrivalFlight, props.departureFlight))
 
 const sortedDays = computed(() => props.days.toSorted((a, b) => a.dayNumber - b.dayNumber))
 const day = computed(() => props.days.find((d) => d.id === props.dayId))
@@ -241,49 +232,76 @@ defineExpose({ openEditor })
 </script>
 
 <template>
-  <section aria-label="Stay">
-    <div v-if="!isEditing" class="flex items-center gap-3">
-      <Icon name="lucide:bed-double" class="h-4 w-4 shrink-0 text-ocean-600" />
-      <div class="min-w-0 flex-1">
-        <template v-if="stay">
-          <button
-            v-if="stay.accommodationLat != null && stay.accommodationLng != null"
-            type="button"
-            class="hidden max-w-full truncate rounded text-left text-sm font-medium text-sand-900 hover:underline focus-ring lg:block"
-            @click="showOnMap"
-          >
-            {{ stay.accommodationName }}
-          </button>
-          <a
-            :href="mapsUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="block truncate rounded py-1 text-sm font-medium text-sand-900 hover:underline focus-ring"
-            :class="{ 'lg:hidden': stay.accommodationLat != null && stay.accommodationLng != null }"
-          >
-            {{ stay.accommodationName }}
-            <Icon name="lucide:external-link" class="ml-1 inline h-3.5 w-3.5 align-[-2px]" />
-            <span class="sr-only">(opens Google Maps)</span>
-          </a>
-          <p v-if="run.length > 1" class="text-sm text-sand-600">
-            Night {{ run.indexOf(dayId) + 1 }} of {{ run.length }}
-          </p>
-        </template>
-        <p v-else class="text-sm text-sand-600">
-          <template v-if="previousStayName"
-            >No stay tonight. Last night: {{ previousStayName }}</template
-          >
-          <template v-else>No stay set for tonight</template>
-        </p>
+  <section aria-label="Stay and flights" class="space-y-3">
+    <div
+      v-if="flights.length || !isEditing"
+      class="divide-y divide-sand-200 rounded-2xl border border-sand-200 bg-white"
+    >
+      <div
+        v-for="flight in flights"
+        :key="flight.kind"
+        class="flex min-h-16 items-center gap-3 px-4 py-2.5"
+      >
+        <span :class="TILE"><Icon :name="flight.icon" class="h-5 w-5" /></span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-base font-semibold text-sand-900">{{ flight.title }}</p>
+          <p class="text-sm text-sand-700">Flight {{ flight.flightNumber }}</p>
+        </div>
+        <NuxtTime
+          v-if="flight.time"
+          :datetime="flight.time"
+          :time-zone="flight.timeZone ?? undefined"
+          locale="en-US"
+          hour="numeric"
+          minute="2-digit"
+          class="shrink-0 text-base font-semibold whitespace-nowrap text-sand-900 tabular-nums"
+        />
       </div>
-      <AppButton ref="opener" look="quiet" class="shrink-0" @click="openEditor">
-        {{ stay ? "Edit" : "Set stay" }}
-        <span class="sr-only">{{ stay ? "stay" : "" }}</span>
-      </AppButton>
+      <div v-if="!isEditing" class="flex min-h-16 items-center gap-3 px-4 py-2.5">
+        <span :class="TILE"><Icon name="lucide:bed-double" class="h-5 w-5" /></span>
+        <div class="min-w-0 flex-1">
+          <template v-if="stay">
+            <button
+              v-if="stay.accommodationLat != null && stay.accommodationLng != null"
+              type="button"
+              class="hidden max-w-full truncate rounded text-left text-base font-semibold text-sand-900 hover:underline focus-ring lg:block"
+              @click="showOnMap"
+            >
+              {{ stay.accommodationName }}
+            </button>
+            <a
+              :href="mapsUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block truncate rounded text-base font-semibold text-sand-900 hover:underline focus-ring"
+              :class="{
+                'lg:hidden': stay.accommodationLat != null && stay.accommodationLng != null,
+              }"
+            >
+              {{ stay.accommodationName }}
+              <Icon name="lucide:external-link" class="ml-1 inline h-3.5 w-3.5 align-[-2px]" />
+              <span class="sr-only">(opens Google Maps)</span>
+            </a>
+            <p v-if="run.length > 1" class="text-sm text-sand-700">
+              Night {{ run.indexOf(dayId) + 1 }} of {{ run.length }}
+            </p>
+          </template>
+          <p v-else class="text-sm text-sand-700">
+            <template v-if="previousStayName"
+              >No stay tonight. Last night: {{ previousStayName }}</template
+            >
+            <template v-else>No stay set for tonight</template>
+          </p>
+        </div>
+        <AppButton ref="opener" look="quiet" class="-mr-4 shrink-0" @click="openEditor">
+          {{ stay ? "Edit" : "Set stay" }}
+          <span class="sr-only">{{ stay ? "stay" : "" }}</span>
+        </AppButton>
+      </div>
     </div>
 
     <div
-      v-else
+      v-if="isEditing"
       ref="editor"
       class="scroll-mt-24 space-y-3 rounded-2xl border border-sand-200 bg-white p-4"
       @keydown.esc="onEscape"
@@ -382,49 +400,6 @@ defineExpose({ openEditor })
         </div>
       </template>
       <p v-if="problem" role="alert" class="text-sm text-red-700">{{ problem }}</p>
-    </div>
-
-    <div v-if="arrivalFlight || departureFlight" class="flex flex-col">
-      <p v-if="arrivalFlight" class="mt-1.5 text-sm text-sand-600">
-        <Icon name="lucide:plane-landing" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Arriving on
-        <span class="font-medium text-sand-800">{{ arrivalFlight.flightNumber }}</span>
-        <template v-if="arrivalFlight.time">
-          at
-          <NuxtTime
-            :datetime="arrivalFlight.time"
-            :time-zone="arrivalFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="arrivalFlight.airport"> · {{ arrivalFlight.airport }}</template>
-      </p>
-      <p
-        v-if="departureFlight"
-        class="mt-1.5 text-sm text-sand-600"
-        :class="{ 'order-first': departsFirst }"
-      >
-        <Icon name="lucide:plane-takeoff" class="mr-1 inline h-3 w-3 align-[-2px]" />
-        Departing on
-        <span class="font-medium text-sand-800">{{ departureFlight.flightNumber }}</span>
-        <template v-if="departureFlight.time">
-          at
-          <NuxtTime
-            :datetime="departureFlight.time"
-            :time-zone="departureFlight.timeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-            :hour12="false"
-            class="tabular-nums"
-          />
-        </template>
-        <template v-if="departureFlight.airport"> · {{ departureFlight.airport }}</template>
-      </p>
     </div>
   </section>
 </template>
