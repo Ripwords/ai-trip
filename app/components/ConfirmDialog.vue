@@ -37,25 +37,10 @@ useBodyScrollLock(isOpen)
             {{ options.message }}
           </p>
           <div class="mt-5 flex justify-end gap-3">
-            <button
-              type="button"
-              class="min-h-11 rounded-lg border border-sand-300 px-4 py-2 text-sm font-medium text-sand-700 transition hover:bg-sand-50 focus-ring active:bg-sand-100"
-              @click="handleCancel"
-            >
-              {{ options.cancelText || "Cancel" }}
-            </button>
-            <button
-              type="button"
-              class="min-h-11 rounded-lg px-4 py-2 text-sm font-medium text-white transition focus-ring"
-              :class="
-                options.destructive
-                  ? 'bg-red-600 hover:bg-red-800 active:bg-red-900'
-                  : 'bg-cta hover:bg-cta-hover active:bg-cta-hover'
-              "
-              @click="handleConfirm"
-            >
+            <AppButton @click="handleCancel">{{ options.cancelText || "Cancel" }}</AppButton>
+            <AppButton :look="options.destructive ? 'danger' : 'primary'" @click="handleConfirm">
               {{ options.confirmText || "Confirm" }}
-            </button>
+            </AppButton>
           </div>
         </div>
       </div>
