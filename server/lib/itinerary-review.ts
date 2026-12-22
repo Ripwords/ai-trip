@@ -1,4 +1,4 @@
-import { farFromAnchor } from "../utils/geo"
+import { farFromAnchor, haversineKm, type LatLng } from "../utils/geo"
 import { parseOpeningWindow } from "../utils/schedule"
 import type { TripPreferences } from "../db/schema/trips"
 
@@ -17,6 +17,7 @@ export interface ReviewableActivity {
   tags?: string[] | null
   /** Google opening-hours lines, e.g. "Monday: 7:00 AM – 5:30 PM". */
   openingHours?: string[] | null
+  placeId?: string | null
 }
 
 export interface ReviewableTravelSegment {
@@ -90,6 +91,7 @@ export interface ItineraryReviewFinding {
     | "evening-activity-far-from-stay"
     | "pace-mismatch"
     | "backtracking-route"
+    | "duplicate-place"
     | "closed-on-date"
     | "interest-mismatch"
     | "energy-imbalance"
@@ -100,6 +102,8 @@ export interface ItineraryReviewFinding {
   dayId: string
   dayNumber: number
   activityIds?: string[]
+  /** The day that owns the stay, for findings about where a day starts. */
+  stayDayId?: string
   proposal?: Proposal
 }
 
@@ -186,6 +190,10 @@ const DEPARTURE_CUTOFF_MINUTES = 180
 // sleeps that night — otherwise it forces a long out-and-back after dark.
 const EVENING_START_MINUTES = 18 * 60
 const FAR_FROM_STAY_KM = 12
+// Straight lines are only a rough guide to travel, so a small saving is noise.
+const BACKTRACKING_MIN_STOPS = 4
+const BACKTRACKING_MIN_KM = 2
+const BACKTRACKING_MIN_SHARE = 0.3
 // Transfer-time conflict: ignore a couple minutes of slack; warn on a real
 // overrun; escalate to critical when you'd arrive well after the next start.
 const TRANSFER_GRACE_MINUTES = 3
@@ -249,6 +257,108 @@ function addAccommodationDistanceFindings(
   })
 }
 
+/** One finding per place, on the last checked day that has it. */
+function addDuplicatePlaceFindings(
+  checkedDays: ReviewableDay[],
+  allDays: ReviewableDay[],
+  findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
+) {
+  const visits = new Map<string, { day: ReviewableDay; activity: ReviewableActivity }[]>()
+  for (const day of allDays) {
+    for (const activity of day.activities) {
+      if (!activity.placeId || activity.type === "hotel" || activity.type === "transport") continue
+      visits.set(activity.placeId, [...(visits.get(activity.placeId) ?? []), { day, activity }])
+    }
+  }
+  const checked = new Set(checkedDays.map((day) => day.id))
+  for (const place of visits.values()) {
+    const owner = place.findLast(({ day }) => checked.has(day.id))
+    if (place.length < 2 || !owner) continue
+    const counts = new Map<number, number>()
+    for (const { day } of place) counts.set(day.dayNumber, (counts.get(day.dayNumber) ?? 0) + 1)
+    const where = [...counts].map(([dayNumber, count]) =>
+      count === 1
+        ? `Day ${dayNumber}`
+        : `Day ${dayNumber} ${count === 2 ? "twice" : `${count} times`}`,
+    )
+    addFinding(findings, {
+      code: "duplicate-place",
+      severity: "warning",
+      title: "Same place more than once",
+      message: `${owner.activity.name} is on ${where.join(" and ")}.`,
+      recommendation: "Keep the visit that fits best, or leave both if you meant to go again.",
+      dayId: owner.day.id,
+      dayNumber: owner.day.dayNumber,
+      activityIds: place.map(({ activity }) => activity.id),
+    })
+  }
+}
+
+type RoutePoint = LatLng & { fixed: boolean }
+
+const pathKm = (points: LatLng[]) =>
+  points.slice(1).reduce((km, point, i) => km + haversineKm(points[i]!, point), 0)
+
+/** Repeatedly turns round the stretch that saves most, never moving a fixed point. */
+function untangle(route: RoutePoint[]): RoutePoint[] {
+  let best = route
+  let bestKm = pathKm(route)
+  for (let improved = true; improved;) {
+    improved = false
+    for (let from = 0; from < best.length - 1; from++) {
+      for (let to = from + 1; to < best.length; to++) {
+        const stretch = best.slice(from, to + 1)
+        if (stretch.some((point) => point.fixed)) continue
+        const candidate = [...best.slice(0, from), ...stretch.toReversed(), ...best.slice(to + 1)]
+        const km = pathKm(candidate)
+        if (km < bestKm - 0.001) {
+          best = candidate
+          bestKm = km
+          improved = true
+        }
+      }
+    }
+  }
+  return best
+}
+
+function addBacktrackingFinding(
+  day: ReviewableDay,
+  allDays: ReviewableDay[],
+  findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
+) {
+  const stops: RoutePoint[] = day.activities
+    .toSorted((a, b) => a.sortOrder - b.sortOrder)
+    .flatMap((a) =>
+      a.lat == null || a.lng == null
+        ? []
+        : [{ lat: a.lat, lng: a.lng, fixed: a.type === "transport" || a.type === "hotel" }],
+    )
+  if (stops.length < BACKTRACKING_MIN_STOPS) return
+
+  const previousDay = allDays.findLast((d) => d.dayNumber < day.dayNumber)
+  const start = previousDay ? effectiveAccommodation(previousDay, allDays) : null
+  const end = effectiveAccommodation(day, allDays)
+  if (!start) stops[0]!.fixed = true
+  const route = [
+    ...(start ? [{ lat: start.lat, lng: start.lng, fixed: true }] : []),
+    ...stops,
+    ...(end ? [{ lat: end.lat, lng: end.lng, fixed: true }] : []),
+  ]
+  const km = pathKm(route)
+  const savedKm = km - pathKm(untangle(route))
+  if (savedKm < BACKTRACKING_MIN_KM || savedKm < km * BACKTRACKING_MIN_SHARE) return
+  addFinding(findings, {
+    code: "backtracking-route",
+    severity: "suggestion",
+    title: "This day may double back",
+    message: `Another order may save about ${Math.round(savedKm)} km, measured in straight lines.`,
+    recommendation: "Try a different order if the times allow it.",
+    dayId: day.id,
+    dayNumber: day.dayNumber,
+  })
+}
+
 export function reviewItinerary(
   trip: ReviewableTrip,
   options: ItineraryReviewOptions,
@@ -269,7 +379,9 @@ export function reviewItinerary(
       lastTripDate: allDays[allDays.length - 1]?.date,
     })
     addAccommodationDistanceFindings(day, allDays, findings)
+    addBacktrackingFinding(day, allDays, findings)
   }
+  addDuplicatePlaceFindings(days, allDays, findings)
 
   return {
     scope: options.scope,
@@ -285,6 +397,12 @@ export function reviewItinerary(
       suggestion: findings.suggestion.length,
     },
   }
+}
+
+/** Every finding on the whole trip as one list. */
+export function allFindings(trip: ReviewableTrip): ItineraryReviewFinding[] {
+  const { findings } = reviewItinerary(trip, { scope: "trip" })
+  return [...findings.critical, ...findings.warning, ...findings.suggestion]
 }
 
 function selectDays(days: ReviewableDay[], options: ItineraryReviewOptions): ReviewableDay[] {
@@ -443,12 +561,11 @@ function addDayLevelFindings(
   findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
   previousDay?: ReviewableDay,
 ) {
-  const startName = previousDay?.accommodationName ?? day.accommodationName
-  const startAddress = previousDay?.accommodationAddress ?? day.accommodationAddress
-  const startLat = previousDay?.accommodationLat ?? day.accommodationLat
-  const startLng = previousDay?.accommodationLng ?? day.accommodationLng
+  // The day starts from last night's stay, or its own when there was none. Name and
+  // coordinates must come from the same stay, or one hotel's pin hides another's gap.
+  const stayDay = [previousDay, day].find((d) => d?.accommodationName || d?.accommodationAddress)
 
-  if (!startName && !startAddress) {
+  if (!stayDay) {
     addFinding(findings, {
       code: "missing-start-point",
       severity: "warning",
@@ -462,19 +579,20 @@ function addDayLevelFindings(
     return
   }
 
-  if (!hasCoordinates(startLat, startLng)) {
+  if (!hasCoordinates(stayDay.accommodationLat, stayDay.accommodationLng)) {
     addFinding(findings, {
       code: "missing-accommodation-coordinates",
       severity: "warning",
       title: "Start point is missing coordinates",
       message:
-        previousDay?.accommodationName && !day.accommodationName
-          ? `Day ${day.dayNumber} starts from Day ${previousDay.dayNumber}'s accommodation, but it is missing map coordinates.`
+        stayDay.id !== day.id
+          ? `Day ${day.dayNumber} starts from Day ${stayDay.dayNumber}'s accommodation, but it is missing map coordinates.`
           : `Day ${day.dayNumber}'s accommodation is missing map coordinates.`,
       recommendation:
         "Choose a mapped accommodation place so the itinerary can calculate routes reliably.",
       dayId: day.id,
       dayNumber: day.dayNumber,
+      stayDayId: stayDay.id,
     })
   }
 }

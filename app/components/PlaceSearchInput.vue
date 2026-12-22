@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import type { PlaceResult } from "~/composables/usePlaceSearch"
 
-defineProps<{
+const props = defineProps<{
   placeholder?: string
+  /** Matches near here rank first. */
+  near?: { lat: number; lng: number } | null
 }>()
 
 const emit = defineEmits<{
   select: [place: PlaceResult]
 }>()
 
-const { query, results, isSearching } = usePlaceSearch()
+const { query, results, status, retry } = usePlaceSearch(() => props.near ?? null)
 const showDropdown = ref(false)
 const wrapper = ref<HTMLElement | null>(null)
+const input = ref<HTMLInputElement | null>(null)
 const listboxId = "place-search-listbox"
 
 function handleSelect(place: PlaceResult) {
@@ -23,7 +26,7 @@ function handleSelect(place: PlaceResult) {
 }
 
 const { activeIndex, onKeydown, reset } = useListboxNav({
-  itemCount: computed(() => (showDropdown.value ? results.value.length : 0)),
+  itemCount: () => (showDropdown.value ? results.value.length : 0),
   onSelect: (index) => {
     const place = results.value[index]
     if (place) handleSelect(place)
@@ -50,6 +53,8 @@ onUnmounted(() => {
 watch(results, (val) => {
   if (val.length > 0) showDropdown.value = true
 })
+
+defineExpose({ focus: () => input.value?.focus() })
 </script>
 
 <template>
@@ -60,6 +65,7 @@ watch(results, (val) => {
         class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sand-400 peer-focus:text-terra-500"
       />
       <input
+        ref="input"
         v-model="query"
         type="text"
         role="combobox"
@@ -74,10 +80,28 @@ watch(results, (val) => {
         @keydown="onKeydown"
       />
       <Icon
-        v-if="isSearching"
+        v-if="status === 'searching'"
         name="lucide:loader"
         class="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-sand-400"
       />
+    </div>
+
+    <div
+      v-if="status === 'failed' || (status === 'done' && !results.length)"
+      role="status"
+      class="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-sand-600"
+    >
+      <template v-if="status === 'failed'">
+        The search didn't work.
+        <button
+          type="button"
+          class="min-h-11 rounded-lg px-2 font-medium text-sand-800 underline focus-ring"
+          @click="retry"
+        >
+          Try again
+        </button>
+      </template>
+      <template v-else>No match for "{{ query.trim() }}".</template>
     </div>
 
     <div
@@ -100,7 +124,7 @@ watch(results, (val) => {
         <Icon name="lucide:map-pin" class="mt-0.5 h-4 w-4 shrink-0 text-sand-400" />
         <div class="min-w-0">
           <p class="text-sm font-medium text-sand-900 truncate">{{ place.name }}</p>
-          <p v-if="place.formattedAddress" class="text-xs text-sand-500 truncate">
+          <p v-if="place.formattedAddress" class="text-sm text-sand-600 truncate">
             {{ place.formattedAddress }}
           </p>
         </div>

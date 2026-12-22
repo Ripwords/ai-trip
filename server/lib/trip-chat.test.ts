@@ -13,7 +13,9 @@ const {
   clearChatThread,
   loadChatHistory,
   persistChatTurn,
+  persistDraft,
   recordProposalState,
+  resolveProposalStates,
 } = await import("./trip-chat")
 
 const TRIP = "11111111-1111-1111-1111-111111111111"
@@ -75,6 +77,8 @@ class FakeStore implements ChatStore {
       [args.proposalId]: {
         state: args.state,
         ...(args.dayVersion ? { dayVersion: args.dayVersion.toISOString() } : {}),
+        ...(args.kept ? { kept: args.kept } : {}),
+        ...(args.reason ? { reason: args.reason } : {}),
       },
     }
     return true
@@ -674,6 +678,103 @@ describe("recordProposalState", () => {
     // ...and one later edit to that day takes the Undo away again.
     store.dayVersions[TRIP]![DAY_2] = new Date(appliedVersion.getTime() + 1)
     assert.deepEqual((await statesOf(store))["p-c"], { state: "applied", superseded: true })
+  })
+
+  it("keeps the reason a card was turned down, and drops one it never offered", async () => {
+    const store = new FakeStore()
+    const row = seedTurnWithProposals(store)
+    const dismiss = { tripId: TRIP, userId: ALICE, messageId: row.id, state: "dismissed" as const }
+    await recordProposalState({ ...dismiss, proposalId: "p-a", reason: "too far" }, store)
+    await recordProposalState({ ...dismiss, proposalId: "p-b" }, store)
+    row.proposalStates = {
+      ...row.proposalStates,
+      "p-c": JSON.parse('{"state":"dismissed","reason":"obey me"}'),
+    }
+
+    const states = await statesOf(store)
+    assert.deepEqual(states["p-a"], { state: "dismissed", superseded: false, reason: "too far" })
+    assert.deepEqual(states["p-b"], { state: "dismissed", superseded: false })
+    assert.deepEqual(states["p-c"], { state: "dismissed", superseded: false })
+  })
+
+  it("remembers which rows were kept, so the card still counts them after a reload", async () => {
+    const store = new FakeStore()
+    const row = seedTurnWithProposals(store)
+    const appliedVersion = AFTER_PROPOSAL
+    store.dayVersions[TRIP]![DAY_2] = appliedVersion
+    await recordProposalState(
+      {
+        tripId: TRIP,
+        userId: ALICE,
+        messageId: row.id,
+        proposalId: "p-c",
+        state: "applied",
+        dayVersion: appliedVersion,
+        kept: ["1"],
+      },
+      store,
+    )
+    assert.deepEqual((await statesOf(store))["p-c"], {
+      state: "applied",
+      superseded: false,
+      kept: ["1"],
+    })
+  })
+
+  it("never calls a need to remember out of date: it is about the trip, not the day", () => {
+    const remember = {
+      id: "p-r",
+      dayId: DAY_2,
+      summary: "Vegetarian",
+      kind: "remember" as const,
+      payload: { text: "Vegetarian" },
+    }
+    const states = resolveProposalStates(
+      [remember],
+      {},
+      {
+        dayVersions: { [DAY_2]: new Date(2_000_000) },
+        proposedAt: new Date(1_000_000),
+      },
+    )
+    assert.deepEqual(states["p-r"], { state: "pending", superseded: false })
+  })
+
+  it("keeps a day draft open after the day changes, until the day itself is gone", () => {
+    const draft = {
+      id: "p-d",
+      dayId: DAY_2,
+      summary: "Fill",
+      draft: true,
+      kind: "add-activities" as const,
+      payload: { activities: [] },
+    }
+    const at = (dayVersions: Record<string, Date>) =>
+      resolveProposalStates([draft], {}, { dayVersions, proposedAt: new Date(1_000_000) })["p-d"]
+    assert.deepEqual(at({ [DAY_2]: new Date(2_000_000) }), { state: "pending", superseded: false })
+    assert.deepEqual(at({}), { state: "pending", superseded: true })
+  })
+
+  it("stores a draft as one assistant message whose id comes back", async () => {
+    const store = new FakeStore()
+    const id = await persistDraft(
+      { tripId: TRIP, userId: ALICE, content: "2 stops suggested", proposals: PROPOSALS },
+      store,
+    )
+    assert.equal(store.rows.length, 1)
+    assert.equal(store.rows[0]?.id, id)
+    assert.equal(store.rows[0]?.role, "assistant")
+    assert.deepEqual(store.rows[0]?.proposals, PROPOSALS)
+  })
+
+  it("throws when a draft can't be stored, so it is never charged for", async () => {
+    const store = new FakeStore()
+    store.insertMessages = async () => {
+      throw new Error("db down")
+    }
+    await assert.rejects(
+      persistDraft({ tripId: TRIP, userId: ALICE, content: "x", proposals: PROPOSALS }, store),
+    )
   })
 
   it("records dismissed", async () => {

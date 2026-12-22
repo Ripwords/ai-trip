@@ -51,13 +51,26 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 
 ### Trip planning
 
+- **Quick start** — pick a country and dates, then press **Create trip**. Name, budget, pace, travellers, currency and travel style are folded under **Preferences (optional)** and can be set later. If something is missing, the form says what and takes you to it
 - **Intent-based AI planning** — natural language commands are classified into structured operations (add, remove, modify, reschedule, optimize, fill gaps, accommodation) rather than free-form chat
 - **Google Maps enrichment** — every activity carries verified coordinates, ratings, price level, and opening hours. Place photos are switched off to avoid Google Places Photo billing; activities show a placeholder icon instead
-- **Streaming discuss mode** — talk through a plan with the AI and accept proposals individually, with live SSE streaming
-- **Trip-level generation** — **Generate whole trip** (the main button on an empty itinerary, or the AI dock chip) plans every day in one pass; then refine day by day
-- **Drag-and-drop reordering** — rearrange activities with automatic travel-time recalculation
+- **Ask about a day** — **Ask about Day 2** opens the AI panel on the day you are viewing (**Ask** on a phone). It answers questions and puts changes on cards. Nothing in your plan changes until you press the button on a card. **Think harder** costs 3 AI credits instead of 1. If the AI has no card to back up what it says, a line under the reply tells you nothing has changed
+- **Must respect** — a line in the trip's settings, also under **Preferences** when creating a trip, for things every suggestion has to follow, such as "Vegetarian, no stairs, kids in bed by 8". Say one in the chat and the AI offers a **Remember for this trip?** card. When the AI can't confirm that a place fits, it says so
+- **Pin a stop** — **Pin** in a stop's ⋯ menu keeps the AI from moving, retiming, replacing or removing it. You can still change it yourself. **Unpin** is in the same menu
+- **Exact proposal cards** — each AI suggestion lists the stops, times or stay it will change, checked against the day as it is now. Stops that have since left the day are marked and skipped, and removing stops warns when comments, votes or linked expenses would be lost Untick the lines you don't want before applying. **Not this…** dismisses a card and can take a reason (too far, too expensive, doesn't suit us), which the AI uses for its next idea. When it makes a better version of a card you haven't applied, the older one is marked as replaced
+- **Trip-level generation** — **Let AI draft the trip** (beside **Add a place** on an empty itinerary) or **Generate whole trip** in the AI panel works in two steps. First it writes an outline: a theme for each empty day, which you can reword or untick (1 AI credit). Then **Draft 3 days** drafts the ticked days one at a time (1 credit each; the cost is shown beside the button). **Cancel** stops after the day in progress and keeps what is drafted. Drafts are not part of the plan until you add them: **Review days** steps through them, **Keep all** adds them together with one **Undo all**, and **Try again** redoes a day that failed. Days waiting on a draft have a ring in the day strip. Viewers don't see any of this
+- **Fill the gaps** — suggests stops for the open times of one day as a draft on that day. Untick what you don't want, then **Add** or **Discard**; both can be undone, and undoing **Add** puts the draft back on the day so you can change your ticks. Drafts waiting for an answer stay however long the chat gets, and **Clear** says how many days would lose theirs. A fill where nothing fits uses no credit. Places already in the trip, and places that regular opening hours show closed that weekday, are left out. Public holidays are not checked
+- **Itinerary review** — the plan is checked for timing, travel, opening hours, meals and missing details each time it changes, for free. A stop with a problem says so in one line underneath, such as "Closed on Mondays". **Suggest a fix** opens the AI panel and asks about that stop (1 AI credit); **Hide** puts the line away on this device until that day changes. The **Review** tab lists everything by day, with a missing or unmapped stay said once for the whole trip. Each finding's button does the fix it names: opens the stay editor on the right day, opens **Add a place**, opens the stop to edit, or goes to the day. Below the free results, **Ask AI to look deeper** (1 AI credit) comments on pace, routes and interests, and says when the plan has changed since. Viewers see the same findings without the buttons that change the plan
+- **Day view** — the strip at the top shows every day by weekday and date, with a dot on days that have stops. Under it are the day's stop count, hours and overlaps. Once a day has two stops, the travel mode used between them and **Directions**, which opens the whole day in Google Maps, sit there too. On a phone, **List** and **Map** switch between the plan and the map; tapping a marker returns to that stop in the list. On a wide screen the two sit side by side. **Add to** the day stays in reach at the bottom, and **Add a note** sits below the stops. Viewers see the same day without the editing controls
+- **Add a place** — search by name and add a result to the day in one press, or **Save for later** to keep it off the plan for now. If it isn't on Google Maps, **Add your own stop** takes a name, type, start time and length. Tapping outside a form, or pressing Esc, asks before discarding what you typed
+- **Edit a stop** — press its time to change just the time, or **Edit** in its ⋯ menu for everything. On a phone, tapping the stop opens the same form. **Move up** and **Move down** in the ⋯ menu change the order without dragging
+- **Move to another day** — in a stop's ⋯ menu, and as the day choice when editing a stop. Comments, votes and linked expenses go with it, and the message offers **Undo**
+- **Drag-and-drop reordering** — dragging a stop saves the new order and leaves your times alone. If the times end up out of order, the message offers **Update times**, which can be undone
+- **Undo for AI changes** — an applied suggestion can be undone from its card, even after a reload, in the tab where you applied it. If the day has changed since, Undo is refused with a message so your later edits stay
+- **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
-- **Ideas bucket** — park places you're considering, promote them into the itinerary when ready
+- **Saved for later** — places you save while searching wait in one folded line on the trip. Open it to add a place to the day you're viewing, or pick another day. Adding and deleting both offer **Undo**.
+- **Stays** — each day shows where you sleep that night. Press **Set stay** and pick a hotel: it covers every night from that day until the next one that already has a stay, leaving out the day you go home, and − and + change the number. **Edit** opens the whole stay, so you can shorten it, change hotel or remove one night or all of them. If a longer stay would replace another hotel, the form names it before you save. Every change offers **Undo**
 
 ### Collaboration
 
@@ -66,7 +79,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Inline comments** — a **Comments** button under each activity on group trips opens its thread; viewers can comment too
 - **Participant tracking** — mark who is attending what, from **Assign people** in an activity card's actions menu (the ⋯ button, which also holds Edit and Delete)
 - **Audit trail** — every trip mutation logged with actor, action, and metadata
-- **Shareable links** — the owner opens the share button on a trip and picks **Share for 30 days** or **Share until I revoke it**; the link is copied to the clipboard. The share menu shows when a 30-day link expires (or that it lasts until revoked), and once a link lapses the trip shows as not shared so the owner can create a fresh one. The shared page at `/shared/<token>` shows days and places only, never hotels, notes, costs or bookings. Shared trip and recap pages carry `noindex`, so they are reachable by link only and never appear in search results
+- **Shareable links** — the owner opens the share button on a trip and picks **Share for 30 days** or **Share until I revoke it**; the link is copied to the clipboard. If the browser blocks copying, the share menu shows the link to copy by hand. The share menu shows when a 30-day link expires (or that it lasts until revoked), and once a link lapses the trip shows as not shared so the owner can create a fresh one. The shared page at `/shared/<token>` shows days and places only, never hotels, notes, costs or bookings. Shared trip and recap pages carry `noindex`, so they are reachable by link only and never appear in search results
 - **Copy a shared trip** — anyone with a live share link can press **Copy this trip** (signed-out visitors sign in first and return to the page) and pick their first day. They get their own editable trip with every day and place shifted to start on that date. Notes, real spend, cost estimates, hotels, bookings, members and expenses stay with the original. The copy says "Copied from a shared trip" under its title and never names the owner; copies count toward the 50-trip limit
 
 ### Travel documents
@@ -74,7 +87,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Passport manager** — AES-256-GCM encrypted at rest, with expiry and recommended-renewal dates
 - **Visa checker** — requirement lookup by passport nationality and destination
 - **Flight tracking** — add a flight by number and date on the Flights page, or on a trip's Flights tab to link it to that trip; a flight number that flies several legs (AK179 is KIX → TPE → KUL) asks which leg you are on, suggesting the one that continues from your previous flight and noting which flight it lines up with; AeroDataBox integration with scheduled and actual times kept apart, status, gate and actual times that refresh on their own from 48h before departure until the flight has landed, departure and arrival times shown in each airport's local time (the zone the airline reports, else a built-in airport table, else your browser's), each trip day's stay card lists the flight you land on and the one you leave on that day in time order (the flight home shows only its departure), layovers measured booked versus real, gate-to-gate block time and delays on flights that have flown, Flighty CSV import
-- **Reservations** — hotels, restaurants, car rentals, and other bookings with encrypted confirmation numbers. Flights are not a booking type: add them through Flight tracking (older flight bookings still show and stay editable)
+- **Reservations** — hotels, restaurants, car rentals, and other bookings with encrypted confirmation numbers. Setting a stay adds its booking for you. Removing the stay removes that booking too, unless you added details to it, in which case it stays in Bookings. Flights are not a booking type: add them through Flight tracking (older flight bookings still show and stay editable)
 - **Packing checklists** — reusable templates with categories; delete your own templates from the Load template picker
 
 ### Money
@@ -90,6 +103,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Interactive maps** — day-by-day route rendering
 - **3D globe** — visited countries and flight paths (Three.js via TresJS)
 - **Scratch map** — travel history with layover-aware country detection
+- **Explore a country** — tap a country on the map or the globe to mark it visited, layover or want to visit, or to get visa details. It opens as a side panel on desktop and a bottom sheet on phones; tapping another country on desktop switches the panel
 - **Travel history** — flights, distance, and countries, filterable by year: the six most recent years as chips, older years under More years
 - **Year in travel** — a recap of any year with a trip or a flown flight, opened from the **Your <year> in travel** card on Travel history (and a link on the dashboard in December and January). It counts trips you own or edit (not ones you only view), countries, flights, km flown, days away, laps of the Earth and your longest flight. Countries come from those trips, from flights that land abroad (not your passport country, and not connections where you leave again within 24 hours), and from countries marked visited with a date in that year. The current year shows as "so far" and counts nights only up to today. **Save image** downloads a 1080×1920 story picture without sharing anything. **Share link** publishes a frozen copy at `/r/<token>` with a link-preview image; it shows totals, flags and the name you choose, never dates, airports or trip names. **Update shared recap** refreshes the copy behind the same link; **Stop sharing** deletes it, and sharing again gives a new link
 - **Dashboard summary** — next trip or flight countdown, with flights, countries, and distance travelled
@@ -308,7 +322,7 @@ The planner enforces schedules a human could actually walk:
 
 ### Rate limits
 
-Each user gets **100 AI credits per month**, metered atomically. The trip page stays quiet about usage until 10 or fewer credits remain, then shows a short notice in the AI dock; the full count is under **Settings → AI credits**. Streaming turns are billed per step and settled non-idempotently at the end of the stream.
+Each user gets **100 AI credits per month**, metered atomically. The trip page stays quiet about usage until 10 or fewer credits remain, then shows a short notice in the AI panel; the full count is under **Settings → AI credits**. Streaming turns are billed per step and settled non-idempotently at the end of the stream.
 
 ## API Reference
 
@@ -336,13 +350,18 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 
 ### Activities
 
-| Method     | Endpoint                                         | Description        |
-| ---------- | ------------------------------------------------ | ------------------ |
-| `POST`     | `/api/trips/:id/activities`                      | Add an activity    |
-| `PUT`      | `/api/trips/:id/activities/:activityId`          | Update an activity |
-| `DELETE`   | `/api/trips/:id/activities`                      | Remove an activity |
-| `POST`     | `/api/trips/:id/activities/:activityId/vote`     | Vote               |
-| `GET/POST` | `/api/trips/:id/activities/:activityId/comments` | Comments           |
+| Method     | Endpoint                                         | Description                |
+| ---------- | ------------------------------------------------ | -------------------------- |
+| `POST`     | `/api/trips/:id/activities`                      | Add an activity            |
+| `PUT`      | `/api/trips/:id/activities/:activityId`          | Update an activity         |
+| `DELETE`   | `/api/trips/:id/activities/:activityId`          | Remove an activity         |
+| `POST`     | `/api/trips/:id/activities/:activityId/move`     | Move to another day        |
+| `GET`      | `/api/trips/:id/activities/removal-impact`       | What a removal would lose  |
+| `POST`     | `/api/trips/:id/activities/:activityId/vote`     | Vote                       |
+| `GET/POST` | `/api/trips/:id/ideas`                           | Saved for later            |
+| `DELETE`   | `/api/trips/:id/ideas/:ideaId`                   | Remove a saved place       |
+| `POST`     | `/api/trips/:id/ideas/:ideaId/promote`           | Add a saved place to a day |
+| `GET/POST` | `/api/trips/:id/activities/:activityId/comments` | Comments                   |
 
 ### Members
 

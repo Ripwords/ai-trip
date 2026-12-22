@@ -27,7 +27,9 @@ function handleKeydown(e: KeyboardEvent) {
 
 function handleClickOutside(e: MouseEvent) {
   if (!props.country) return
-  const target = e.target as Node
+  const target = e.target as Element
+  // A country on the map: its own click switches the panel, so don't close first.
+  if (target.closest?.("[data-cid]")) return
   // Guard: if neither panel has mounted yet (DOM not flushed after v-if toggle), bail
   if (!panelRef.value && !mobileSheetRef.value) return
   if (panelRef.value?.contains(target) || mobileSheetRef.value?.contains(target)) return
@@ -70,7 +72,7 @@ function handleSetType(type: VisitType) {
       role="dialog"
       aria-modal="true"
       :aria-labelledby="desktopHeadingId"
-      class="absolute inset-y-0 right-0 z-10 hidden w-full max-w-sm flex-col border-l border-sand-200 bg-white shadow-xl [@media(min-width:640px)and(min-height:560px)]:flex"
+      class="absolute inset-y-0 right-0 z-10 hidden w-full max-w-sm flex-col border-l border-sand-200 bg-white shadow-xl [@media(min-width:640px)_and_(min-height:560px)]:flex"
     >
       <!-- Header -->
       <div class="flex items-center justify-between border-b border-sand-200 px-5 py-4">
@@ -176,7 +178,7 @@ function handleSetType(type: VisitType) {
             class="flex w-full items-center gap-3 rounded-xl border border-sand-200 px-4 py-3 text-left text-sand-700 transition hover:border-sand-300 hover:bg-sand-50"
             @click="emit('checkVisa', country)"
           >
-            <Icon name="lucide:sparkles" class="h-5 w-5 shrink-0 text-ocean-500" />
+            <Icon name="lucide:file-text" class="h-5 w-5 shrink-0 text-ocean-500" />
             <div>
               <p class="font-medium">Get visa details</p>
               <p class="text-xs opacity-70">AI-powered summary of requirements</p>
@@ -202,7 +204,7 @@ function handleSetType(type: VisitType) {
       role="dialog"
       aria-modal="true"
       :aria-labelledby="mobileHeadingId"
-      class="fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-2xl border-t border-sand-200 bg-white shadow-2xl [@media(min-width:640px)and(min-height:560px)]:hidden"
+      class="fixed inset-x-0 bottom-0 z-[70] flex flex-col rounded-t-2xl border-t border-sand-200 bg-white pb-[env(safe-area-inset-bottom,0px)] shadow-2xl [@media(min-width:640px)_and_(min-height:560px)]:hidden"
       style="max-height: 60dvh"
     >
       <!-- Header -->
@@ -290,7 +292,7 @@ function handleSetType(type: VisitType) {
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-sand-200 px-4 py-3 text-sm font-medium text-sand-700 transition hover:bg-sand-50"
           @click="emit('checkVisa', country)"
         >
-          <Icon name="lucide:sparkles" class="h-4 w-4 text-ocean-500" />
+          <Icon name="lucide:file-text" class="h-4 w-4 text-ocean-500" />
           Get visa details
         </button>
       </div>
@@ -308,7 +310,7 @@ function handleSetType(type: VisitType) {
   >
     <div
       v-if="country"
-      class="fixed inset-0 z-40 bg-black/20 [@media(min-width:640px)and(min-height:560px)]:hidden"
+      class="fixed inset-0 z-[60] bg-black/20 [@media(min-width:640px)_and_(min-height:560px)]:hidden"
       @click="emit('close')"
     />
   </Transition>

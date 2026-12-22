@@ -1,4 +1,4 @@
-import { and, eq, isNull, isNotNull, or, lt, sql } from "drizzle-orm"
+import { and, eq, isNull, isNotNull, ne, or, lt, sql } from "drizzle-orm"
 import { db } from "../../../../../db"
 import { trips, itineraryDays, activities } from "../../../../../db/schema"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
@@ -43,6 +43,7 @@ export default defineEventHandler(async (event) => {
     where: and(
       eq(activities.itineraryDayId, dayId),
       or(isNull(activities.lat), isNull(activities.lng)),
+      or(isNull(activities.source), ne(activities.source, "user")),
       or(isNull(activities.lastEnrichAttempt), lt(activities.lastEnrichAttempt, cooldownCutoff)),
     ),
   })

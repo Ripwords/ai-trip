@@ -1,205 +1,320 @@
-import { ref } from "vue"
+import { computed, getCurrentScope, onScopeDispose, ref } from "vue"
 import type {
   GenerationRunStartResponse,
   GenerationRunStateResponse,
 } from "#shared/utils/generation-run-contract"
-import { planGenerationRun } from "../utils/generation-plan"
+import type { Proposal } from "#shared/utils/discuss-sse"
+import {
+  draftedText,
+  outlineOffer,
+  type DayOutcome,
+  type DayResult,
+  type EarlyStop,
+  type OutlineOffer,
+} from "../utils/generation-plan"
+import { isOutOfCredits, rateLimitWaitMs } from "../utils/rate-limit"
 import { buildDayPromptFromOutline, type OutlineDayEntry } from "../utils/outline-prompt"
 
-type DayWithActivities = {
-  id: string
-  dayNumber: number
-  activities: { id: string }[]
-}
-
 const GENERIC_PROMPT = "Plan this day with a good mix of activities, food, and sightseeing"
-const OUTLINE_FALLBACK_NOTICE =
-  "Couldn't plan the trip as a whole — filling each day without trip-level planning."
+const NO_OUTLINE_NOTICE =
+  "Couldn't plan the trip as a whole, so the days have no themes yet. Type your own, or leave them blank."
+
+const MAX_WAITS_PER_DAY = 2
+const WAIT_STEP_MS = 500
 
 function statusOf(e: unknown): number | undefined {
   if (typeof e === "object" && e !== null && "statusCode" in e) {
-    const code = (e as { statusCode?: unknown }).statusCode
-    if (typeof code === "number") return code
+    return typeof e.statusCode === "number" ? e.statusCode : undefined
   }
   return undefined
 }
 
-export function useGenerateFullItinerary(tripId: string) {
-  const { confirm } = useConfirm()
+export interface ArrivedDraft {
+  proposal: Proposal
+  messageId: string
+  message: string
+}
 
-  const running = ref(false)
-  const currentDayIndex = ref(0)
-  const totalDays = ref(0)
-  const currentDayLabel = ref("")
+export interface DayDraftResponse {
+  message: string
+  proposal: Proposal | null
+  messageId: string | null
+  skipped?: boolean
+}
+
+export interface OutlineRow {
+  dayId: string
+  dayNumber: number
+  theme: string
+  ticked: boolean
+  /** What the AI planned. Used only while `theme` is still the AI's own. */
+  entry: OutlineDayEntry | null
+}
+
+/** `gone`: the draft was already added or discarded, so there is nothing to keep. */
+export type KeepResult = "kept" | "failed" | "gone"
+
+export function useGenerateFullItinerary(
+  tripId: string,
+  options: {
+    onDraft: (draft: ArrivedDraft) => void
+    keepDraft: (dayId: string) => Promise<KeepResult>
+    wait?: (ms: number) => Promise<void>
+  },
+) {
+  const wait = options.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)))
+  const phase = ref<"idle" | "outline" | "drafting" | "done">("idle")
+  const sheetOpen = ref(false)
+  const loading = ref(false)
+  const offer = ref<OutlineOffer>("buy")
   const errorMessage = ref("")
   const noticeMessage = ref("")
-  /** Credits this run has billed so far, updated as the loop advances. */
-  const creditsSpent = ref(0)
-  /** Credits left this month, decremented alongside `creditsSpent`. */
   const creditsRemaining = ref<number | undefined>(undefined)
-  /** Days a previous, interrupted run still has left. Zero when there is none. */
-  const resumableDays = ref(0)
+  const rows = ref<OutlineRow[]>([])
 
-  async function generateDay(dayId: string, prompt: string, runId: string): Promise<void> {
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/ai`, {
-      method: "POST",
-      body: { prompt, intent: "fill_gaps", runId },
-    })
-  }
+  const targets = ref<OutlineRow[]>([])
+  const currentIndex = ref(0)
+  const cancelling = ref(false)
+  /** Waiting for the server's burst limit, with nothing being drafted. */
+  const pausing = ref(false)
+  const stop = ref<EarlyStop | null>(null)
+  const outcomes = ref<DayOutcome[]>([])
 
-  /**
-   * Free look at the trip's live run. Called before the confirm dialog so the
-   * traveler is quoted the price of RESUMING (N) rather than of starting over
-   * (N+1) — and on page load, so a reopened tab can offer to pick up.
-   */
-  async function loadRunState(): Promise<GenerationRunStateResponse | null> {
-    try {
-      const state = await $fetch<GenerationRunStateResponse>(`/api/trips/${tripId}/generation-run`)
-      resumableDays.value = state.run?.remaining.length ?? 0
-      creditsRemaining.value = state.aiUsage.remaining
-      return state
-    } catch {
-      // A run peek must never block generation; fall back to starting fresh.
-      resumableDays.value = 0
-      return null
-    }
-  }
+  let runId = ""
+  let avoidRepeats: string[] = []
+  let retrying = false
 
-  /** Abandon the live run so the next generate starts from a fresh plan. */
-  async function discardRun(): Promise<void> {
-    try {
-      await $fetch(`/api/trips/${tripId}/generation-run`, { method: "DELETE" })
-    } finally {
-      resumableDays.value = 0
-    }
-  }
+  const doneText = computed(() => draftedText(outcomes.value, stop.value))
+  const retryable = computed(() => {
+    const ids = new Set(
+      outcomes.value
+        .filter((o) => o.result === "failed" || o.result === "bad-theme")
+        .map((o) => o.dayId),
+    )
+    return rows.value.filter((row) => ids.has(row.dayId))
+  })
+  const canRetry = computed(() => stop.value !== "out-of-credits" && retryable.value.length > 0)
 
-  async function run(days: DayWithActivities[], aiRemaining?: number): Promise<boolean> {
-    const emptyDayCount = days.filter((d) => d.activities.length === 0).length
-
-    // Costs nothing, so it happens before the confirm: resuming reuses a plan
-    // that has already been paid for, and quoting N+1 for it would be a lie.
-    const state = await loadRunState()
-    const resumable = state?.run && state.run.remaining.length > 0 ? state.run : null
-    const dayCount = resumable ? resumable.remaining.length : emptyDayCount
-    const remainingCredits = state?.aiUsage.remaining ?? aiRemaining
-
-    const plan = planGenerationRun(dayCount, remainingCredits, {
-      outlineAlreadyPaid: Boolean(resumable),
-    })
-    if (plan.mode === "none") return false
-    if (!(await confirm(plan.confirm))) return false
-
-    running.value = true
+  /** A free look first, so the price is known before anything is bought. */
+  async function open(emptyDayIds: string[]): Promise<void> {
+    if (phase.value === "drafting") return
+    sheetOpen.value = true
+    if (loading.value) return
+    retrying = false
     errorMessage.value = ""
     noticeMessage.value = ""
-    currentDayIndex.value = 0
-    currentDayLabel.value = ""
-    // Set from the plan up front so progress UI never renders "Day 1 of 0"
-    // while the run request (which can take several seconds while the outline
-    // is generated) is in flight.
-    totalDays.value = plan.dayCount
-
+    phase.value = "idle"
+    loading.value = true
+    let outlinePaid = false
     try {
-      // One call starts a run or picks up the trip's existing one. The server
-      // decides which, and charges the outline credit at most once per run.
-      let started: GenerationRunStartResponse
-      try {
-        started = await $fetch<GenerationRunStartResponse>(`/api/trips/${tripId}/generation-run`, {
-          method: "POST",
-          // `generic` means the traveler can't afford the plan on top of the
-          // days, so don't buy one.
-          body: { skipOutline: plan.mode === "generic" },
-        })
-      } catch (e) {
-        errorMessage.value =
-          statusOf(e) === 429
-            ? "You're out of AI prompts this month."
-            : "Couldn't start generation. Please try again."
-        return false
-      }
-
-      creditsSpent.value = started.summary.creditsCharged
-      creditsRemaining.value = started.aiUsage.remaining
-      if (plan.mode === "outline" && !started.outline) {
-        noticeMessage.value = OUTLINE_FALLBACK_NOTICE
-      }
-
-      const outlineByDayId = new Map<string, OutlineDayEntry>(
-        (started.outline?.days ?? []).map((d) => [d.dayId, d]),
-      )
-      const avoidRepeats = started.outline?.avoidRepeats ?? []
-
-      // Sequential and in day order on purpose — NOT merely to be gentle on
-      // quota. Each day persists before the next starts, and the day AI's
-      // cross-day dedup reads what came before; generating in parallel would
-      // let two days pick the same restaurant. The server returns `remaining`
-      // already sorted by day number.
-      const targets = started.remaining.slice(0, plan.dayCount)
-      totalDays.value = targets.length
-      const failed: number[] = []
-
-      for (let i = 0; i < targets.length; i++) {
-        const day = targets[i]!
-        const entry = outlineByDayId.get(day.dayId)
-        currentDayIndex.value = i
-        currentDayLabel.value = entry
-          ? `Day ${day.dayNumber} — ${entry.theme}`
-          : `Day ${day.dayNumber}`
-
-        const prompt = entry ? buildDayPromptFromOutline(entry, avoidRepeats) : GENERIC_PROMPT
-        try {
-          await generateDay(day.dayId, prompt, started.runId)
-          creditsSpent.value += 1
-          if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
-        } catch (e) {
-          const status = statusOf(e)
-          // 409: another tab holds this day. Not a failure of ours — leaving it
-          // out of `failed` keeps it available to the next resume.
-          if (status === 409) continue
-          // A 400 means the outline-derived prompt tripped the server's prompt
-          // sanitizer — retry the day once with the plain prompt. The day's
-          // claim was already released as failed, so the retry re-claims it.
-          if (status === 400 && prompt !== GENERIC_PROMPT) {
-            try {
-              await generateDay(day.dayId, GENERIC_PROMPT, started.runId)
-              creditsSpent.value += 1
-              if (creditsRemaining.value !== undefined) creditsRemaining.value -= 1
-              continue
-            } catch {
-              failed.push(day.dayNumber)
-              continue
-            }
-          }
-          failed.push(day.dayNumber)
-        }
-      }
-
-      if (failed.length > 0) {
-        const dayList = failed.join(", ")
-        errorMessage.value = `Generated ${targets.length - failed.length} of ${targets.length} days. Day ${dayList} failed — press Generate again to retry just those days; you won't be charged for the days that worked.`
-      }
-
-      currentDayLabel.value = ""
-      await loadRunState()
-      return true
+      const state = await $fetch<GenerationRunStateResponse>(`/api/trips/${tripId}/generation-run`)
+      creditsRemaining.value = state.aiUsage.remaining
+      outlinePaid = (state.run?.remaining.length ?? 0) > 0
+    } catch {
+      // The look is only for the price; starting still works without it.
     } finally {
-      running.value = false
+      loading.value = false
+    }
+    offer.value = outlineOffer(emptyDayIds.length, creditsRemaining.value, outlinePaid)
+    if (offer.value === "reuse" || offer.value === "skip") await start()
+  }
+
+  function close(): void {
+    sheetOpen.value = false
+    if (phase.value === "outline" || phase.value === "idle") {
+      phase.value = outcomes.value.length > 0 ? "done" : "idle"
     }
   }
 
+  /** Get the outline: bought, reused or left out, as `offer` says. */
+  async function start(): Promise<void> {
+    if (loading.value) return
+    loading.value = true
+    errorMessage.value = ""
+    noticeMessage.value = ""
+    try {
+      const started = await $fetch<GenerationRunStartResponse>(
+        `/api/trips/${tripId}/generation-run`,
+        { method: "POST", body: { skipOutline: offer.value === "skip" } },
+      )
+      rows.value = buildRows(started)
+      runId = started.runId
+      avoidRepeats = started.outline?.avoidRepeats ?? []
+      creditsRemaining.value = started.aiUsage.remaining
+      if (offer.value === "buy" && !started.outline) noticeMessage.value = NO_OUTLINE_NOTICE
+      offer.value = "reuse"
+      if (sheetOpen.value) phase.value = "outline"
+    } catch (e) {
+      if (isOutOfCredits(e)) offer.value = "no-credits"
+      else if (statusOf(e) === 429)
+        errorMessage.value = "Too many tries at once. Wait a minute, then try again."
+      else errorMessage.value = "Couldn't write the outline. Try again."
+    } finally {
+      loading.value = false
+    }
+  }
+
+  function buildRows(started: GenerationRunStartResponse): OutlineRow[] {
+    const entries = new Map((started.outline?.days ?? []).map((day) => [day.dayId, day]))
+    const sameOutline = started.runId === runId
+    const before = new Map(sameOutline ? rows.value.map((row) => [row.dayId, row]) : [])
+    return started.remaining.map(({ dayId, dayNumber }, i) => {
+      const entry = entries.get(dayId) ?? null
+      const edited = before.get(dayId)
+      return {
+        dayId,
+        dayNumber,
+        entry,
+        theme: edited?.theme ?? entry?.theme ?? "",
+        ticked: edited?.ticked ?? i < started.aiUsage.remaining,
+      }
+    })
+  }
+
+  function promptFor(row: OutlineRow): string {
+    const theme = row.theme.trim()
+    if (!theme) return GENERIC_PROMPT
+    if (row.entry && theme === row.entry.theme.trim()) {
+      return buildDayPromptFromOutline(row.entry, avoidRepeats)
+    }
+    const { dayId, dayNumber } = row
+    // The AI's area, stops and guidance belonged to the theme the user replaced.
+    return buildDayPromptFromOutline(
+      { dayId, dayNumber, theme, focusArea: "", mustInclude: [], guidance: "" },
+      avoidRepeats,
+    )
+  }
+
+  async function requestDay(row: OutlineRow, prompt: string): Promise<DayResult> {
+    const { proposal, messageId, message, skipped } = await $fetch<DayDraftResponse>(
+      `/api/trips/${tripId}/days/${row.dayId}/ai`,
+      { method: "POST", body: { prompt, intent: "fill_gaps", runId } },
+    )
+    if (skipped) return "already"
+    // Nothing fit, so the server gave the credit back.
+    if (!proposal || !messageId) return "nothing-fits"
+    if (creditsRemaining.value) creditsRemaining.value -= 1
+    options.onDraft({ proposal, messageId, message })
+    return "drafted"
+  }
+
+  /** In short steps, so Cancel is answered straight away. */
+  async function pause(ms: number): Promise<void> {
+    pausing.value = true
+    for (let left = ms; left > 0 && !cancelling.value; left -= WAIT_STEP_MS) {
+      await wait(Math.min(left, WAIT_STEP_MS))
+    }
+    pausing.value = false
+  }
+
+  async function draftDay(
+    row: OutlineRow,
+    prompt: string,
+    waits = 0,
+  ): Promise<DayResult | EarlyStop> {
+    try {
+      return await requestDay(row, prompt)
+    } catch (e) {
+      const status = statusOf(e)
+      if (isOutOfCredits(e)) return "out-of-credits"
+      if (status === 429) {
+        if (waits === MAX_WAITS_PER_DAY) return "failed"
+        await pause(rateLimitWaitMs(e))
+        return cancelling.value ? "cancelled" : draftDay(row, prompt, waits + 1)
+      }
+      if (status === 409) return "busy"
+      if (status !== 400 || prompt === GENERIC_PROMPT) return "failed"
+      // The server refused the wording. The AI's own can go; the user's can't.
+      const theirs = row.theme.trim() !== row.entry?.theme.trim()
+      return theirs ? "bad-theme" : draftDay(row, GENERIC_PROMPT, waits)
+    }
+  }
+
+  /** One day at a time, so each day sees the drafts before it and doesn't repeat them. */
+  async function draft(chosen = rows.value.filter((row) => row.ticked)): Promise<void> {
+    if (phase.value === "drafting" || chosen.length === 0) return
+    const redone = new Set(chosen.map((row) => row.dayId))
+    outcomes.value = retrying ? outcomes.value.filter((o) => !redone.has(o.dayId)) : []
+    targets.value = chosen
+    currentIndex.value = 0
+    cancelling.value = false
+    stop.value = null
+    sheetOpen.value = false
+    phase.value = "drafting"
+    for (const [i, row] of chosen.entries()) {
+      if (cancelling.value) {
+        stop.value = "cancelled"
+        break
+      }
+      currentIndex.value = i
+      const result = await draftDay(row, promptFor(row))
+      if (result === "out-of-credits" || result === "cancelled") {
+        if (result === "out-of-credits") creditsRemaining.value = 0
+        stop.value = result
+        break
+      }
+      const outcome = { dayId: row.dayId, dayNumber: row.dayNumber, result }
+      outcomes.value = [...outcomes.value, outcome].toSorted((a, b) => a.dayNumber - b.dayNumber)
+    }
+    phase.value = "done"
+  }
+
+  function cancel(): void {
+    cancelling.value = true
+  }
+
+  async function retry(): Promise<void> {
+    const again = retryable.value
+    retrying = true
+    if (!outcomes.value.some((o) => o.result === "bad-theme")) return draft(again)
+    rows.value = again.map((row) => ({ ...row, ticked: true }))
+    phase.value = "outline"
+    sheetOpen.value = true
+  }
+
+  async function keepAll(): Promise<{ kept: number[]; failed: number[] }> {
+    const kept: number[] = []
+    const failed: number[] = []
+    for (const { dayId, dayNumber, result } of outcomes.value) {
+      if (result !== "drafted") continue
+      const answer = await options.keepDraft(dayId)
+      if (answer === "kept") kept.push(dayNumber)
+      if (answer === "failed") failed.push(dayNumber)
+    }
+    return { kept, failed }
+  }
+
+  /** Put the finished result away. */
+  function dismiss(): void {
+    outcomes.value = []
+    if (phase.value === "done") phase.value = "idle"
+  }
+
+  if (getCurrentScope()) onScopeDispose(cancel)
+
   return {
-    run,
-    loadRunState,
-    discardRun,
-    running,
-    currentDayIndex,
-    totalDays,
-    currentDayLabel,
+    phase,
+    sheetOpen,
+    loading,
+    offer,
     errorMessage,
     noticeMessage,
-    creditsSpent,
     creditsRemaining,
-    resumableDays,
+    rows,
+    targets,
+    currentIndex,
+    cancelling,
+    pausing,
+    outcomes,
+    doneText,
+    canRetry,
+    open,
+    close,
+    start,
+    draft,
+    cancel,
+    retry,
+    keepAll,
+    dismiss,
   }
 }

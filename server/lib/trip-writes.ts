@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, isNull, sql } from "drizzle-orm"
 import type { z } from "zod"
 import { countryByAlpha2 } from "#shared/utils/countries"
 import { db as defaultDb } from "../db"
@@ -15,6 +15,7 @@ import {
   getPlaceDetails as defaultGetPlaceDetails,
   searchPlace as defaultSearchPlace,
 } from "./google-maps"
+import { positionByTime } from "./move-stop"
 import { computeAndSaveSegments as defaultComputeAndSaveSegments } from "./segments"
 import { getTripWithRelations } from "./trips"
 
@@ -179,7 +180,7 @@ export async function addActivity(
     where: eq(activities.itineraryDayId, input.itineraryDayId),
     orderBy: [desc(activities.sortOrder)],
   })
-  const sortOrder = (lastActivity?.sortOrder ?? -1) + 1
+  const lastPosition = (lastActivity?.sortOrder ?? -1) + 1
 
   const { itineraryDayId, rating, costEstimate: clientCostEstimate, placeId, ...rest } = input
 
@@ -223,6 +224,11 @@ export async function addActivity(
   const resolvedRating =
     rating != null ? String(rating) : place?.rating != null ? String(place.rating) : undefined
 
+  const slot = rest.suggestedTime
+    ? await openTimeSlot(db, itineraryDayId, rest.suggestedTime)
+    : null
+  const sortOrder = slot ?? lastPosition
+
   const [activity] = await db
     .insert(activities)
     .values({
@@ -237,6 +243,7 @@ export async function addActivity(
       openingHours: place?.openingHours.length ? place.openingHours : undefined,
       priceLevel: place?.priceLevel ?? undefined,
       costEstimate,
+      source: "user",
     })
     .returning()
 
@@ -254,4 +261,20 @@ export async function addActivity(
   })
 
   return { activity, segments }
+}
+
+/** Makes room before the first later stop. Null when nothing on the day starts later. */
+async function openTimeSlot(db: DbHandle, dayId: string, time: string): Promise<number | null> {
+  const stops = await db.query.activities.findMany({
+    where: eq(activities.itineraryDayId, dayId),
+    orderBy: [asc(activities.sortOrder), asc(activities.id)],
+    columns: { sortOrder: true, suggestedTime: true },
+  })
+  const next = stops[positionByTime(stops, time)]
+  if (!next) return null
+  await db
+    .update(activities)
+    .set({ sortOrder: sql`${activities.sortOrder} + 1` })
+    .where(and(eq(activities.itineraryDayId, dayId), gte(activities.sortOrder, next.sortOrder)))
+  return next.sortOrder
 }

@@ -72,14 +72,11 @@ export async function tryConsumeAiCredit(userId: string): Promise<string> {
 
   if (result.length > 0) return currentMonthYear
 
-  // Conflict matched but setWhere rejected the update → limit hit. Read the
-  // current count to build a helpful error message.
-  const existing = await db.query.aiUsage.findFirst({
-    where: and(eq(aiUsage.userId, userId), eq(aiUsage.month, currentMonthYear)),
-  })
+  // Conflict matched but setWhere rejected the update → limit hit.
   throw createError({
     statusCode: 429,
-    message: `You've used ${existing?.promptCount ?? MONTHLY_LIMIT}/${MONTHLY_LIMIT} AI prompts this month. Your limit resets on ${getResetDate()}.`,
+    message: `You've used all your AI credits for this month. They reset on ${getResetDate()}.`,
+    data: { code: "out-of-credits" },
   })
 }
 

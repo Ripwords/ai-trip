@@ -7,6 +7,7 @@ export interface TripActivity {
   lng: number | null
   address: string | null
   rating: string | null
+  priceLevel: number | null
   suggestedTime: string | null
   estimatedDurationMinutes: number | null
   costEstimate: string | null
@@ -17,6 +18,9 @@ export interface TripActivity {
   tags: string[] | null
   placeId: string | null
   sortOrder: number
+  source: "user" | "ai" | null
+  /** Pinned: AI cannot move or remove it. */
+  locked: boolean
 }
 
 export interface TripTravelSegment {
@@ -67,6 +71,8 @@ export interface TripResponse {
     transportMode?: "driving" | "walking" | "transit" | "bicycling"
     /** Optional headcount. Unset means "let the AI work it out and say so". */
     partySize?: number | null
+    /** Diet, access and other needs no suggestion may break. */
+    mustRespect?: string | null
   } | null
   days: TripDay[]
   _role: string

@@ -12,7 +12,8 @@ export const EXPENSE_CAP = 200
  * The database handle, or the transaction handle `db.transaction` hands its
  * callback. Both expose the query builders used here.
  */
-export type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
+export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+export type DbOrTx = typeof db | DbTx
 
 /**
  * Claim one of the trip's expense slots, or throw 400 if there are none left.

@@ -10,8 +10,8 @@
  * See sanitize.test.ts for the corpus of legitimate text that must keep passing.
  */
 const INJECTION_PATTERNS = [
-  /ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i,
-  /disregard\s+(all\s+|any\s+)?(the\s+)?(previous|above|prior|earlier)\s+(instructions?|prompts?|rules?)/i,
+  /ignore\s+(all\s+|any\s+)?(the\s+|your\s+|my\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i,
+  /disregard\s+(all\s+|any\s+)?(the\s+|your\s+|my\s+)?(previous|above|prior|earlier)\s+(instructions?|prompts?|rules?)/i,
   /forget\s+(everything|all)\s+(you|your|above|previous|prior)/i,
   /forget\s+your\s+(instructions?|rules?|prompt|training)/i,
   /(?:^|[.!?]\s+|\b)you\s+are\s+now\s+(a|an|the|my|no longer)\b/i,
@@ -100,9 +100,9 @@ export function sanitizePromptInput(input: string): string | null {
  * `X] · PLANNING NOW` could forge either one. Do not duplicate this function;
  * both server/lib/ai.ts and server/lib/discuss-context.ts import it from here.
  */
-export function escapeCtx(s: string): string {
+export function escapeCtx(s: string, maxLength = 120): string {
   return s
     .replace(/[[\]]/g, "")
     .replace(/[\x00-\x1F]/g, " ")
-    .slice(0, 120)
+    .slice(0, maxLength)
 }

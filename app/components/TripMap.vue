@@ -135,7 +135,10 @@ function createMap() {
     mapTypeId: mapMode.value === "satellite" ? "hybrid" : "roadmap",
     colorScheme: mapMode.value === "dark" ? "DARK" : "LIGHT",
     disableDefaultUI: false,
+    // Bottom left: the AI button and the filter list use the right-hand side.
     zoomControl: true,
+    zoomControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM },
+    cameraControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM },
     mapTypeControl: false,
     streetViewControl: false,
     fullscreenControl: false,
@@ -291,6 +294,7 @@ function updateMarkers(AdvancedMarkerElement?: typeof google.maps.marker.Advance
       position,
       content: createMarkerContent(activity.displayIndex, activity.type),
       title: activity.name,
+      gmpClickable: true,
     })
 
     marker.addEventListener("gmp-click", () => {
@@ -367,7 +371,11 @@ function updateMarkers(AdvancedMarkerElement?: typeof google.maps.marker.Advance
     return
   }
 
-  if (totalPoints === 1) {
+  if (waitingFocus) {
+    map.setCenter(waitingFocus)
+    map.setZoom(16)
+    waitingFocus = null
+  } else if (totalPoints === 1) {
     // Find the single point — could be an activity, accommodation, or airport.
     const onlyPoint =
       geoActivities.length === 1
@@ -428,17 +436,38 @@ function updatePolylines() {
   polylines.push(polyline)
 }
 
-function centerOnActivity(activity: Activity) {
-  if (!map || activity.lat == null || activity.lng == null) return
-  map.panTo({ lat: activity.lat, lng: activity.lng })
+/** A point asked for before the map could show it, for example on a phone's hidden map. */
+let waitingFocus: { lat: number; lng: number } | null = null
+let mapHidden = true
+
+function centerOnPoint({ lat, lng }: { lat: number; lng: number }) {
+  if (!map || mapHidden) {
+    waitingFocus = { lat, lng }
+    return
+  }
+  map.panTo({ lat, lng })
   map.setZoom(16)
 }
 
-function centerOnPoint(point: { lat: number; lng: number }) {
-  if (!map) return
-  map.panTo({ lat: point.lat, lng: point.lng })
-  map.setZoom(16)
+function centerOnActivity(activity: Activity) {
+  if (activity.lat == null || activity.lng == null) return
+  centerOnPoint({ lat: activity.lat, lng: activity.lng })
 }
+
+// A hidden map has no size to fit the day into, so fit it again when it appears.
+let resizeObserver: ResizeObserver | undefined
+onMounted(() => {
+  if (!mapContainer.value) return
+  mapHidden = mapContainer.value.clientWidth === 0
+  resizeObserver = new ResizeObserver(([entry]) => {
+    const hidden = !entry || entry.contentRect.width === 0
+    const revealed = mapHidden && !hidden
+    mapHidden = hidden
+    if (revealed && map) updateMarkers()
+  })
+  resizeObserver.observe(mapContainer.value)
+})
+onBeforeUnmount(() => resizeObserver?.disconnect())
 
 watch(
   [

@@ -5,8 +5,10 @@ import { db } from "../../../../db"
 import { itineraryDays, trips } from "../../../../db/schema"
 import { uuidParamsSchema } from "../../../../utils/schemas"
 import { normalizeTransportMode } from "../../../../utils/transport"
+import { readDayContentToken } from "../../../../lib/day-content"
 import { applyProposal, proposalSchema } from "../../../../lib/proposals"
-import { recordProposalState } from "../../../../lib/trip-chat"
+import { recordProposalState, wasApplied } from "../../../../lib/trip-chat"
+import { proposalRowKeys, trimProposal } from "../../../../../shared/utils/proposal-rows"
 
 const bodySchema = z.object({
   proposal: proposalSchema,
@@ -17,14 +19,24 @@ const bodySchema = z.object({
    * the itinerary write.
    */
   chatMessageId: z.string().uuid().optional(),
+  /** The ticked rows, from `proposalRowKeys`. Absent: all of them. */
+  keep: z.array(z.string().max(64)).max(50).optional(),
 })
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
-  const { proposal, chatMessageId } = await readValidatedBody(event, bodySchema.parse)
+  const {
+    proposal: suggested,
+    chatMessageId,
+    keep,
+  } = await readValidatedBody(event, bodySchema.parse)
 
   await requireTripAccess(id, session.user.id, ["owner", "editor"])
+
+  const proposal = keep ? trimProposal(suggested, keep) : suggested
+  if (!proposal) throw createError({ statusCode: 400, message: "Choose at least one." })
+  const partial = proposalRowKeys(proposal).length < proposalRowKeys(suggested).length
 
   const trip = await db.query.trips.findFirst({ where: eq(trips.id, id) })
   if (!trip) throw createError({ statusCode: 404, message: "Trip not found" })
@@ -34,6 +46,18 @@ export default defineEventHandler(async (event) => {
   })
   if (!day || day.tripId !== id) {
     throw createError({ statusCode: 404, message: "Day not found in this trip" })
+  }
+
+  if (
+    chatMessageId &&
+    (await wasApplied({
+      tripId: id,
+      userId: session.user.id,
+      messageId: chatMessageId,
+      proposalId: proposal.id,
+    }))
+  ) {
+    throw createError({ statusCode: 409, message: "This was already applied." })
   }
 
   const transportMode = normalizeTransportMode(trip.preferences?.transportMode)
@@ -52,6 +76,7 @@ export default defineEventHandler(async (event) => {
           ? { lat: day.accommodationLat, lng: day.accommodationLng }
           : undefined,
     })
+    const dayContent = await readDayContentToken(proposal.dayId, db)
     // Record the decision on the transcript, AFTER the write, and read the
     // day's new version in the same breath. Two reasons this lives here rather
     // than in a follow-up call from the browser: the watermark must come from
@@ -76,13 +101,17 @@ export default defineEventHandler(async (event) => {
         proposalId: proposal.id,
         state: "applied",
         dayVersion: dayNow?.updatedAt,
+        ...(partial ? { kept: keep } : {}),
       })
     }
 
-    return { success: true, ...result, undoAvailable: true }
+    return { success: true, ...result, dayContent, undoAvailable: true }
   } catch (e) {
     if (e instanceof Error && /not found/i.test(e.message)) {
-      throw createError({ statusCode: 409, message: "Proposal is no longer applicable" })
+      throw createError({
+        statusCode: 409,
+        message: "That day has changed since this was suggested. Ask again for a new version.",
+      })
     }
     throw e
   }

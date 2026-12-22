@@ -54,9 +54,16 @@ type ProposalBase = {
   summary: string
   groupId?: string
   groupLabel?: string
+  /** Names of the existing stops a proposal touches, so a card can name one that has since gone. */
+  activityNames?: Record<string, string>
+  /** Written by Fill or Generate, so it is drawn on the day as well as in chat. */
+  draft?: boolean
 }
 export type Proposal =
-  | (ProposalBase & { kind: "add-activities"; payload: { activities: unknown[] } })
+  | (ProposalBase & {
+      kind: "add-activities"
+      payload: { activities: { name: string; type?: string; suggestedTime?: string }[] }
+    })
   | (ProposalBase & { kind: "remove-activities"; payload: { activityIds: string[] } })
   | (ProposalBase & {
       kind: "reschedule"
@@ -82,6 +89,15 @@ export type Proposal =
         placeId: string | null
       }
     })
+  | (ProposalBase & {
+      kind: "swap-activity"
+      payload: { activityId: string; activity: { name: string; suggestedTime?: string } }
+    })
+  | (ProposalBase & {
+      kind: "move-activity"
+      payload: { activityId: string; toDayId: string; suggestedTime: string }
+    })
+  | (ProposalBase & { kind: "remember"; payload: { text: string } })
 
 export type DiscussSseEvent =
   | { event: "tool"; data: { line: string } }

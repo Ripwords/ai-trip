@@ -1,27 +1,8 @@
 <script setup lang="ts">
 import { VueDraggable } from "vue-draggable-plus"
+import type { TripActivity as Activity } from "~/types/trip"
 import type { Vote, VoteState } from "~/utils/activity-votes"
-
-interface Activity {
-  id: string
-  name: string
-  type: string
-  description: string | null
-  lat: number | null
-  lng: number | null
-  address: string | null
-  rating: string | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
-  photos: string[] | null
-  openingHours: string[] | null
-  tags: string[] | null
-  placeId: string | null
-  sortOrder: number
-}
+import type { ReviewFinding } from "~/types/review"
 
 interface TravelSegment {
   fromActivityId: string
@@ -60,33 +41,35 @@ const props = defineProps<{
   readonly?: boolean
   participantsMap?: Record<string, Participant[]>
   members?: Member[]
+  /** Every day of the trip, so a stop can move to another one. */
+  days?: { id: string; date: string }[]
+  findings?: ReviewFinding[]
+  hiddenFindings?: ReadonlySet<string>
+  canSuggestFix?: boolean
 }>()
+
+function problemAt(stopId: string) {
+  const problem = findingForStop(props.findings ?? [], stopId, props.hiddenFindings ?? new Set())
+  return problem ? { problem, line: stopLine(problem, props.day.date) } : null
+}
+
+const otherDays = computed(() => props.days?.filter((d) => d.id !== props.day.id) ?? [])
 
 const emit = defineEmits<{
   editActivity: [activity: Activity]
+  editActivityTime: [activity: Activity]
+  suggestFix: [finding: ReviewFinding]
+  hideFinding: [finding: ReviewFinding, activityId: string]
+  moveActivity: [activity: Activity, toDayId: string]
+  shiftActivity: [activity: Activity, toIndex: number]
+  pinActivity: [activity: Activity]
   deleteActivity: [activity: Activity]
   clickActivity: [activity: Activity]
   addActivity: [dayId: string]
-  reordered: []
+  reordered: [dayId: string, timesOutOfOrder: boolean]
   updateNotes: [dayId: string, notes: string | null]
   toggleParticipant: [activityId: string, userId: string]
 }>()
-
-// Day notes. The textarea edits a local draft; the prop is only the last saved
-// value. A blur that changed nothing must not save, or a stale draft could
-// write an old note back over a newer one.
-const notesDraft = ref(props.day.notes ?? "")
-watch(
-  () => props.day.notes,
-  (saved) => {
-    notesDraft.value = saved ?? ""
-  },
-)
-
-function saveNotes() {
-  if (!noteChanged(props.day.notes, notesDraft.value)) return
-  emit("updateNotes", props.day.id, normalizeNote(notesDraft.value))
-}
 
 const toast = useToast()
 
@@ -174,7 +157,7 @@ async function handleDragEnd() {
       method: "PUT",
       body: { activityIds: newOrder },
     })
-    emit("reordered")
+    emit("reordered", props.day.id, timesOutOfOrder(localActivities.value))
   } catch (e) {
     console.error("Failed to reorder:", e)
     // Revert on failure, and say so: a list that silently snaps back reads as
@@ -192,52 +175,10 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
   if (!to || from.lat == null || from.lng == null || to.lat == null || to.lng == null) return null
   return getGoogleMapsDirectionsUrl([from, to], "transit")
 }
-
-/**
- * Returns true if this activity's time is earlier than the previous activity's
- * end time (start + duration), indicating an out-of-order schedule.
- */
-function isOutOfOrder(index: number): boolean {
-  if (index === 0) return false
-  const prev = localActivities.value[index - 1]
-  const curr = localActivities.value[index]
-  if (!prev || !curr) return false
-  if (!prev.suggestedTime || !curr.suggestedTime) return false
-
-  const prevMinutes = timeToMinutes(prev.suggestedTime)
-  const currMinutes = timeToMinutes(curr.suggestedTime)
-  if (prevMinutes === null || currMinutes === null) return false
-
-  // Compare current start vs previous start (+ duration if available)
-  const segment = getSegmentForActivity(prev.id)
-  const travelMinutes = segment?.durationSeconds ? Math.ceil(segment.durationSeconds / 60) : 0
-  const prevEnd = prevMinutes + (prev.estimatedDurationMinutes ?? 0) + travelMinutes
-  return currMinutes < prevEnd
-}
-
-function timeToMinutes(time: string): number | null {
-  const match = time.match(/^(\d{1,2}):(\d{2})/)
-  if (!match) return null
-  return parseInt(match[1]!) * 60 + parseInt(match[2]!)
-}
 </script>
 
 <template>
   <div>
-    <div v-if="!readonly" class="mb-3">
-      <textarea
-        v-model="notesDraft"
-        placeholder="Day notes... (dietary needs, booking confirmations, reminders)"
-        aria-label="Day notes"
-        rows="2"
-        class="block w-full resize-none rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm text-sand-600 placeholder:text-sand-400 input-focus"
-        @blur="saveNotes"
-      />
-    </div>
-    <p v-else-if="day.notes" class="mb-3 text-sm text-sand-600 italic">
-      {{ day.notes }}
-    </p>
-
     <div v-if="day.activities.length" class="pl-3 sm:pl-5 border-l-2 border-sand-200">
       <VueDraggable
         v-model="localActivities"
@@ -258,11 +199,14 @@ function timeToMinutes(time: string): number | null {
         <div v-for="(activity, index) in localActivities" :key="activity.id">
           <!-- Time conflict warning -->
           <div
-            v-if="isOutOfOrder(index)"
+            v-if="
+              overlapsPrevious(localActivities, index, travelSegments) &&
+              !saysOverlap(findings ?? [], activity.id)
+            "
             class="mb-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800"
           >
             <Icon name="lucide:alert-triangle" class="h-3.5 w-3.5 shrink-0" />
-            <span>Schedule conflict: activities overlap in time</span>
+            <span>Starts before the stop above has finished, travel included</span>
           </div>
 
           <div :id="`activity-${activity.id}`">
@@ -278,9 +222,20 @@ function timeToMinutes(time: string): number | null {
               :votes="voteMap[activity.id]"
               :comment-count="commentCounts[activity.id]"
               :comments-open="openCommentsId === activity.id"
+              :other-days="otherDays"
+              :is-first="index === 0"
+              :is-last="index === localActivities.length - 1"
+              :finding="problemAt(activity.id)"
+              :can-suggest-fix="canSuggestFix"
+              @suggest-fix="emit('suggestFix', $event)"
+              @hide-finding="emit('hideFinding', $event, activity.id)"
               @vote="handleVote"
+              @edit-time="emit('editActivityTime', $event)"
+              @move="(stop, toDayId) => emit('moveActivity', stop, toDayId)"
+              @shift="(stop, by) => emit('shiftActivity', stop, index + by)"
               @show-comments="toggleComments"
               @edit="emit('editActivity', $event)"
+              @pin="emit('pinActivity', $event)"
               @delete="emit('deleteActivity', $event)"
               @click="emit('clickActivity', $event)"
               @toggle-participant="
@@ -297,7 +252,12 @@ function timeToMinutes(time: string): number | null {
             />
           </div>
           <TravelSegmentDivider
-            v-if="index < localActivities.length - 1 && !isDragging"
+            v-if="
+              index < localActivities.length - 1 &&
+              !isDragging &&
+              activity.lat != null &&
+              localActivities[index + 1]?.lat != null
+            "
             :duration-text="getSegmentForActivity(activity.id)?.durationText ?? null"
             :distance-text="getSegmentForActivity(activity.id)?.distanceText ?? null"
             :mode="getSegmentForActivity(activity.id)?.mode ?? travelMode ?? null"
@@ -306,22 +266,30 @@ function timeToMinutes(time: string): number | null {
           />
         </div>
       </VueDraggable>
-
-      <button
-        v-if="!readonly"
-        class="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-sand-300 text-sm text-sand-600 transition hover:border-terra-400 hover:text-terra-500 focus-ring"
-        @click="emit('addActivity', day.id)"
-      >
-        <Icon name="lucide:plus" class="h-3 w-3" />
-        Add activity
-      </button>
     </div>
 
-    <div
-      v-else
-      class="rounded-xl border border-dashed border-sand-200 p-6 text-center text-sm text-sand-500"
-    >
-      No activities planned for this day
-    </div>
+    <slot v-else name="empty">
+      <div class="flex flex-col items-center gap-3 rounded-2xl border border-sand-200 px-4 py-8">
+        <p class="text-center text-sm text-sand-700">
+          Nothing planned for {{ dayLabel(day.date) }}
+        </p>
+        <button
+          v-if="!readonly"
+          type="button"
+          class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+          @click="emit('addActivity', day.id)"
+        >
+          <Icon name="lucide:plus" class="h-4 w-4" />
+          Add a place
+        </button>
+      </div>
+    </slot>
+
+    <DayNotes
+      class="mt-4"
+      :notes="day.notes"
+      :readonly="readonly"
+      @save="emit('updateNotes', day.id, $event)"
+    />
   </div>
 </template>

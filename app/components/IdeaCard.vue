@@ -1,120 +1,77 @@
 <script setup lang="ts">
-interface Idea {
-  id: string
-  name: string
-  type: string | null
-  address: string | null
-  lat: number | null
-  lng: number | null
-  placeId: string | null
-}
-
-interface Day {
-  id: string
-  dayNumber: number
-  date: string
-}
-
 const props = defineProps<{
-  idea: Idea
-  days: Day[]
+  idea: SavedIdea
+  days: { id: string; date: string }[]
+  activeDayId: string
+  busy: boolean
 }>()
 
 const emit = defineEmits<{
-  delete: [ideaId: string]
-  promote: [payload: { ideaId: string; itineraryDayId: string }]
+  delete: []
+  promote: [itineraryDayId: string]
 }>()
 
-const selectedDayId = ref(props.days[0]?.id ?? "")
-
+const selectedDayId = ref(props.activeDayId)
 watch(
-  () => props.days,
-  (days) => {
-    if (days.length > 0 && !days.some((d) => d.id === selectedDayId.value)) {
-      selectedDayId.value = days[0]!.id
-    }
-  },
+  () => props.activeDayId,
+  (dayId) => (selectedDayId.value = dayId),
 )
 
-const typeIcons: Record<string, string> = {
-  attraction: "lucide:camera",
-  restaurant: "lucide:utensils",
-  hotel: "lucide:bed",
-  transport: "lucide:bus",
-  shopping: "lucide:shopping-bag",
-  entertainment: "lucide:ticket",
-}
+const selectedDay = computed(() => props.days.find((d) => d.id === selectedDayId.value))
 
-function getTypeIcon(type: string): string {
-  return typeIcons[type] || "lucide:map-pin"
-}
-
-function handlePromote() {
-  if (!selectedDayId.value) return
-  emit("promote", { ideaId: props.idea.id, itineraryDayId: selectedDayId.value })
-}
+const mapsUrl = computed(() => {
+  const params = new URLSearchParams({ api: "1", query: props.idea.address ?? props.idea.name })
+  if (props.idea.placeId) params.set("query_place_id", props.idea.placeId)
+  return `https://www.google.com/maps/search/?${params}`
+})
 </script>
 
 <template>
-  <div class="rounded-xl border border-sand-200 bg-sand-50 p-3">
-    <div class="flex items-start justify-between gap-2">
-      <div class="min-w-0">
-        <h4 class="text-sm font-semibold text-sand-900 truncate">{{ idea.name }}</h4>
-        <div class="mt-1 flex flex-wrap items-center gap-2">
-          <span
-            v-if="idea.type"
-            class="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2 py-0.5 text-xs font-medium text-sand-600"
-          >
-            <Icon :name="getTypeIcon(idea.type)" class="h-3 w-3" />
-            {{ formatType(idea.type) }}
-          </span>
-          <a
-            v-if="idea.address"
-            :href="
-              idea.lat && idea.lng
-                ? `https://www.google.com/maps/search/?api=1&query=${idea.lat},${idea.lng}`
-                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(idea.address)}`
-            "
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 text-xs text-ocean-600 truncate hover:text-terra-600"
-            title="Open in Google Maps"
-            @click.stop
-          >
-            <span
-              class="truncate underline decoration-ocean-300 underline-offset-2 hover:decoration-terra-400"
-              >{{ idea.address }}</span
-            >
-            <Icon name="lucide:external-link" class="h-2.5 w-2.5 shrink-0 opacity-50" />
-          </a>
-        </div>
+  <li class="p-3">
+    <div class="flex items-start gap-2">
+      <div class="min-w-0 flex-1">
+        <h4 class="text-sm font-semibold text-sand-900 break-words">{{ idea.name }}</h4>
+        <p v-if="idea.type" class="text-sm text-sand-600">{{ formatType(idea.type) }}</p>
+        <a
+          v-if="idea.address"
+          :href="mapsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="focus-ring inline-flex min-h-11 max-w-full items-center rounded text-sm text-ocean-600 underline decoration-ocean-300 underline-offset-2 hover:text-terra-600"
+          :aria-label="`Open ${idea.name} in Google Maps`"
+        >
+          <span class="truncate">{{ idea.address }}</span>
+        </a>
       </div>
       <button
         type="button"
-        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-sand-400 hover:bg-red-50 hover:text-red-700"
-        title="Delete"
-        aria-label="Delete idea"
-        @click="emit('delete', idea.id)"
+        class="focus-ring -mr-1 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-sand-500 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+        :aria-label="`Delete ${idea.name}`"
+        :disabled="busy"
+        @click="emit('delete')"
       >
-        <Icon name="lucide:trash-2" class="h-3.5 w-3.5" />
+        <Icon name="lucide:trash-2" class="h-4 w-4" />
       </button>
     </div>
 
-    <div class="mt-2 flex items-center gap-2">
+    <div class="mt-1 flex items-center gap-2">
       <select
+        v-if="days.length > 1"
         v-model="selectedDayId"
-        aria-label="Move to day"
-        class="block min-h-11 flex-1 rounded-lg border border-sand-300 px-2 py-1 text-xs input-focus"
+        :aria-label="`Day for ${idea.name}`"
+        class="block min-h-11 min-w-0 flex-1 rounded-lg border border-sand-300 px-2 text-sm input-focus"
       >
-        <option v-for="day in days" :key="day.id" :value="day.id">Day {{ day.dayNumber }}</option>
+        <option v-for="day in days" :key="day.id" :value="day.id">{{ dayLabel(day.date) }}</option>
       </select>
       <button
         type="button"
-        class="inline-flex min-h-11 items-center rounded-lg bg-cta px-2.5 py-1 text-xs font-medium text-white hover:bg-cta-hover"
-        @click="handlePromote"
+        class="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-lg border border-sand-300 bg-white px-4 text-sm font-medium text-sand-800 hover:bg-sand-50 disabled:opacity-50"
+        :aria-label="`Add ${idea.name} to ${selectedDay ? dayLabel(selectedDay.date) : 'this day'}`"
+        :disabled="busy || !selectedDay"
+        @click="emit('promote', selectedDayId)"
       >
-        Move
+        {{ busy ? "Adding…" : "Add to day" }}
       </button>
     </div>
-  </div>
+  </li>
 </template>

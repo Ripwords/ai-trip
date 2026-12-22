@@ -362,11 +362,25 @@ export async function upsertStayBooking(
 }
 
 /**
- * Break the link between a stay and its booking. The row survives as a manual
- * booking: the confirmation number and amount are user-entered data that no
- * automated path is allowed to destroy.
+ * Break the link between a stay and its booking. A booking someone added a
+ * detail to survives as a manual one: the confirmation number and amount are
+ * user-entered data that no automated path is allowed to destroy. A booking
+ * nobody touched only mirrors the stay, so it goes with it; keeping it would
+ * list a hotel the trip no longer uses after every change of mind.
  */
 export async function detachStayBooking(tx: Tx, stayId: string): Promise<void> {
+  await tx
+    .delete(reservations)
+    .where(
+      and(
+        eq(reservations.stayId, stayId),
+        eq(reservations.status, "confirmed"),
+        isNull(reservations.confirmationNumber),
+        isNull(reservations.provider),
+        isNull(reservations.notes),
+        isNull(reservations.amount),
+      ),
+    )
   await tx
     .update(reservations)
     .set({ stayId: null, source: "manual", detachedAt: new Date() })

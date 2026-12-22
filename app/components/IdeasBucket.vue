@@ -1,25 +1,15 @@
 <script setup lang="ts">
-interface Idea {
-  id: string
-  name: string
-  type: string | null
-  address: string | null
-  lat: number | null
-  lng: number | null
-  placeId: string | null
-}
-
 interface Day {
   id: string
-  dayNumber: number
   date: string
 }
 
 const props = defineProps<{
   tripId: string
-  ideas: Idea[]
+  ideas: SavedIdea[]
   days: Day[]
-  activeDayId: string | null
+  /** The day on screen: ideas go there unless another is picked. */
+  activeDayId: string
 }>()
 
 const emit = defineEmits<{
@@ -27,123 +17,113 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const listId = useId()
+const open = ref(false)
+const busyId = ref<string | null>(null)
 
-async function handlePlaceSelect(place: {
-  name: string
-  placeId: string
-  lat: number
-  lng: number
-  rating?: number
-  formattedAddress?: string
-  types?: string[]
-}) {
-  if (!props.activeDayId) {
-    toast.error("Select a day first before adding a place.")
-    return
-  }
+const dayName = (dayId: string) => dayLabel(props.days.find((d) => d.id === dayId)?.date ?? "")
 
-  try {
-    // Add directly to the current day as an activity
-    await $fetch(`/api/trips/${props.tripId}/activities`, {
-      method: "POST",
-      body: {
-        itineraryDayId: props.activeDayId,
-        name: place.name,
-        placeId: place.placeId,
-        lat: place.lat,
-        lng: place.lng,
-        address: place.formattedAddress ?? null,
-        type: place.types?.[0] ?? "attraction",
-        rating: place.rating ?? undefined,
-      },
-    })
-    emit("refresh")
-  } catch (e: unknown) {
-    console.error("Failed to add activity:", e)
-    toast.error("Couldn't add that place to the day. Try again.")
-  }
+const saveAgain = (idea: SavedIdea) =>
+  $fetch(`/api/trips/${props.tripId}/ideas`, { method: "POST", body: ideaBody(idea) })
+
+function addProblem(e: unknown): string {
+  const status = (e as { statusCode?: number } | null)?.statusCode
+  if (status === 400) return "That day already has 30 stops, which is the most a day can hold."
+  if (status === 404 || status === 409) return "Someone else just moved or deleted it."
+  return "It's still in your saved places. Please try again."
 }
 
-async function handleSaveToIdeas(place: {
-  name: string
-  placeId: string
-  lat: number
-  lng: number
-  rating?: number
-  formattedAddress?: string
-  types?: string[]
-}) {
+async function handlePromote(idea: SavedIdea, itineraryDayId: string) {
+  if (busyId.value) return
+  busyId.value = idea.id
   try {
-    await $fetch(`/api/trips/${props.tripId}/ideas`, {
-      method: "POST",
-      body: {
-        name: place.name,
-        placeId: place.placeId,
-        lat: place.lat,
-        lng: place.lng,
-        address: place.formattedAddress ?? null,
-        type: place.types?.[0] ?? null,
-        rating: place.rating ?? undefined,
-      },
+    const stop = await $fetch<{ id: string }>(
+      `/api/trips/${props.tripId}/ideas/${idea.id}/promote`,
+      { method: "POST", body: { itineraryDayId } },
+    )
+    toast.withAction(`Added ${idea.name} to ${dayName(itineraryDayId)}.`, {
+      label: "Undo",
+      onClick: () => undoPromote(idea, stop.id),
     })
-    emit("refresh")
   } catch (e: unknown) {
-    console.error("Failed to add idea:", e)
-    toast.error("Couldn't save that idea. Try again.")
+    toast.error(`Could not add ${idea.name}. ${addProblem(e)}`)
+  } finally {
+    busyId.value = null
   }
+  emit("refresh")
 }
 
-async function handlePromote(payload: { ideaId: string; itineraryDayId: string }) {
+async function undoPromote(idea: SavedIdea, activityId: string) {
   try {
-    await $fetch(`/api/trips/${props.tripId}/ideas/${payload.ideaId}/promote`, {
-      method: "POST",
-      body: { itineraryDayId: payload.itineraryDayId },
-    })
-    emit("refresh")
+    // Saved first: if the second step fails the place is listed twice, not lost.
+    await saveAgain(idea)
+    await $fetch(`/api/trips/${props.tripId}/activities/${activityId}`, { method: "DELETE" })
+    toast.success(`${idea.name} is back in your saved places.`)
   } catch (e: unknown) {
-    console.error("Failed to promote idea:", e)
-    toast.error("Couldn't move that idea to the day. Try again.")
+    console.error("Failed to undo adding a saved place:", e)
+    toast.error(`Could not undo that. Check the day and your saved places for ${idea.name}.`)
   }
+  emit("refresh")
 }
 
-async function handleDelete(ideaId: string) {
+async function handleDelete(idea: SavedIdea) {
+  if (busyId.value) return
+  busyId.value = idea.id
   try {
-    await $fetch(`/api/trips/${props.tripId}/ideas/${ideaId}`, {
-      method: "DELETE",
+    await $fetch(`/api/trips/${props.tripId}/ideas/${idea.id}`, { method: "DELETE" })
+    toast.withAction(`Deleted ${idea.name}.`, {
+      label: "Undo",
+      onClick: () => undoDelete(idea),
     })
-    emit("refresh")
   } catch (e: unknown) {
-    console.error("Failed to delete idea:", e)
-    toast.error("Couldn't delete that idea. Try again.")
+    console.error("Failed to delete saved place:", e)
+    toast.error(`Could not delete ${idea.name}. Please try again.`)
+  } finally {
+    busyId.value = null
   }
+  emit("refresh")
 }
 
-const activeDayLabel = computed(() => {
-  const day = props.days.find((d) => d.id === props.activeDayId)
-  return day ? `Day ${day.dayNumber}` : ""
-})
+async function undoDelete(idea: SavedIdea) {
+  try {
+    await saveAgain(idea)
+    toast.success(`${idea.name} is back in your saved places.`)
+  } catch (e: unknown) {
+    console.error("Failed to restore saved place:", e)
+    toast.error(`Could not bring ${idea.name} back. Please add it again from Add a place.`)
+  }
+  emit("refresh")
+}
 </script>
 
 <template>
-  <div class="space-y-3">
-    <PlaceSearchInput
-      :placeholder="`Search to add to ${activeDayLabel}...`"
-      @select="handlePlaceSelect"
-    />
-
-    <div v-if="ideas.length" class="space-y-2">
-      <div class="flex items-center gap-1.5 px-1">
-        <Icon name="lucide:lightbulb" class="h-3.5 w-3.5 text-amber-500" />
-        <span class="text-xs font-medium text-sand-500">Saved ideas ({{ ideas.length }})</span>
-      </div>
+  <section v-if="ideas.length" class="rounded-xl border border-sand-200 bg-white">
+    <button
+      type="button"
+      class="focus-ring flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-medium text-sand-800 hover:bg-sand-50"
+      :aria-expanded="open"
+      :aria-controls="listId"
+      @click="open = !open"
+    >
+      <Icon name="lucide:bookmark" class="h-4 w-4 shrink-0 text-sand-500" />
+      <span class="min-w-0 flex-1">Saved for later ({{ ideas.length }})</span>
+      <Icon
+        name="lucide:chevron-down"
+        class="h-4 w-4 shrink-0 text-sand-500 transition-transform"
+        :class="{ 'rotate-180': open }"
+      />
+    </button>
+    <ul v-show="open" :id="listId" class="divide-y divide-sand-200 border-t border-sand-200">
       <IdeaCard
         v-for="idea in ideas"
         :key="idea.id"
         :idea="idea"
         :days="days"
-        @delete="handleDelete"
-        @promote="handlePromote"
+        :active-day-id="activeDayId"
+        :busy="busyId === idea.id"
+        @delete="handleDelete(idea)"
+        @promote="handlePromote(idea, $event)"
       />
-    </div>
-  </div>
+    </ul>
+  </section>
 </template>

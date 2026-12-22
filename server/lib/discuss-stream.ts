@@ -93,6 +93,29 @@ function asTextPayload(c: StreamChunkLike): { text: string } | null {
   return typeof c.text === "string" ? { text: c.text } : null
 }
 
+const LOOKUP_NOTE_MAX_CHARS = 240
+
+/**
+ * The reply without its working notes ("Both are closed, let me check others").
+ * A long text is kept even beside a lookup, since it may be the answer itself.
+ */
+export function replyText(steps: { text: string; tools: string[] }[]): string {
+  const spoken = steps.filter((s) => s.text.trim())
+  const kept = spoken.filter(
+    ({ text, tools }, i) =>
+      i === spoken.length - 1 ||
+      tools.length === 0 ||
+      tools.some((t) => t.startsWith("propose")) ||
+      text.trim().length > LOOKUP_NOTE_MAX_CHARS,
+  )
+  return kept.map((s) => s.text.trim()).join("\n\n")
+}
+
+/** Text written after a tool step starts its own paragraph instead of running on. */
+export function joinStepText(soFar: string, delta: string, newStep: boolean): string {
+  return newStep && soFar.trim() && !/\n\s*$/.test(soFar) ? `\n\n${delta}` : delta
+}
+
 /**
  * Map one chunk to an outbound event, or null if it carries nothing the user
  * should see. Only `tool-call` (fires BEFORE the tool runs, so the line can say

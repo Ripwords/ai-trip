@@ -285,6 +285,37 @@ describe("reconcileTripStays (postgres)", { skip: !enabled }, async () => {
     assert.equal(bookings[0]!.confirmationNumber, "PNR1")
   })
 
+  it("leaves no booking behind when nobody typed anything into it", async () => {
+    await setAccommodation(["2026-09-01", "2026-09-02"], { name: "Hotel Nikko" })
+    assert.equal((await listBookings()).length, 1)
+
+    await setAccommodation(["2026-09-01", "2026-09-02"], { name: "Park Hyatt" })
+
+    const bookings = await listBookings()
+    assert.deepEqual(
+      bookings.map((b) => b.name),
+      ["Park Hyatt"],
+    )
+  })
+
+  it("keeps a cleared booking for every kind of detail a person can add", async () => {
+    const details = [
+      { amount: "900.00" },
+      { confirmationNumber: "PNR1" },
+      { provider: "Agoda" },
+      { notes: "Late check-in" },
+      { status: "pending" },
+    ]
+    for (const detail of details) {
+      await db.delete(reservations).where(eq(reservations.tripId, tripId))
+      await setAccommodation(["2026-09-01"], { name: "Hotel Nikko" })
+      const [booking] = await listBookings()
+      await db.update(reservations).set(detail).where(eq(reservations.id, booking!.id))
+      await setAccommodation(["2026-09-01"], { name: null })
+      assert.equal((await listBookings()).length, 1, `lost a booking with ${Object.keys(detail)}`)
+    }
+  })
+
   // BLOCKER 4. Clearing a hotel detaches its booking; re-setting the same hotel
   // used to mirror a fresh BLANK row beside it, so the trip carried two
   // accommodation bookings for the same nights and the budget counted the

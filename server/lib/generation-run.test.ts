@@ -86,6 +86,13 @@ class FakeStore implements GenerationRunStore {
     }
   }
 
+  async reopenDays(runId: string, dayIds: string[]): Promise<void> {
+    const run = this.runs.find((r) => r.id === runId && r.status === "running")
+    for (const day of run?.days ?? []) {
+      if (dayIds.includes(day.dayId) && day.status === "succeeded") day.status = "pending"
+    }
+  }
+
   async claimDay(runId: string, dayId: string, now: Date, staleAfterMs: number): Promise<boolean> {
     const run = this.runs.find((r) => r.id === runId && r.status === "running")
     const day = run?.days.find((d) => d.dayId === dayId)
@@ -487,7 +494,7 @@ describe("startOrResumeRun", () => {
     assert.equal(third.run.days.length, 2)
   })
 
-  it("does not re-adopt a day the run already finished", async () => {
+  it("leaves a drafted day alone while its draft waits, and offers it again for free after", async () => {
     const store = new FakeStore()
     const ledger = new FakeLedger()
     const base = {
@@ -498,21 +505,30 @@ describe("startOrResumeRun", () => {
       buildOutline: async () => outline,
       consumeCredit: ledger.consume,
       refundCredit: ledger.refund,
-      emptyDays: [
-        { dayId: "d1", dayNumber: 1 },
-        { dayId: "d2", dayNumber: 2 },
-      ],
     }
-    const first = await startOrResumeRun({ ...base, snapshot: snapshotOf({ d1: 0, d2: 0 }) })
+    const d1 = { dayId: "d1", dayNumber: 1 }
+    const d2 = { dayId: "d2", dayNumber: 2 }
+    const empty = snapshotOf({ d1: 0, d2: 0 })
+    const first = await startOrResumeRun({ ...base, emptyDays: [d1, d2], snapshot: empty })
     await store.markDay(first.run.id, "d1", "succeeded", null)
-    // The traveler wiped day 1's activities by hand, so it looks empty again.
-    const second = await startOrResumeRun({ ...base, snapshot: snapshotOf({ d1: 0, d2: 0 }) })
-    assert.equal(second.run.days.length, 2, "no duplicate row for d1")
+
+    const waiting = empty.map((d) => ({ ...d, drafted: d.dayId === "d1" }))
+    const second = await startOrResumeRun({ ...base, emptyDays: [d2], snapshot: waiting })
     assert.deepEqual(
       second.remaining.map((d) => d.dayId),
       ["d2"],
-      "a day this run already generated stays done — the run does not redo it",
     )
+    assert.equal(await store.claimDay(first.run.id, "d1", NOW, 1000), false)
+
+    const third = await startOrResumeRun({ ...base, emptyDays: [d1, d2], snapshot: empty })
+    assert.deepEqual(
+      third.remaining.map((d) => d.dayId),
+      ["d1", "d2"],
+    )
+    assert.equal(third.run.id, first.run.id)
+    assert.equal(third.run.days.length, 2, "no duplicate row for d1")
+    assert.equal(await store.claimDay(first.run.id, "d1", NOW, 1000), true)
+    assert.equal(ledger.consumed, 1, "the outline is not bought twice")
   })
 
   it("starts a genuinely new run, paying for its own outline, once the old one is cancelled", async () => {

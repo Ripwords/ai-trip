@@ -332,6 +332,14 @@ watch(
   },
 )
 
+// Follow the trip's currency unless the traveler picked another one.
+watch(
+  () => props.currencyCode,
+  (now, before) => {
+    if (formCurrency.value === before) formCurrency.value = now
+  },
+)
+
 function resetForm() {
   formDescription.value = ""
   formAmount.value = ""
