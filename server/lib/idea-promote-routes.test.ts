@@ -135,7 +135,7 @@ afterAll(() => {
 })
 
 const promote = (await import("../api/trips/[id]/ideas/[ideaId]/promote.post"))
-  .default as unknown as Handler<{ id: string; sortOrder: number }>
+  .default as unknown as Handler<{ id: string; sortOrder: number; source: string }>
 
 const event = () =>
   makeEvent({ userId: EDITOR, params: { id: TRIP, ideaId: IDEA }, body: { itineraryDayId: DAY } })
@@ -163,6 +163,7 @@ describe("POST promote idea (B23)", () => {
     activityCount = 3
     const activity = await promote(event())
     assert.equal(activity.sortOrder, 3)
+    assert.equal(activity.source, "user")
     const ideaWrites = writes.filter(
       (w) => w.table === schema.activities || w.table === schema.tripIdeas,
     )

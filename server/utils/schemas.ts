@@ -179,6 +179,7 @@ export const createIdeaSchema = z.object({
   lng: z.number().optional(),
   address: z.string().optional(),
   rating: z.number().optional(),
+  priceLevel: z.number().int().min(0).max(4).optional(),
   photos: z.array(z.string()).optional(),
   notes: z.string().optional(),
 })

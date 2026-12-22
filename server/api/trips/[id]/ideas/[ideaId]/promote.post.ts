@@ -92,6 +92,7 @@ export default defineEventHandler(async (event) => {
         notes: idea.notes,
         costEstimate,
         sortOrder,
+        source: "user",
       })
       .returning()
 

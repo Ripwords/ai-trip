@@ -66,17 +66,9 @@ useSeoMeta({
   description: tripDescription,
 })
 
-const { data: ideas, refresh: refreshIdeas } = useLazyFetch<
-  {
-    id: string
-    name: string
-    type: string | null
-    address: string | null
-    lat: number | null
-    lng: number | null
-    placeId: string | null
-  }[]
->(`/api/trips/${tripId}/ideas`)
+const { data: ideas, refresh: refreshIdeas } = useLazyFetch<SavedIdea[]>(
+  `/api/trips/${tripId}/ideas`,
+)
 
 /**
  * Filter/sort state for the expense list (#49). It is a query object rather
@@ -2360,7 +2352,8 @@ function findDayForActivity(activityId: string): string | null {
                 v-if="!isViewer"
                 :trip-id="tripId"
                 :ideas="ideas ?? []"
-                :days="sortedDays.map((d) => ({ id: d.id, dayNumber: d.dayNumber, date: d.date }))"
+                :days="sortedDays"
+                :active-day-id="activeDay.id"
                 @refresh="handleIdeasRefresh"
               />
 
