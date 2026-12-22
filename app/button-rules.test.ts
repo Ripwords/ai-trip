@@ -42,11 +42,14 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
     why: "day tabs, and a stop that shows itself on the map",
   },
   "pages/settings.vue": { count: 1, why: "the three themes, one of them on" },
+  "components/ChecklistPanel.vue": {
+    count: 6,
+    why: "opening a list, the four rows of its menu, and a template to pick",
+  },
 }
 
 /** Files that have not moved to AppButton yet. */
 const NOT_YET = new Set<string>([
-  "components/ChecklistPanel.vue",
   "components/ExpenseTracker.vue",
   "components/FlightGlobe.vue",
   "components/ReservationTracker.vue",

@@ -29,8 +29,13 @@ const props = defineProps<{
 
 const toast = useToast()
 
-const { data: checklists, refresh } = await useFetch<Checklist[]>(
-  `/api/trips/${props.tripId}/checklists`,
+const {
+  data: checklists,
+  error,
+  refresh,
+} = await useFetch<Checklist[]>(`/api/trips/${props.tripId}/checklists`)
+useKeepLastLoaded(checklists, error, () =>
+  toast.error("Couldn't refresh the checklists. Showing what was here before."),
 )
 
 const expandedLists = ref<Set<string>>(new Set())
@@ -41,13 +46,27 @@ const editingListId = ref<string | null>(null)
 const editingListName = ref("")
 const editingItemId = ref<string | null>(null)
 const editingItemText = ref("")
+const openMenu = ref<string | null>(null)
+const creating = ref(false)
+const addingTo = ref<string | null>(null)
 
-// Template state
-const showTemplateModal = ref(false)
-const templateTargetChecklistId = ref<string | null>(null)
+const vFocus = { mounted: (el: HTMLElement) => el.focus() }
+
+const templateTarget = ref<Checklist | null>(null)
 const templates = ref<PackingTemplate[]>([])
+const templatesState = ref<"loading" | "ready" | "failed">("loading")
+const applyingTemplate = ref<string | null>(null)
 const showSaveTemplateForm = ref<string | null>(null)
 const saveTemplateName = ref("")
+const savingTemplate = ref(false)
+
+const templateDialog = ref<HTMLElement | null>(null)
+const templateHeadingId = useId()
+useModalA11y(templateDialog, {
+  isOpen: () => templateTarget.value !== null,
+  onClose: () => (templateTarget.value = null),
+})
+useBodyScrollLock(() => templateTarget.value !== null)
 
 function toggleList(id: string) {
   if (expandedLists.value.has(id)) {
@@ -57,7 +76,6 @@ function toggleList(id: string) {
   }
 }
 
-// Compute unique categories across all items for datalist suggestions
 const allCategories = computed(() => {
   const cats = new Set<string>()
   checklists.value?.forEach((cl) => {
@@ -68,11 +86,10 @@ const allCategories = computed(() => {
   return Array.from(cats).toSorted()
 })
 
-// Group items by category
 function groupByCategory(items: ChecklistItem[]): { category: string; items: ChecklistItem[] }[] {
   const groups: Record<string, ChecklistItem[]> = {}
   for (const item of items) {
-    const cat = item.category || "Uncategorized"
+    const cat = item.category || "Other"
     if (!groups[cat]) groups[cat] = []
     groups[cat].push(item)
   }
@@ -94,79 +111,116 @@ function getCategoryClass(category: string): string {
 
 async function createChecklist() {
   const name = newListName.value.trim()
-  if (!name) return
+  if (!name || creating.value) return
+  creating.value = true
   try {
-    await $fetch(`/api/trips/${props.tripId}/checklists`, {
+    const created = await $fetch<{ id: string }>(`/api/trips/${props.tripId}/checklists`, {
       method: "POST",
       body: { name },
     })
     newListName.value = ""
+    expandedLists.value.add(created.id)
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to create checklist:", e)
-    toast.error("Couldn't create the checklist. Please try again.")
+    toast.error("Couldn't add the list. Please try again.")
+  } finally {
+    creating.value = false
   }
 }
 
 const { confirm } = useConfirm()
 
-async function deleteChecklist(checklistId: string) {
+function itemCount(count: number): string {
+  return count === 1 ? "1 item" : `${count} items`
+}
+
+async function deleteChecklist(checklist: Checklist) {
   const ok = await confirm({
-    title: "Delete checklist",
-    message: "Delete this checklist and all its items?",
-    confirmText: "Delete",
+    title: `Delete “${checklist.name}”?`,
+    message: checklist.items.length
+      ? `Its ${itemCount(checklist.items.length)} will be deleted too. This can't be undone.`
+      : "This can't be undone.",
+    confirmText: "Delete list",
     destructive: true,
   })
   if (!ok) return
   try {
-    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}`, {
+    await $fetch(`/api/trips/${props.tripId}/checklists/${checklist.id}`, {
       method: "DELETE",
     })
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to delete checklist:", e)
-    toast.error("Couldn't delete the checklist. Please try again.")
+    toast.error("Couldn't delete the list. Please try again.")
   }
 }
 
+/** Shows a change before the server confirms it. */
+function patchItem(itemId: string, patch: Partial<ChecklistItem>) {
+  checklists.value = checklists.value?.map((list) => ({
+    ...list,
+    items: list.items.map((item) => (item.id === itemId ? { ...item, ...patch } : item)),
+  }))
+}
+
+function patchListName(checklistId: string, name: string) {
+  checklists.value = checklists.value?.map((list) =>
+    list.id === checklistId ? { ...list, name } : list,
+  )
+}
+
+/** Closes the field and puts focus back on the control that opened it. */
+function stopEditing(returnTo: string) {
+  editingListId.value = null
+  editingItemId.value = null
+  nextTick(() => document.getElementById(returnTo)?.focus())
+}
+
 function startEditList(checklist: Checklist) {
+  openMenu.value = null
   editingListId.value = checklist.id
   editingListName.value = checklist.name
 }
 
-async function saveListName(checklistId: string) {
+async function saveListName(checklist: Checklist) {
+  if (editingListId.value !== checklist.id) return
+  editingListId.value = null
   const name = editingListName.value.trim()
-  if (!name) return
+  if (!name || name === checklist.name) return
+  patchListName(checklist.id, name)
   try {
-    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}`, {
+    await $fetch(`/api/trips/${props.tripId}/checklists/${checklist.id}`, {
       method: "PUT",
       body: { name },
     })
-    editingListId.value = null
-    await refresh()
   } catch (e: unknown) {
     console.error("Failed to update checklist:", e)
-    toast.error("Couldn't rename the checklist. Please try again.")
+    patchListName(checklist.id, checklist.name)
+    toast.error("Couldn't rename the list. Please try again.")
   }
 }
 
 async function toggleItem(checklistId: string, item: ChecklistItem) {
+  const checked = !item.checked
+  patchItem(item.id, { checked })
   try {
     await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items/${item.id}`, {
       method: "PUT",
-      body: { checked: !item.checked },
+      body: { checked },
     })
-    await refresh()
   } catch (e: unknown) {
     console.error("Failed to toggle item:", e)
-    toast.error("Couldn't update that item. Please try again.")
+    patchItem(item.id, { checked: !checked })
+    toast.error(`Couldn't save the tick on “${item.text}”. Please try again.`)
   }
 }
 
 async function addItem(checklistId: string) {
   const text = (newItemTexts.value[checklistId] ?? "").trim()
-  if (!text) return
+  if (!text || addingTo.value) return
   const category = (newItemCategories.value[checklistId] ?? "").trim() || undefined
+  addingTo.value = checklistId
   try {
     await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items`, {
       method: "POST",
@@ -177,6 +231,8 @@ async function addItem(checklistId: string) {
   } catch (e: unknown) {
     console.error("Failed to add item:", e)
     toast.error("Couldn't add the item. Please try again.")
+  } finally {
+    addingTo.value = null
   }
 }
 
@@ -186,71 +242,99 @@ function startEditItem(item: ChecklistItem) {
   editingItemText.value = item.text
 }
 
-async function saveItemText(checklistId: string, itemId: string) {
+async function saveItemText(checklistId: string, item: ChecklistItem) {
+  if (editingItemId.value !== item.id) return
+  editingItemId.value = null
   const text = editingItemText.value.trim()
-  if (!text) return
+  if (!text || text === item.text) return
+  patchItem(item.id, { text })
   try {
-    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items/${itemId}`, {
+    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items/${item.id}`, {
       method: "PUT",
       body: { text },
     })
-    editingItemId.value = null
-    await refresh()
   } catch (e: unknown) {
     console.error("Failed to update item:", e)
+    patchItem(item.id, { text: item.text })
     toast.error("Couldn't save the item. Please try again.")
   }
 }
 
-async function deleteItem(checklistId: string, itemId: string) {
+async function removeItem(checklistId: string, item: ChecklistItem) {
   try {
-    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items/${itemId}`, {
+    await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/items/${item.id}`, {
       method: "DELETE",
     })
+    toast.withAction(`Removed “${item.text}”.`, {
+      label: "Undo",
+      onClick: () => void restoreItem(checklistId, item),
+    })
     await refresh()
+    nextTick(() => document.getElementById(`list-${checklistId}`)?.focus())
   } catch (e: unknown) {
-    console.error("Failed to delete item:", e)
-    toast.error("Couldn't delete the item. Please try again.")
+    console.error("Failed to remove item:", e)
+    toast.error("Couldn't remove the item. Please try again.")
   }
 }
 
-// Template functions
-async function openTemplateModal(checklistId: string) {
-  templateTargetChecklistId.value = checklistId
+async function restoreItem(checklistId: string, item: ChecklistItem) {
+  const url = `/api/trips/${props.tripId}/checklists/${checklistId}/items`
+  try {
+    const restored = await $fetch<{ id: string }>(url, {
+      method: "POST",
+      body: { text: item.text, category: item.category, sortOrder: item.sortOrder },
+    })
+    if (item.checked) {
+      await $fetch(`${url}/${restored.id}`, { method: "PUT", body: { checked: true } })
+    }
+  } catch (e: unknown) {
+    console.error("Failed to restore item:", e)
+    toast.error(`Couldn't put “${item.text}” back. Please add it again.`)
+  }
+  await refresh()
+}
+
+async function loadTemplates() {
+  templatesState.value = "loading"
   try {
     templates.value = await $fetch<PackingTemplate[]>("/api/packing-templates")
-  } catch (e: unknown) {
-    console.error("Failed to load templates:", e)
-    toast.error("Couldn't load templates. Please try again.")
-    templates.value = []
+    templatesState.value = "ready"
+  } catch {
+    templatesState.value = "failed"
   }
-  showTemplateModal.value = true
+}
+
+function openTemplateModal(checklist: Checklist) {
+  openMenu.value = null
+  templateTarget.value = checklist
+  void loadTemplates()
 }
 
 async function loadTemplate(templateId: string) {
-  if (!templateTargetChecklistId.value) return
+  const target = templateTarget.value
+  if (!target || applyingTemplate.value) return
+  applyingTemplate.value = templateId
   try {
-    await $fetch(
-      `/api/trips/${props.tripId}/checklists/${templateTargetChecklistId.value}/load-template`,
-      {
-        method: "POST",
-        body: { templateId },
-      },
-    )
-    showTemplateModal.value = false
-    expandedLists.value.add(templateTargetChecklistId.value)
+    await $fetch(`/api/trips/${props.tripId}/checklists/${target.id}/load-template`, {
+      method: "POST",
+      body: { templateId },
+    })
+    templateTarget.value = null
+    expandedLists.value.add(target.id)
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to load template:", e)
-    toast.error("Couldn't load that template. Please try again.")
+    toast.error("Couldn't add that template. Please try again.")
+  } finally {
+    applyingTemplate.value = null
   }
 }
 
 async function deleteTemplate(template: PackingTemplate) {
   const ok = await confirm({
-    title: "Delete template",
-    message: `Delete the "${template.name}" template? Checklists already made from it are kept.`,
-    confirmText: "Delete",
+    title: `Delete “${template.name}”?`,
+    message: "Checklists already made from this template are kept.",
+    confirmText: "Delete template",
     destructive: true,
   })
   if (!ok) return
@@ -265,19 +349,33 @@ async function deleteTemplate(template: PackingTemplate) {
   }
 }
 
+function openSaveTemplate(checklist: Checklist) {
+  openMenu.value = null
+  showSaveTemplateForm.value = checklist.id
+  saveTemplateName.value = checklist.name
+}
+
+function closeSaveTemplate(checklistId: string) {
+  showSaveTemplateForm.value = null
+  nextTick(() => document.getElementById(`list-${checklistId}`)?.focus())
+}
+
 async function saveAsTemplate(checklistId: string) {
   const name = saveTemplateName.value.trim()
-  if (!name) return
+  if (!name || savingTemplate.value) return
+  savingTemplate.value = true
   try {
     await $fetch(`/api/trips/${props.tripId}/checklists/${checklistId}/save-as-template`, {
       method: "POST",
       body: { name },
     })
-    showSaveTemplateForm.value = null
-    saveTemplateName.value = ""
+    closeSaveTemplate(checklistId)
+    toast.success(`Saved “${name}” as a template. You can use it on any trip.`)
   } catch (e: unknown) {
     console.error("Failed to save template:", e)
     toast.error("Couldn't save the template. Please try again.")
+  } finally {
+    savingTemplate.value = false
   }
 }
 
@@ -288,297 +386,234 @@ function checkedCount(checklist: Checklist): number {
 
 <template>
   <div class="rounded-2xl border border-sand-200 bg-white p-4 sm:p-6">
-    <h3 class="text-sm font-semibold text-sand-900">Checklists</h3>
+    <h3 class="text-base font-semibold text-sand-900">Checklists</h3>
 
-    <!-- Create new -->
-    <div v-if="!readonly" class="mt-4 flex gap-2">
-      <input
-        v-model="newListName"
-        type="text"
-        placeholder="New checklist name..."
-        class="block min-h-11 flex-1 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-        @keydown.enter="createChecklist"
-      />
-      <button
-        class="inline-flex min-h-11 items-center rounded-lg bg-cta px-3 text-sm font-medium text-white hover:bg-cta-hover"
-        @click="createChecklist"
-      >
-        Add
-      </button>
+    <div v-if="error && !checklists" role="alert" class="mt-3 space-y-3">
+      <p class="text-sm text-sand-700">Couldn't load the checklists.</p>
+      <AppButton @click="refresh()">Try again</AppButton>
     </div>
 
-    <!-- Lists -->
-    <div v-if="checklists?.length" class="mt-4 space-y-3">
+    <p v-else-if="!checklists?.length" class="mt-1 text-sm text-sand-600">
+      {{
+        readonly
+          ? "No checklists yet."
+          : "Keep track of what to pack, book or buy. Everyone on the trip sees the same lists."
+      }}
+    </p>
+
+    <div v-else class="mt-4 space-y-3">
       <div
         v-for="checklist in checklists"
         :key="checklist.id"
-        class="rounded-lg border border-sand-200"
+        class="rounded-xl border border-sand-200"
       >
         <!-- List header -->
-        <div class="flex items-center justify-between gap-1 py-1 pl-3 pr-1">
+        <div class="flex items-center justify-between gap-1 p-1">
+          <input
+            v-if="editingListId === checklist.id"
+            v-model="editingListName"
+            v-focus
+            type="text"
+            aria-label="List name"
+            class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1"
+            @keydown.enter="(saveListName(checklist), stopEditing(`list-${checklist.id}`))"
+            @keydown.esc.stop="stopEditing(`list-${checklist.id}`)"
+            @blur="saveListName(checklist)"
+          />
           <button
-            class="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium text-sand-900"
+            v-else
+            :id="`list-${checklist.id}`"
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2 min-h-11 rounded-lg px-2 text-left text-sm font-medium text-sand-900 hover:bg-sand-50 focus-ring"
+            :aria-expanded="expandedLists.has(checklist.id)"
             @click="toggleList(checklist.id)"
           >
             <Icon
               name="lucide:chevron-right"
-              class="h-3.5 w-3.5 shrink-0 text-sand-400 transition-transform"
+              class="h-4 w-4 shrink-0 text-sand-500 transition-transform"
               :class="{ 'rotate-90': expandedLists.has(checklist.id) }"
             />
-            <template v-if="editingListId === checklist.id">
-              <input
-                v-model="editingListName"
-                type="text"
-                class="min-w-0 flex-1 rounded border border-sand-300 px-2 py-0.5 text-sm input-focus"
-                @keydown.enter="saveListName(checklist.id)"
-                @blur="saveListName(checklist.id)"
-                @click.stop
-              />
-            </template>
-            <template v-else>
-              <span class="truncate">{{ checklist.name }}</span>
-              <span
-                v-if="checklist.items.length"
-                class="shrink-0 text-xs font-normal text-sand-700"
-              >
-                ({{ checkedCount(checklist) }}/{{ checklist.items.length }})
-              </span>
-            </template>
+            <span class="truncate">{{ checklist.name }}</span>
+            <span v-if="checklist.items.length" class="shrink-0 font-normal text-sand-600">
+              {{ checkedCount(checklist) }} of {{ checklist.items.length }} done
+            </span>
           </button>
           <div v-if="!readonly" class="flex shrink-0">
-            <button
-              type="button"
-              class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:bg-ocean-50 hover:text-ocean-600 focus-ring"
-              title="Load from template"
-              aria-label="Load from template"
-              @click.stop="openTemplateModal(checklist.id)"
+            <PopoverButton
+              :open="openMenu === checklist.id"
+              icon="lucide:more-horizontal"
+              :label="`Options for ${checklist.name}`"
+              @update:open="openMenu = $event ? checklist.id : null"
             >
-              <Icon name="lucide:package-plus" class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:bg-forest-50 hover:text-forest-600 focus-ring"
-              title="Save as template"
-              aria-label="Save as template"
-              @click.stop="
-                () => {
-                  showSaveTemplateForm = showSaveTemplateForm === checklist.id ? null : checklist.id
-                  saveTemplateName = checklist.name
-                }
-              "
-            >
-              <Icon name="lucide:save" class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:bg-sand-100 hover:text-sand-600 focus-ring"
-              title="Edit name"
-              aria-label="Edit checklist name"
-              @click.stop="startEditList(checklist)"
-            >
-              <Icon name="lucide:edit" class="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:bg-red-50 hover:text-red-700 focus-ring"
-              title="Delete"
-              aria-label="Delete checklist"
-              @click.stop="deleteChecklist(checklist.id)"
-            >
-              <Icon name="lucide:trash-2" class="h-3.5 w-3.5" />
-            </button>
+              <button
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="openTemplateModal(checklist)"
+              >
+                <Icon name="lucide:package-plus" class="h-4 w-4 text-sand-500" />
+                Add from a template
+              </button>
+              <button
+                v-if="checklist.items.length"
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="openSaveTemplate(checklist)"
+              >
+                <Icon name="lucide:save" class="h-4 w-4 text-sand-500" />
+                Save as a template
+              </button>
+              <button
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="startEditList(checklist)"
+              >
+                <Icon name="lucide:pencil" class="h-4 w-4 text-sand-500" />
+                Rename list
+              </button>
+              <button
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-red-700 hover:bg-red-50"
+                @click="((openMenu = null), deleteChecklist(checklist))"
+              >
+                <Icon name="lucide:trash-2" class="h-4 w-4" />
+                Delete list
+              </button>
+            </PopoverButton>
           </div>
         </div>
 
-        <!-- Save as template inline form -->
-        <div
+        <form
           v-if="showSaveTemplateForm === checklist.id"
-          class="border-t border-sand-200 px-3 py-2"
+          class="flex flex-wrap gap-2 border-t border-sand-200 p-3"
+          @submit.prevent="saveAsTemplate(checklist.id)"
+          @keydown.esc="closeSaveTemplate(checklist.id)"
         >
-          <form class="flex gap-2" @submit.prevent="saveAsTemplate(checklist.id)">
-            <input
-              v-model="saveTemplateName"
-              type="text"
-              placeholder="Template name..."
-              class="block flex-1 rounded-lg border border-sand-300 px-2 py-1.5 text-sm input-focus"
-            />
-            <button
-              type="submit"
-              class="rounded-lg bg-cta px-3 py-1.5 text-xs font-medium text-white hover:bg-cta-hover"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              class="rounded-lg border border-sand-300 px-3 py-1.5 text-xs font-medium text-sand-600 hover:bg-sand-50"
-              @click="showSaveTemplateForm = null"
-            >
-              Cancel
-            </button>
-          </form>
-        </div>
+          <input
+            v-model="saveTemplateName"
+            v-focus
+            type="text"
+            aria-label="Template name"
+            placeholder="Template name"
+            class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus basis-full sm:flex-1 sm:basis-0"
+          />
+          <AppButton type="submit" look="primary" :loading="savingTemplate" loading-text="Saving…">
+            Save template
+          </AppButton>
+          <AppButton look="quiet" @click="closeSaveTemplate(checklist.id)">Cancel</AppButton>
+        </form>
 
-        <!-- Items -->
-        <div v-if="expandedLists.has(checklist.id)" class="border-t border-sand-200 px-3 py-2">
-          <!-- Group by category if any items have categories -->
-          <template v-if="checklist.items.some((i) => i.category)">
-            <div
-              v-for="group in groupByCategory(checklist.items)"
-              :key="group.category"
-              class="mb-2 last:mb-0"
+        <div v-if="expandedLists.has(checklist.id)" class="border-t border-sand-200 p-3">
+          <p v-if="!checklist.items.length" class="mb-2 text-sm text-sand-600">
+            {{ readonly ? "Nothing on this list yet." : "Nothing here yet. Add the first item." }}
+          </p>
+          <div v-for="group in groupByCategory(checklist.items)" :key="group.category" class="mb-2">
+            <span
+              v-if="checklist.items.some((i) => i.category)"
+              class="inline-block rounded-full px-2.5 py-0.5 text-sm font-medium"
+              :class="getCategoryClass(group.category)"
             >
-              <div class="mb-1 flex items-center gap-1.5">
-                <span
-                  class="inline-block rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  :class="getCategoryClass(group.category)"
-                >
-                  {{ group.category }}
-                </span>
-              </div>
-              <div
-                v-for="item in group.items"
-                :key="item.id"
-                class="flex items-center justify-between py-1 pl-1"
-              >
-                <label class="flex items-center gap-2 text-sm cursor-pointer min-w-0">
-                  <input
-                    type="checkbox"
-                    :checked="item.checked"
-                    :disabled="readonly"
-                    class="shrink-0 rounded border-sand-300 text-terra-500 focus:ring-terra-500"
-                    @change="toggleItem(checklist.id, item)"
-                  />
-                  <input
-                    v-if="editingItemId === item.id"
-                    v-model="editingItemText"
-                    type="text"
-                    class="min-w-0 flex-1 rounded border border-sand-300 px-1.5 py-0.5 text-sm input-focus"
-                    @keydown.enter="saveItemText(checklist.id, item.id)"
-                    @blur="saveItemText(checklist.id, item.id)"
-                    @click.stop
-                  />
-                  <span
-                    v-else
-                    class="min-w-0 truncate"
-                    :class="item.checked ? 'text-sand-700 line-through' : 'text-sand-700'"
-                    @dblclick.prevent="startEditItem(item)"
-                  >
-                    {{ item.text }}
-                  </span>
-                </label>
-                <div v-if="!readonly" class="flex shrink-0 items-center">
-                  <button
-                    v-if="editingItemId !== item.id"
-                    type="button"
-                    class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:text-terra-500 focus-ring"
-                    title="Edit item"
-                    aria-label="Edit item"
-                    @click="startEditItem(item)"
-                  >
-                    <Icon name="lucide:edit" class="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:text-red-700 focus-ring"
-                    title="Delete item"
-                    aria-label="Delete item"
-                    @click="deleteItem(checklist.id, item.id)"
-                  >
-                    <Icon name="lucide:x" class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </template>
-
-          <!-- Flat list (no categories) -->
-          <template v-else>
+              {{ group.category }}
+            </span>
             <div
-              v-for="item in checklist.items"
+              v-for="item in group.items"
               :key="item.id"
-              class="flex items-center justify-between py-1"
+              class="flex items-center justify-between gap-1"
             >
-              <label class="flex items-center gap-2 text-sm cursor-pointer min-w-0">
+              <input
+                v-if="editingItemId === item.id"
+                v-model="editingItemText"
+                v-focus
+                type="text"
+                aria-label="Item"
+                class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1"
+                @keydown.enter="
+                  (saveItemText(checklist.id, item), stopEditing(`edit-item-${item.id}`))
+                "
+                @keydown.esc.stop="stopEditing(`edit-item-${item.id}`)"
+                @blur="saveItemText(checklist.id, item)"
+              />
+              <label
+                v-else
+                class="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-1 text-sm"
+                :class="{ 'cursor-pointer': !readonly }"
+              >
                 <input
                   type="checkbox"
                   :checked="item.checked"
                   :disabled="readonly"
-                  class="shrink-0 rounded border-sand-300 text-terra-500 focus:ring-terra-500"
+                  class="h-5 w-5 shrink-0 rounded border-sand-300 text-terra-500 focus:ring-terra-500"
                   @change="toggleItem(checklist.id, item)"
                 />
-                <input
-                  v-if="editingItemId === item.id"
-                  v-model="editingItemText"
-                  type="text"
-                  class="min-w-0 flex-1 rounded border border-sand-300 px-1.5 py-0.5 text-sm input-focus"
-                  @keydown.enter="saveItemText(checklist.id, item.id)"
-                  @blur="saveItemText(checklist.id, item.id)"
-                  @click.stop
-                />
                 <span
-                  v-else
-                  class="min-w-0 truncate"
-                  :class="item.checked ? 'text-sand-700 line-through' : 'text-sand-700'"
-                  @dblclick.prevent="startEditItem(item)"
+                  class="min-w-0 break-words"
+                  :class="item.checked ? 'text-sand-600 line-through' : 'text-sand-800'"
                 >
                   {{ item.text }}
                 </span>
               </label>
-              <div v-if="!readonly" class="flex shrink-0 items-center">
-                <button
-                  v-if="editingItemId !== item.id"
-                  type="button"
-                  class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:text-terra-500 focus-ring"
-                  title="Edit item"
-                  aria-label="Edit item"
+              <div v-if="!readonly && editingItemId !== item.id" class="flex shrink-0">
+                <AppButton
+                  :id="`edit-item-${item.id}`"
+                  look="quiet"
+                  icon="lucide:pencil"
+                  :label="`Edit ${item.text}`"
                   @click="startEditItem(item)"
-                >
-                  <Icon name="lucide:edit" class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  class="min-h-11 min-w-11 inline-flex items-center justify-center rounded text-sand-500 hover:text-red-700 focus-ring"
-                  title="Delete item"
-                  aria-label="Delete item"
-                  @click="deleteItem(checklist.id, item.id)"
-                >
-                  <Icon name="lucide:x" class="h-3.5 w-3.5" />
-                </button>
+                />
+                <AppButton
+                  look="quiet"
+                  icon="lucide:x"
+                  :label="`Remove ${item.text}`"
+                  @click="removeItem(checklist.id, item)"
+                />
               </div>
             </div>
-          </template>
+          </div>
 
-          <!-- Add item -->
-          <div v-if="!readonly" class="mt-1 flex gap-1.5">
+          <form
+            v-if="!readonly"
+            class="flex flex-wrap gap-2"
+            @submit.prevent="addItem(checklist.id)"
+          >
             <input
               v-model="newItemTexts[checklist.id]"
               type="text"
-              placeholder="Add item..."
-              class="block flex-1 rounded border border-sand-200 px-2 py-1 text-sm input-focus"
-              @keydown.enter="addItem(checklist.id)"
+              :aria-label="`New item for ${checklist.name}`"
+              placeholder="Add an item"
+              class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus basis-full sm:flex-1 sm:basis-0"
             />
             <input
               v-model="newItemCategories[checklist.id]"
               type="text"
               list="category-suggestions"
-              placeholder="Category"
-              class="block w-24 rounded border border-sand-200 px-2 py-1 text-xs input-focus"
+              aria-label="Category (optional)"
+              placeholder="Category (optional)"
+              class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1 sm:w-44 sm:flex-none"
             />
-          </div>
+            <AppButton type="submit" :loading="addingTo === checklist.id" loading-text="Adding…">
+              Add item
+            </AppButton>
+          </form>
         </div>
       </div>
     </div>
 
-    <p v-else class="mt-4 text-center text-xs text-sand-700">
-      {{ readonly ? "No checklists yet." : "No checklists yet. Create one above." }}
-    </p>
+    <form v-if="!readonly && checklists" class="mt-4 flex gap-2" @submit.prevent="createChecklist">
+      <input
+        v-model="newListName"
+        type="text"
+        aria-label="New list name"
+        placeholder="New list, e.g. Packing"
+        class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1"
+      />
+      <AppButton type="submit" class="shrink-0" :loading="creating" loading-text="Adding…">
+        Add list
+      </AppButton>
+    </form>
 
-    <!-- Category datalist -->
     <datalist id="category-suggestions">
       <option v-for="cat in allCategories" :key="cat" :value="cat" />
     </datalist>
 
-    <!-- Template selection modal -->
     <Teleport to="body">
       <Transition
         enter-active-class="duration-200 ease-out"
@@ -588,57 +623,79 @@ function checkedCount(checklist: Checklist): number {
         leave-from-class="opacity-100"
         leave-to-class="opacity-0"
       >
-        <div v-if="showTemplateModal" class="fixed inset-0 z-[70] flex items-center justify-center">
-          <div class="fixed inset-0 bg-black/40" @click="showTemplateModal = false" />
-          <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl mx-4">
-            <div class="flex items-center justify-between">
-              <h3 class="font-display text-lg text-sand-900">Load Template</h3>
-              <button
-                class="rounded p-1 text-sand-400 hover:text-sand-600"
-                @click="showTemplateModal = false"
-              >
-                <Icon name="lucide:x" class="h-4 w-4" />
-              </button>
+        <div
+          v-if="templateTarget"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
+          @click.self="templateTarget = null"
+        >
+          <div
+            ref="templateDialog"
+            role="dialog"
+            aria-modal="true"
+            :aria-labelledby="templateHeadingId"
+            tabindex="-1"
+            class="flex max-h-[85dvh] w-full max-w-md flex-col rounded-2xl border border-sand-200 bg-white shadow-2xl focus:outline-none"
+          >
+            <div
+              class="flex items-start justify-between gap-3 border-b border-sand-200 py-3 pl-6 pr-3"
+            >
+              <div class="min-w-0 pt-1.5">
+                <h2 :id="templateHeadingId" class="font-display text-lg text-sand-900">
+                  Add from a template
+                </h2>
+                <p class="text-sm text-sand-600">
+                  Its items join “{{ templateTarget.name }}”. What's there already stays.
+                </p>
+              </div>
+              <AppButton
+                look="quiet"
+                icon="lucide:x"
+                label="Close"
+                @click="templateTarget = null"
+              />
             </div>
-            <p class="mt-1 text-xs text-sand-500">
-              Items will be added to your checklist. Existing items are kept.
-            </p>
 
-            <div v-if="templates.length" class="mt-4 max-h-80 space-y-2 overflow-y-auto">
-              <div v-for="tmpl in templates" :key="tmpl.id" class="flex items-stretch gap-1.5">
+            <div class="min-h-0 space-y-2 overflow-y-auto p-4">
+              <p
+                v-if="templatesState === 'loading'"
+                role="status"
+                class="p-2 text-sm text-sand-600"
+              >
+                Loading templates…
+              </p>
+              <div v-else-if="templatesState === 'failed'" role="alert" class="space-y-3 p-2">
+                <p class="text-sm text-sand-700">Couldn't load the templates.</p>
+                <AppButton @click="loadTemplates">Try again</AppButton>
+              </div>
+              <p v-else-if="!templates.length" class="p-2 text-sm text-sand-600">
+                No templates yet. Open a list's options and choose “Save as a template”.
+              </p>
+              <div v-for="tmpl in templates" v-else :key="tmpl.id" class="flex items-center gap-1">
                 <button
-                  class="min-w-0 flex-1 rounded-xl border border-sand-200 p-3 text-left transition hover:border-sand-300 hover:bg-sand-50"
+                  type="button"
+                  class="min-h-11 min-w-0 flex-1 rounded-xl border border-sand-200 p-3 text-left transition hover:border-sand-300 hover:bg-sand-50 focus-ring"
+                  :aria-busy="applyingTemplate === tmpl.id"
                   @click="loadTemplate(tmpl.id)"
                 >
-                  <div class="flex items-center justify-between">
-                    <span class="text-sm font-medium text-sand-900">{{ tmpl.name }}</span>
-                    <span class="flex items-center gap-1 text-xs text-sand-700">
-                      <Icon
-                        v-if="tmpl.isGlobal"
-                        name="lucide:globe"
-                        class="h-3 w-3"
-                        title="Built-in template"
-                      />
-                      {{ tmpl.items.length }} items
+                  <span class="flex items-center justify-between gap-3 text-sm">
+                    <span class="min-w-0 font-medium text-sand-900">{{ tmpl.name }}</span>
+                    <span class="shrink-0 text-sand-600">
+                      {{ applyingTemplate === tmpl.id ? "Adding…" : itemCount(tmpl.items.length) }}
                     </span>
-                  </div>
-                  <p v-if="tmpl.description" class="mt-0.5 text-xs text-sand-500">
+                  </span>
+                  <span v-if="tmpl.description" class="mt-0.5 block text-sm text-sand-600">
                     {{ tmpl.description }}
-                  </p>
+                  </span>
                 </button>
-                <button
+                <AppButton
                   v-if="!tmpl.isGlobal"
-                  type="button"
-                  class="focus-ring inline-flex min-w-11 items-center justify-center rounded-xl text-sand-400 transition hover:bg-red-50 hover:text-red-700"
-                  :aria-label="`Delete template ${tmpl.name}`"
-                  :title="`Delete template ${tmpl.name}`"
+                  look="quiet-danger"
+                  icon="lucide:trash-2"
+                  :label="`Delete template ${tmpl.name}`"
                   @click="deleteTemplate(tmpl)"
-                >
-                  <Icon name="lucide:trash-2" class="h-4 w-4" />
-                </button>
+                />
               </div>
             </div>
-            <p v-else class="mt-4 text-center text-sm text-sand-700">No templates available yet.</p>
           </div>
         </div>
       </Transition>
