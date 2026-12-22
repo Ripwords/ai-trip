@@ -45,6 +45,11 @@ describe("the AI panel", () => {
     )
   })
 
+  it("moves focus on when the card in use has just been hidden", () => {
+    const keep = dock.match(/function keepFocus\(\)[\s\S]*?\n}/)?.[0] ?? ""
+    expect(keep).toContain("active.getClientRects().length === 0")
+  })
+
   it("says what thinking longer costs in words", () => {
     expect(dock).not.toContain("3×")
     expect(dock).toContain("3 credits per message")

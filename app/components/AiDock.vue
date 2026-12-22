@@ -222,6 +222,7 @@ function keepFocus() {
       !active ||
       active === document.body ||
       active === dialogRef.value ||
+      active.getClientRects().length === 0 ||
       active.matches(":disabled")
     if (!expanded.value || !lost) return
     // Focusing the field on a phone would bring up the keyboard over the reply.
