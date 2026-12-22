@@ -69,7 +69,7 @@ describe("where the need appears", () => {
     await buildTripOutline(input, {
       generate: async (args) => {
         outline = args.prompt
-        return { days: [], avoidRepeats: [] }
+        return { routeReasoning: "", days: [], avoidRepeats: [] }
       },
     }).catch(() => undefined)
     expect(outline).toContain(NEED)

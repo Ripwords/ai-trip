@@ -100,9 +100,9 @@ export function sanitizePromptInput(input: string): string | null {
  * `X] · PLANNING NOW` could forge either one. Do not duplicate this function;
  * both server/lib/ai.ts and server/lib/discuss-context.ts import it from here.
  */
-export function escapeCtx(s: string): string {
+export function escapeCtx(s: string, maxLength = 120): string {
   return s
     .replace(/[[\]]/g, "")
     .replace(/[\x00-\x1F]/g, " ")
-    .slice(0, 120)
+    .slice(0, maxLength)
 }

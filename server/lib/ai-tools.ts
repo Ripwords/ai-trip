@@ -66,6 +66,25 @@ export interface TripToolsContext {
   userId?: string
 }
 
+/** A failed lookup has to reach the traveler as one, never as a guess. */
+export function distanceResult(matrix: Awaited<ReturnType<typeof getDistanceMatrix>>) {
+  const el = matrix[0]?.[0]
+  if (!el || el.status !== "OK") {
+    return {
+      ok: false as const,
+      error:
+        "The travel time could not be checked. If it matters to your answer, say it could not be checked, and call any figure of your own a guess.",
+    }
+  }
+  return {
+    ok: true as const,
+    durationSeconds: el.duration?.value ?? null,
+    distanceMeters: el.distance?.value ?? null,
+    durationText: el.duration?.text ?? null,
+    distanceText: el.distance?.text ?? null,
+  }
+}
+
 export function createTripTools(ctx: TripToolsContext) {
   const searchPlaces = tool({
     description:
@@ -113,15 +132,11 @@ export function createTripTools(ctx: TripToolsContext) {
       to: z.object({ lat: z.number(), lng: z.number() }),
     }),
     execute: async (input) => {
-      const matrix = await getDistanceMatrix([input.from], [input.to], ctx.transportMode)
-      const el = matrix[0]?.[0]
-      if (!el || el.status !== "OK") return { ok: false }
-      return {
-        ok: true,
-        durationSeconds: el.duration?.value ?? null,
-        distanceMeters: el.distance?.value ?? null,
-        durationText: el.duration?.text ?? null,
-        distanceText: el.distance?.text ?? null,
+      try {
+        return distanceResult(await getDistanceMatrix([input.from], [input.to], ctx.transportMode))
+      } catch (e: unknown) {
+        console.error("[getDistance] Lookup failed:", e)
+        return distanceResult([])
       }
     },
   })

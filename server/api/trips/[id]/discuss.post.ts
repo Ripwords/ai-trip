@@ -29,7 +29,8 @@ import {
   worstCaseThinkingCredits,
 } from "../../../utils/ai-credit-cost"
 import { getTripWithRelations, loadPartySize } from "../../../lib/trips"
-import { buildTripContext } from "../../../lib/discuss-context"
+import { buildFindingsCtx, buildTripContext } from "../../../lib/discuss-context"
+import { allFindings } from "../../../lib/itinerary-review"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
 import { aiProviderOptions, thinkingAvailable } from "../../../lib/ai-config"
 import type { FlightPromptInput } from "../../../lib/ai"
@@ -251,14 +252,14 @@ export default defineEventHandler(async (event) => {
     // Inject trip context into the latest user message so the agent has it on every turn
     // without needing to call read_day / read_trip_summary.
     const tripContext = tripForCtx
-      ? buildTripContext(
+      ? `${buildTripContext(
           tripForCtx,
           dayId,
           flights,
           { tripNotes: trip.tripNotes, savedIdeas },
           spend,
           party,
-        )
+        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights }), dayId)}`
       : ""
     if (tripContext) {
       const lastUserIdx = cleanMessages.findLastIndex((m) => m.role === "user")
