@@ -193,7 +193,7 @@ describe("resolveExpenseSplits", () => {
           splitValues: { a: 35, b: 10 },
           memberIds,
         }),
-      /must sum to/i,
+      /amounts must add up to the total/i,
     )
   })
 

@@ -60,7 +60,7 @@ export function resolveSplits(input: ResolveSplitsInput): ResolvedSplits {
       total += v
     }
     if (total !== amountMinor) {
-      throw new Error(`Exact splits must sum to the expense amount (${total} ≠ ${amountMinor})`)
+      throw new Error("The amounts must add up to the total of the expense.")
     }
     return result
   }
@@ -71,10 +71,10 @@ export function resolveSplits(input: ResolveSplitsInput): ResolvedSplits {
     // A negative or NaN weight is never a typo the code should guess at: the
     // old version clamped it to 0, silently rewriting what the user stated.
     if (!Number.isFinite(v)) {
-      throw new Error(`${mode} splits must be finite numbers (got ${String(v)} for "${id}")`)
+      throw new Error("Enter a number for everyone who shares this.")
     }
     if (v < 0) {
-      throw new Error(`${mode} splits cannot be negative (got ${v} for "${id}")`)
+      throw new Error("A person's share can't be below zero.")
     }
     return v
   })
@@ -88,13 +88,15 @@ export function resolveSplits(input: ResolveSplitsInput): ResolvedSplits {
   // rejected the analogous mismatch; `percent` now matches it. The tolerance
   // absorbs float dust from form inputs (33.33 x 3 = 99.99).
   if (mode === "percent" && Math.abs(weightTotal - 100) > PERCENT_TOLERANCE) {
-    throw new Error(`Percent splits must sum to 100 (${weightTotal} ≠ 100)`)
+    throw new Error(
+      `The percentages must add up to 100. They add up to ${Number(weightTotal.toFixed(2))} now.`,
+    )
   }
 
   // Shares are genuinely relative, so normalising them is correct — but an
   // all-zero form is a mistake, not an instruction to split equally.
   if (weightTotal <= 0) {
-    throw new Error(`${mode} splits must include at least one non-zero value`)
+    throw new Error("Give at least one person a share above zero.")
   }
 
   return distributeByLargestRemainder(amountMinor, participantIds, weights, weightTotal)
