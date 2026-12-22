@@ -758,14 +758,18 @@ async function handleTransportModeChange(mode: TransportMode) {
   }
 }
 
+// The server knows neither the traveler's date nor the stored day, so no day is
+// open until the page has mounted. Picking one earlier breaks hydration.
+const mounted = ref(false)
+onMounted(() => (mounted.value = true))
+
 // Set activeDayId: prioritize today's date > sessionStorage > first day
 watch(
-  sortedDays,
-  (days) => {
-    if (days.length === 0) return
+  [sortedDays, mounted],
+  ([days, isMounted]) => {
+    if (!isMounted || days.length === 0) return
 
-    // On first client-side run, auto-select today's day or restore from sessionStorage
-    if (import.meta.client && !sessionRestored) {
+    if (!sessionRestored) {
       sessionRestored = true
 
       // Priority 1: If one of the days matches today, jump to it
