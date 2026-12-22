@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../../../../db"
 import { activities, activityComments } from "../../../../../db/schema"
+import { notifyCommented } from "../../../../../lib/trip-notifications"
 import { activityIdParamsSchema } from "../../../../../utils/schemas"
 
 const commentBodySchema = z.object({
@@ -32,6 +33,15 @@ export default defineEventHandler(async (event) => {
       text: body.text,
     })
     .returning()
+
+  await notifyCommented({
+    tripId: id,
+    activityId,
+    activityName: activity.name,
+    userId: session.user.id,
+    name: session.user.name,
+    text: body.text,
+  })
 
   return comment
 })

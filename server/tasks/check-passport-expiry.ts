@@ -2,6 +2,7 @@ import { db } from "../db"
 import { userPassports, user } from "../db/schema"
 import { and, isNotNull, eq, lte, gt } from "drizzle-orm"
 import { sendPassportExpiryEmail } from "../lib/email"
+import { remind } from "../lib/push"
 import { countries } from "#shared/utils/countries"
 import { EXPIRY_REMINDER_MILESTONES } from "../../app/utils/passport-renewal"
 import type { ExpiryReminderMilestone } from "../../app/utils/passport-renewal"
@@ -19,7 +20,7 @@ function countryName(code: string): string {
 export default defineTask({
   meta: {
     name: "check-passport-expiry",
-    description: "Send email reminders for passports expiring within 6, 3, or 1 month",
+    description: "Send email and push reminders for passports expiring within 6, 3, or 1 month",
   },
   async run() {
     const siteUrl = process.env.NUXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000"
@@ -65,6 +66,19 @@ export default defineTask({
       // Skip if we already sent this milestone
       if (passport.lastExpiryReminder === currentMilestone.key) continue
 
+      // Keeps its own record of what was sent, so it doesn't wait on the email.
+      await remind(
+        passport.userId,
+        `passport:${passport.passportId}:${currentMilestone.key}:${passport.expiryDate}`,
+        "passport",
+        {
+          title: "Your passport expires soon",
+          body: `Your ${countryName(passport.countryCode)} passport has less than ${currentMilestone.label} left. Many countries ask for 6 months.`,
+          url: "/settings",
+          tag: `passport:${passport.passportId}`,
+        },
+      )
+
       // Get the user's email
       const userData = await db.query.user.findFirst({
         where: eq(user.id, passport.userId),
@@ -90,10 +104,10 @@ export default defineTask({
 
         sent++
         console.log(
-          `[passport-expiry] Sent ${currentMilestone.label} reminder to ${userData.email} for ${passport.countryCode} passport`,
+          `[passport-expiry] Sent ${currentMilestone.label} reminder for a ${passport.countryCode} passport`,
         )
       } catch (e) {
-        console.error(`[passport-expiry] Failed to send reminder to ${userData.email}:`, e)
+        console.error(`[passport-expiry] Failed to send a reminder:`, e)
       }
     }
 
