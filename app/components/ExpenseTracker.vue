@@ -1044,6 +1044,7 @@ function getMemberName(userId: string | null): string {
                 v-if="formSplitMode !== 'equal' && formParticipantIds.includes(m.userId)"
                 v-model="formSplitValues[m.userId]"
                 type="number"
+                inputmode="decimal"
                 step="0.01"
                 min="0"
                 :aria-label="`${m.user.name}: ${splitModeLabels[formSplitMode]}`"

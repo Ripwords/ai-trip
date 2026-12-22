@@ -495,7 +495,6 @@ onMounted(() => {
 .map-btn {
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: #1c1810;
 }
 .map-btn:hover {
@@ -515,7 +514,6 @@ onMounted(() => {
 .map-overlay {
   background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 .map-overlay-text {
   color: #1c1810;
@@ -525,7 +523,6 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid rgba(28, 24, 16, 0.12);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: #1c1810;
 }
 .map-filter-pill.is-hidden {

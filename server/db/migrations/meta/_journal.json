@@ -379,6 +379,13 @@
       "when": 1797909375810,
       "tag": "0053_activity_locked",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797944094851,
+      "tag": "0054_spicy_the_renegades",
+      "breakpoints": true
     }
   ]
 }

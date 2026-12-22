@@ -120,6 +120,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside))
             ref="searchInputRef"
             v-model="searchQuery"
             type="text"
+            enterkeyhint="search"
             role="combobox"
             aria-autocomplete="list"
             :aria-expanded="isOpen"

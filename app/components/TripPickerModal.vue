@@ -55,15 +55,11 @@ useBodyScrollLock(() => open.value)
 
 <template>
   <Teleport to="body">
-    <Transition
-      enter-active-class="duration-150 ease-out"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="duration-100 ease-in"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center">
+    <Transition name="sheet">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-[70] flex items-end justify-center pb-[var(--keyboard-inset,0px)] sm:items-center"
+      >
         <div class="fixed inset-0 bg-black/40" @click="close" />
         <div
           ref="panelRef"
@@ -71,7 +67,7 @@ useBodyScrollLock(() => open.value)
           aria-modal="true"
           aria-labelledby="trip-picker-title"
           tabindex="-1"
-          class="relative z-10 mx-4 flex max-h-[85dvh] w-full max-w-md flex-col rounded-2xl bg-white shadow-2xl"
+          class="sheet relative z-10 flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-2xl sm:mx-4 sm:rounded-2xl bg-white shadow-2xl"
         >
           <!-- Header -->
           <div class="flex items-center justify-between border-b border-sand-200 px-5 py-4">
@@ -110,6 +106,7 @@ useBodyScrollLock(() => open.value)
                 id="trip-picker-search"
                 v-model="search"
                 type="search"
+                enterkeyhint="search"
                 placeholder="Search trips"
                 class="min-h-11 w-full rounded-xl border border-sand-200 bg-sand-50 px-3 py-2 text-sm text-sand-900 placeholder:text-sand-600 focus-ring"
               />

@@ -7,6 +7,7 @@ import { trips, user as userTable } from "../../../../db/schema"
 import { uuidParamsSchema } from "../../../../utils/schemas"
 import { sendTripInviteEmail } from "../../../../lib/email"
 import { upsertPendingTripMember } from "../../../../lib/trip-members"
+import { notifyInvited } from "../../../../lib/trip-notifications"
 
 const inviteSchema = z.object({
   email: z.string().email(),
@@ -48,6 +49,14 @@ export default defineEventHandler(async (event) => {
     invitedByUserId: session.user.id,
     inviteTokenHash: hashedToken,
     expiresAt,
+  })
+
+  await notifyInvited({
+    invitedUserId: invitedUser?.id,
+    inviterName: session.user.name,
+    tripId: id,
+    tripTitle: trip.name || trip.destination,
+    token: rawToken,
   })
 
   try {

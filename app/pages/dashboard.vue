@@ -16,7 +16,7 @@ import {
 import { todayCard } from "../utils/today-card"
 import type { PassportFlight, PassportVisitedCountry } from "#shared/utils/passport-history"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", keepalive: true })
 useSeoMeta({
   title: "Trips",
   description: "Today's plan, your next trip and every trip you've made.",
@@ -31,13 +31,25 @@ const {
   error: flightsError,
   refresh: refreshFlights,
 } = useLazyFetch<(DashboardFlight & PassportFlight)[]>("/api/flights")
-const { data: visitedCountries, error: visitedError } =
-  useLazyFetch<PassportVisitedCountry[]>("/api/visited-countries")
-const { data: passports } = useLazyFetch<DashboardPassport[]>("/api/user/passports/summary")
+const {
+  data: visitedCountries,
+  error: visitedError,
+  refresh: refreshVisited,
+} = useLazyFetch<PassportVisitedCountry[]>("/api/visited-countries")
+const { data: passports, refresh: refreshPassports } = useLazyFetch<DashboardPassport[]>(
+  "/api/user/passports/summary",
+)
 
 useKeepLastLoaded(trips, tripsError, () =>
   toast.error("Couldn't refresh your trips. Showing the last loaded list."),
 )
+
+useFreshOnReturn(() => {
+  void refresh()
+  void refreshFlights()
+  void refreshVisited()
+  void refreshPassports()
+})
 
 const today = useCalendarToday()
 const todayDate = computed(() => new Date(`${today.value}T00:00:00`))
@@ -294,6 +306,8 @@ const briefing = computed(() =>
         </span>
       </NuxtLink>
     </div>
+
+    <NotificationPrompt v-if="briefing || nextTrip" />
 
     <div
       v-if="flightsError && !flights"

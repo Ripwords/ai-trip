@@ -237,3 +237,11 @@ export function airportLocalTime(value: string, iata: string): Date | null {
   const actual = zoneOffsetMs(candidate, zone)
   return new Date(actual === offset ? candidate : wall - actual)
 }
+
+/** What the clocks at `iata` read at `instant`. Null when the zone is unknown. */
+export function airportClock(instant: Date, iata: string): { date: string; time: string } | null {
+  const zone = AIRPORT_TIMEZONES[iata.toUpperCase()]
+  if (!zone) return null
+  const wall = new Date(instant.getTime() + zoneOffsetMs(instant.getTime(), zone)).toISOString()
+  return { date: wall.slice(0, 10), time: wall.slice(11, 16) }
+}

@@ -7,6 +7,12 @@ useHead({
   },
 })
 
+// Follows the phone when it switches between light and dark by itself.
+useDarkMode()
+
+// iOS shows a pressed state only on pages that listen for touches.
+onMounted(() => document.addEventListener("touchstart", () => {}, { passive: true }))
+
 useSeoMeta({
   ogType: "website",
   ogSiteName: "Plantrip",
@@ -19,6 +25,7 @@ useSeoMeta({
   <NuxtPwaAssets />
   <AppSplashScreen />
   <NuxtRouteAnnouncer />
+  <NuxtLoadingIndicator color="var(--color-sand-400)" :height="2" />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
@@ -28,6 +35,4 @@ useSeoMeta({
   <ClientOnly>
     <ToastHost />
   </ClientOnly>
-  <!-- Service worker updates apply automatically (registerType: autoUpdate);
-       no manual "Update available" prompt is needed. -->
 </template>

@@ -3,7 +3,7 @@ import type { CountryInfo } from "#shared/utils/countries"
 import type { CountryVisit } from "../utils/country-list"
 import type { LoadedRules, VisaAnswer, VisaRule } from "../utils/visa-answer"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", keepalive: true })
 useSeoMeta({
   title: "Travels",
   description: "The countries you've been to, the ones you want to see, and your travel history.",
@@ -47,9 +47,11 @@ watch(nationality, async (value) => {
   toast.error("Couldn't save your nationality. Please try again.")
 })
 
+const defaultPassport = () => passports.value?.find((p) => p.isDefault) ?? passports.value?.[0]
+
 async function settleNationality() {
   nationalitySettled.value = false
-  const saved = passports.value?.find((p) => p.isDefault) ?? passports.value?.[0]
+  const saved = defaultPassport()
   try {
     if (saved) nationality.value = saved.countryCode
     else if (!nationality.value) await fetchNationality()
@@ -107,6 +109,13 @@ function toggleMap() {
 const selected = ref<CountryInfo | null>(null)
 const saving = ref(false)
 watch(view, () => (selected.value = null))
+useFreshOnReturn(async () => {
+  void refreshVisited()
+  const before = defaultPassport()?.countryCode
+  await refreshPassports()
+  if (!passportsError.value && defaultPassport()?.countryCode !== before) await settleNationality()
+})
+onDeactivated(() => (selected.value = null))
 
 async function setVisitType(country: CountryInfo, type: CountryVisit | null) {
   saving.value = true

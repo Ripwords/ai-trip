@@ -70,4 +70,8 @@ How each part of the app works. For setup, architecture and the API, see the [de
 
 ## Progressive Web App
 
-Installable on iOS and Android, offline-capable via service worker, with periodic background sync.
+- **Install** — on Android and desktop Chrome or Edge, choose **Install** under Settings. On iPhone and iPad, tap **Share**, then **Add to Home Screen**
+- **Notifications** — off until you choose **Turn on notifications** under Settings › Notifications, once per device. On iPhone and iPad they only work after Plantrip is added to the Home Screen and opened from there. Each kind has its own switch, which applies to your account on every device: trip invites, travel companions (someone joins, or comments on a stop), trip reminders (a week before and the day before), flights (the day before) and passport expiry (6, 3 and 1 month before). Reminders go out once a day
+- **Offline** — trips and flights you have opened before stay readable without a connection, with a bar saying you're offline. Changes need a connection. Signing out removes the saved copies
+- **App gestures** — Back, or a swipe down on the handle, closes an open sheet before leaving the page. Tapping the tab you are already on scrolls to the top
+- **Send link** — on phones, sharing a trip opens the phone's own share menu

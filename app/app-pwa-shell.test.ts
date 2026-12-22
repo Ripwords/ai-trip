@@ -22,12 +22,10 @@ describe("PWA launch shell", () => {
     )
   })
 
-  it("uses auto-update service worker updates and avoids precaching Apple startup images", () => {
-    assert.match(nuxtConfigSource, /registerType:\s*"autoUpdate"/)
-    assert.match(
-      nuxtConfigSource,
-      /globIgnores:\s*\[[\s\S]*?"\*\*\/apple-splash-\*\.png"[\s\S]*?\]/,
-    )
+  it("ships its own worker, and never reloads the page to update it", () => {
+    assert.match(nuxtConfigSource, /strategies:\s*"injectManifest"/)
+    assert.match(nuxtConfigSource, /registerPlugin:\s*false/)
+    assert.doesNotMatch(nuxtConfigSource, /selfDestroying/)
   })
 
   it("mounts an app-rendered splashscreen before the routed page", () => {

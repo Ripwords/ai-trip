@@ -7,6 +7,7 @@ import { db } from "../db"
 import { admin, jwt } from "better-auth/plugins"
 import { activityLog, tripMembers, user as userTable } from "../db/schema"
 import { joinedMember } from "./trip-members"
+import { notifyJoined } from "./trip-notifications"
 
 if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set")
 
@@ -165,6 +166,7 @@ export const auth = betterAuth({
                 action: "member_joined",
                 description: `${user.name || user.email} joined the trip`,
               })
+              await notifyJoined({ tripId: invite.tripId, userId: user.id, name: user.name })
             }
 
             if (pendingInvites.length > 0) {

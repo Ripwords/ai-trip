@@ -1,6 +1,13 @@
 <script setup lang="ts">
 const route = useRoute()
 const { open: keyboardOpen } = useKeyboardOpen()
+const reducedMotion = useReducedMotion()
+
+/** Tapping the tab you are on goes back to the top. */
+function onTap(to: string) {
+  if (route.path !== to) return
+  window.scrollTo({ top: 0, behavior: reducedMotion.value ? "instant" : "smooth" })
+}
 </script>
 
 <template>
@@ -19,6 +26,7 @@ const { open: keyboardOpen } = useKeyboardOpen()
       <li v-for="tab in NAV_TABS" :key="tab.to">
         <NuxtLink
           :to="tab.to"
+          @click="onTap(tab.to)"
           class="focus-ring relative flex min-h-14 min-w-20 flex-col items-center justify-center rounded-xl px-3 py-1 transition-colors"
           :class="
             isTabActive(tab.to, route.path)

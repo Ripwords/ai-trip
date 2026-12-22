@@ -1,24 +1,8 @@
 <script setup lang="ts">
-const MIN_VISIBLE_MS = 850
-const EXIT_MS = 260
-const HARD_HIDE_MS = 3000
-
+// Covers the wait for the first script in the installed app, where there is no
+// browser around the page to show that something is happening.
 const visible = ref(true)
-const leaving = ref(false)
-
-onMounted(() => {
-  const hide = () => {
-    leaving.value = true
-    window.setTimeout(() => {
-      visible.value = false
-    }, EXIT_MS)
-  }
-
-  window.setTimeout(hide, MIN_VISIBLE_MS)
-  window.setTimeout(() => {
-    visible.value = false
-  }, HARD_HIDE_MS)
-})
+onMounted(() => (visible.value = false))
 </script>
 
 <template>
@@ -26,7 +10,6 @@ onMounted(() => {
     <div
       v-if="visible"
       class="app-splash-screen"
-      :class="{ 'app-splash-screen--leaving': leaving }"
       role="status"
       aria-live="polite"
       aria-label="Loading Plantrip"
@@ -49,7 +32,7 @@ onMounted(() => {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  display: grid;
+  display: none;
   place-content: center;
   justify-items: center;
   gap: 18px;
@@ -63,7 +46,12 @@ onMounted(() => {
   animation: app-splash-fallback 260ms ease 3s forwards;
 }
 
-.app-splash-screen--leaving,
+@media (display-mode: standalone) {
+  .app-splash-screen {
+    display: grid;
+  }
+}
+
 .app-splash-leave-active {
   opacity: 0;
   visibility: hidden;
@@ -174,7 +162,6 @@ onMounted(() => {
     animation-duration: 1ms;
   }
 
-  .app-splash-screen--leaving,
   .app-splash-leave-active {
     transition: none;
   }

@@ -50,8 +50,12 @@ async function share() {
       body: { displayName: displayName.value },
     })
     if (updating) toast.success("Shared recap updated.")
-    else if (await copyText(url)) toast.success("Link copied.")
-    else toast.info("Your link is ready. Copy it from the box below.")
+    else {
+      const link = { title: `My ${year.value} in travel`, url }
+      const sent = await sendLink(link, { share: deviceShare(), copy: copyText })
+      if (sent === "copied") toast.success("Link copied.")
+      else if (sent !== "shared") toast.info("Your link is ready. Copy it from the box below.")
+    }
     await refresh()
   } catch (e: unknown) {
     const err = e as { data?: { message?: string } }

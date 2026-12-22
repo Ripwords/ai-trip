@@ -623,17 +623,10 @@ function checkedCount(checklist: Checklist): number {
     </datalist>
 
     <Teleport to="body">
-      <Transition
-        enter-active-class="duration-200 ease-out"
-        enter-from-class="opacity-0"
-        enter-to-class="opacity-100"
-        leave-active-class="duration-150 ease-in"
-        leave-from-class="opacity-100"
-        leave-to-class="opacity-0"
-      >
+      <Transition name="sheet">
         <div
           v-if="templateTarget"
-          class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
+          class="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
           @click.self="closeTemplates"
         >
           <div
@@ -642,7 +635,7 @@ function checkedCount(checklist: Checklist): number {
             aria-modal="true"
             :aria-labelledby="templateHeadingId"
             tabindex="-1"
-            class="flex max-h-[85dvh] w-full max-w-md flex-col rounded-2xl border border-sand-200 bg-white shadow-2xl focus:outline-none"
+            class="sheet relative flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-2xl sm:rounded-2xl border border-sand-200 bg-white shadow-2xl focus:outline-none"
           >
             <div
               class="flex items-start justify-between gap-3 border-b border-sand-200 py-3 pl-6 pr-3"

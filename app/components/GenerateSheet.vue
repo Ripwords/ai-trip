@@ -51,10 +51,10 @@ useBodyScrollLock(() => props.open)
   </Transition>
 
   <Transition
-    enter-active-class="duration-200 ease-out"
+    enter-active-class="duration-200 ease-out motion-reduce:transition-none"
     enter-from-class="translate-y-full lg:translate-y-0 lg:translate-x-full"
     enter-to-class="translate-y-0 lg:translate-x-0"
-    leave-active-class="duration-150 ease-in"
+    leave-active-class="duration-150 ease-in motion-reduce:transition-none"
     leave-from-class="translate-y-0 lg:translate-x-0"
     leave-to-class="translate-y-full lg:translate-y-0 lg:translate-x-full"
   >
@@ -65,7 +65,7 @@ useBodyScrollLock(() => props.open)
       aria-modal="true"
       :aria-labelledby="headingId"
       tabindex="-1"
-      class="fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col rounded-t-2xl border border-sand-200 bg-white shadow-2xl focus:outline-none lg:inset-x-auto lg:bottom-auto lg:right-0 lg:top-0 lg:h-full lg:max-h-none lg:w-md lg:rounded-none lg:rounded-l-2xl"
+      class="sheet-lg fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col rounded-t-2xl border border-sand-200 bg-white shadow-2xl focus:outline-none lg:inset-x-auto lg:bottom-auto lg:right-0 lg:top-0 lg:h-full lg:max-h-none lg:w-md lg:rounded-none lg:rounded-l-2xl"
     >
       <div class="flex items-center justify-between gap-3 px-5 pt-4">
         <h2 :id="headingId" class="min-w-0 font-display text-lg text-sand-900">

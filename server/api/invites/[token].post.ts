@@ -5,6 +5,7 @@ import { z } from "zod"
 import { db } from "../../db"
 import { tripMembers } from "../../db/schema"
 import { joinedMember } from "../../lib/trip-members"
+import { notifyJoined } from "../../lib/trip-notifications"
 
 const paramsSchema = z.object({
   token: z.string().uuid(),
@@ -76,6 +77,11 @@ export default defineEventHandler(async (event) => {
     userId: session.user.id,
     action: "member_joined",
     description: `${session.user.name || session.user.email} joined the trip`,
+  })
+  await notifyJoined({
+    tripId: invite.tripId,
+    userId: session.user.id,
+    name: session.user.name,
   })
 
   return { success: true, tripId: invite.tripId }

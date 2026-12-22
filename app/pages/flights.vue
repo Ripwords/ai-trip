@@ -2,7 +2,7 @@
 import { deleteFlightPrompt } from "../utils/flight-facts"
 import { compareFlightsByDeparture, isUpcomingFlight } from "#shared/utils/flight-order"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", keepalive: true })
 useSeoMeta({
   title: "Flights",
   description: "Track your flight details, gates, and visa requirements.",
@@ -37,6 +37,8 @@ const { confirm } = useConfirm()
 useKeepLastLoaded(flights, flightsError, () =>
   toast.error("Couldn't refresh your flights. Showing the last loaded list."),
 )
+
+useFreshOnReturn(() => void refresh())
 
 const find = (id: string) => flights.value?.find((flight) => flight.id === id)
 

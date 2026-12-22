@@ -239,8 +239,10 @@
 }
 
 /* Card hover shadow in dark mode */
-.dark .card-hover:hover {
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+@media (hover: hover) {
+  .dark .card-hover:hover {
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  }
 }
 
 /* Input focus ring in dark mode */
@@ -286,7 +288,6 @@
 .glass {
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 /* Card hover lift */
@@ -295,9 +296,11 @@
     transform 0.2s ease,
     box-shadow 0.2s ease;
 }
-.card-hover:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(28, 24, 16, 0.08);
+@media (hover: hover) {
+  .card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 30px rgba(28, 24, 16, 0.08);
+  }
 }
 
 /* Shimmer animation */
@@ -377,4 +380,84 @@ html.transitioning * {
    separate pane, so they keep their own colours. */
 .gmap-warm-dark img[src*="/maps/vt"] {
   filter: grayscale(1) sepia(0.3) brightness(0.95) contrast(1.15);
+}
+
+/* Shows past the ends of the page when a phone rubber-bands. */
+html {
+  background-color: var(--color-sand-50);
+}
+
+/* Touch: a press answers at once, and holding a control never selects its text. */
+a,
+button,
+summary,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+nav,
+button {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+@media (hover: none) {
+  a:active,
+  button:not(:disabled):active,
+  summary:active {
+    opacity: 0.6;
+  }
+}
+
+/* Panels that sit on the bottom edge of a phone. The grip appears only there,
+   and useSheetSwipe lets a panel be pulled down only while it has one. */
+@media (width < 40rem) {
+  .sheet {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--sheet-pad, 0px));
+  }
+  .sheet::before {
+    content: "";
+  }
+}
+@media (width < 64rem) {
+  .sheet-lg::before {
+    content: "";
+  }
+}
+.sheet::before,
+.sheet-lg::before {
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-sand-300);
+}
+
+.sheet-enter-active,
+.sheet-leave-active {
+  transition: opacity 0.2s ease-out;
+}
+.sheet-enter-active .sheet,
+.sheet-leave-active .sheet {
+  transition: translate 0.2s ease-out;
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+}
+@media (width < 40rem) {
+  .sheet-enter-from .sheet,
+  .sheet-leave-to .sheet {
+    translate: 0 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-enter-active,
+  .sheet-leave-active,
+  .sheet-enter-active .sheet,
+  .sheet-leave-active .sheet {
+    transition: none;
+  }
 }

@@ -58,6 +58,11 @@ ENCRYPTION_KEY=                  # openssl rand -base64 32
 # Optional
 AERODATABOX_API_KEY=             # RapidAPI free tier, ~600 calls/month
 RECEIPT_STORAGE_DRIVER=database  # database | memory
+
+# Notifications — optional; off while empty. bunx web-push generate-vapid-keys
+# Keep the same pair for good: changing it disconnects every device
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
 ```
 
 **3. Set up the database**
@@ -296,10 +301,11 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 
 ## Scheduled Tasks
 
-| Schedule             | Task                  | Description                            |
-| -------------------- | --------------------- | -------------------------------------- |
-| Jan 1 & Jul 1, 03:00 | Visa data import      | Refresh cached visa requirements       |
-| Daily, 09:00         | Passport expiry check | Email reminders for expiring passports |
+| Schedule                 | Task                      | Description                                                                        |
+| ------------------------ | ------------------------- | ---------------------------------------------------------------------------------- |
+| Jan 1 & Jul 1, 03:00 UTC | Visa data import          | Refresh cached visa requirements                                                   |
+| Daily, 09:00 UTC         | Passport expiry check     | Email and notification reminders for expiring passports                            |
+| Daily, 09:00 UTC         | Trip and flight reminders | Notifications a week before and the day before a trip, and the day before a flight |
 
 ## Contributing
 
