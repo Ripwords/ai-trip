@@ -4,10 +4,12 @@ const props = defineProps<{
   activeDayId: string | null
   /** The viewer's own calendar day, `YYYY-MM-DD`. */
   today: string
+  /** Days with a draft still to keep or discard. */
+  draftDayIds?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ select: [dayId: string] }>()
 
-const strip = computed(() => stripDays(props.days, props.today))
+const strip = computed(() => stripDays(props.days, props.today, props.draftDayIds))
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -55,8 +57,11 @@ watch(
               <span class="text-sm leading-tight">{{ day.weekday }}</span>
               <span class="font-display text-base leading-none tabular-nums">{{ day.number }}</span>
               <span
-                class="h-1 w-1 rounded-full bg-current"
-                :class="{ invisible: !day.hasStops }"
+                class="rounded-full"
+                :class="[
+                  day.hasDraft ? 'h-2 w-2 border-2 border-current' : 'h-1 w-1 bg-current',
+                  { invisible: !day.hasStops && !day.hasDraft },
+                ]"
                 aria-hidden="true"
               />
             </button>

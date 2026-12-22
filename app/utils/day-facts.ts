@@ -84,20 +84,24 @@ const stopCount = (n: number) => `${n} ${n === 1 ? "stop" : "stops"}`
 export function stripDays(
   days: readonly { id: string; date: string; activities: readonly unknown[] }[],
   today: string,
+  draftDayIds: ReadonlySet<string> = new Set(),
 ) {
   return days.map((day, i) => {
     const month = monthLabel(day.date)
     const previous = days[i - 1]
     const isToday = day.date === today
     const stops = day.activities.length
+    const hasDraft = draftDayIds.has(day.id)
+    const planned = stops ? stopCount(stops) : !hasDraft && "nothing planned"
     return {
       id: day.id,
       weekday: weekdayLabel(day.date),
       number: dayOfMonth(day.date),
       month: previous && monthLabel(previous.date) === month ? null : month,
       hasStops: stops > 0,
+      hasDraft,
       isToday,
-      label: [dayLabel(day.date), isToday && "today", stops ? stopCount(stops) : "nothing planned"]
+      label: [dayLabel(day.date), isToday && "today", planned, hasDraft && "draft waiting"]
         .filter(Boolean)
         .join(", "),
     }

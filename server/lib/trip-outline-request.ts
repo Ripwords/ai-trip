@@ -38,6 +38,8 @@ export function assertDistinctEmptyDayNumbers(trip: TripWithRelations): void {
 export async function buildOutlineForTrip(
   trip: TripWithRelations,
   userId: string,
+  /** Stops waiting as drafts, by day. Those days count as planned. */
+  drafted: Map<string, string[]> = new Map(),
 ): Promise<TripOutline> {
   const sortedDays = trip.days.toSorted((a, b) => a.dayNumber - b.dayNumber)
 
@@ -60,8 +62,8 @@ export async function buildOutlineForTrip(
       dayId: d.id,
       dayNumber: d.dayNumber,
       date: d.date,
-      isEmpty: d.activities.length === 0,
-      existingActivityNames: d.activities.map((a) => a.name),
+      isEmpty: d.activities.length === 0 && !drafted.has(d.id),
+      existingActivityNames: [...d.activities.map((a) => a.name), ...(drafted.get(d.id) ?? [])],
       accommodationName: d.accommodationName,
     })),
     // Same shape the day-AI and discuss endpoints send — including the local

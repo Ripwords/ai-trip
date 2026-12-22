@@ -1,94 +1,109 @@
 /**
- * Decides how a "Generate full itinerary" run should spend AI credits.
+ * The words and arithmetic behind Generate: what the outline costs, what the
+ * ticked days cost, and how a round of drafting ended.
  *
- * A fresh run costs N+1 prompts (1 trip-level plan + 1 per day). When the
- * traveler doesn't have that many left, planning is skipped rather than burning
- * a scarce credit on it, and days fall back to the generic prompt.
- *
- * RESUMING a run costs N, not N+1: the outline is stored on the run and reused,
- * so it is never bought twice. `outlineAlreadyPaid` switches the arithmetic and
- * the copy — quoting N+1 on a resume would be a lie about what is charged.
+ * A fresh outline costs 1 credit and each day 1 more. The outline is stored on
+ * the run, so coming back to it is free.
  */
 
-export interface GenerationConfirm {
-  title: string
-  message: string
-  confirmText: string
+/**
+ * - `buy`: ask before spending a credit on the outline
+ * - `reuse`: the trip already has a paid outline
+ * - `skip`: too few credits for the outline and every day, so spend them on days
+ */
+export type OutlineOffer = "nothing" | "no-credits" | "buy" | "reuse" | "skip"
+
+export function outlineOffer(
+  emptyDays: number,
+  creditsLeft: number | undefined,
+  outlinePaid: boolean,
+): OutlineOffer {
+  if (emptyDays === 0) return "nothing"
+  if (creditsLeft === 0) return "no-credits"
+  if (outlinePaid) return "reuse"
+  return creditsLeft === undefined || creditsLeft > emptyDays ? "buy" : "skip"
 }
 
-export type GenerationPlan =
-  | { mode: "none" }
-  | { mode: "outline"; dayCount: number; confirm: GenerationConfirm }
-  | { mode: "generic"; dayCount: number; confirm: GenerationConfirm }
+const credits = (n: number) => `${n} AI credit${n === 1 ? "" : "s"}`
+const dayCount = (n: number) => `${n} day${n === 1 ? "" : "s"}`
 
-export interface GenerationPlanOptions {
-  /**
-   * True when an existing run already holds a paid-for outline. The outline
-   * credit is not charged again, so it is not quoted again either.
-   */
-  outlineAlreadyPaid?: boolean
-}
-
-export function planGenerationRun(
-  emptyDayCount: number,
-  aiRemaining?: number,
-  options: GenerationPlanOptions = {},
-): GenerationPlan {
-  // Normalize inputs to ensure non-negative integers. Non-finite values are
-  // treated as missing/unknown to prevent broken iteration counts and messages.
-  const normalizedDayCount = Number.isFinite(emptyDayCount)
-    ? Math.max(0, Math.floor(emptyDayCount))
-    : 0
-
-  if (normalizedDayCount === 0) return { mode: "none" }
-
-  let normalizedAiRemaining = aiRemaining
-  if (normalizedAiRemaining !== undefined) {
-    if (!Number.isFinite(normalizedAiRemaining)) {
-      normalizedAiRemaining = undefined
-    } else {
-      normalizedAiRemaining = Math.max(0, Math.floor(normalizedAiRemaining))
-    }
-  }
-
-  const resuming = options.outlineAlreadyPaid === true
-  const dayWord = normalizedDayCount === 1 ? "day" : "days"
-  // Cost of going ahead: the day prompts, plus the outline only when it still
-  // has to be bought.
-  const totalCost = normalizedDayCount + (resuming ? 0 : 1)
-
-  if (normalizedAiRemaining == null || normalizedAiRemaining >= totalCost) {
+export function draftCost(
+  tickedDays: number,
+  creditsLeft: number | undefined,
+): { text: string; affordable: boolean } {
+  if (tickedDays === 0) return { text: "Tick the days to draft.", affordable: false }
+  if (creditsLeft === undefined) return { text: `Uses ${credits(tickedDays)}.`, affordable: true }
+  if (tickedDays > creditsLeft) {
     return {
-      mode: "outline",
-      dayCount: normalizedDayCount,
-      confirm: resuming
-        ? {
-            title: "Resume generating itinerary",
-            message: `Picking up where this trip left off — the trip-level plan is already paid for and will be reused. ${normalizedDayCount} ${dayWord} left to fill. Uses ${normalizedDayCount} AI prompt${normalizedDayCount === 1 ? "" : "s"} (1 per day).`,
-            confirmText: "Resume",
-          }
-        : {
-            title: "Generate full itinerary",
-            message: `AI will plan your ${normalizedDayCount} empty ${dayWord} together — themes, areas, and pacing — then fill each one. Uses ${totalCost} AI prompts (1 to plan the trip, 1 per day).`,
-            confirmText: "Generate",
-          },
+      text: `You have ${credits(creditsLeft)} left. Untick ${dayCount(tickedDays - creditsLeft)}.`,
+      affordable: false,
     }
   }
+  return { text: `Uses ${tickedDays} of your ${credits(creditsLeft)}.`, affordable: true }
+}
 
-  // normalizedAiRemaining === 0 still attempts one day so the server's 429 surfaces to
-  // the user as an error instead of the run silently doing nothing.
-  const dayCount =
-    normalizedAiRemaining === 0 ? 1 : Math.min(normalizedAiRemaining, normalizedDayCount)
+export type DayResult = "drafted" | "nothing-fits" | "failed" | "bad-theme" | "busy" | "already"
+export type DayOutcome = { dayId: string; dayNumber: number; result: DayResult }
+export type EarlyStop = "cancelled" | "out-of-credits"
 
-  return {
-    mode: "generic",
-    dayCount,
-    confirm: {
-      title: "Not enough AI prompts",
-      message: resuming
-        ? `Finishing the remaining ${normalizedDayCount} more days needs ${totalCost} prompts (1 per day) but you have ${normalizedAiRemaining} left this month. Fill ${dayCount} ${dayCount === 1 ? "day" : "days"} now instead?`
-        : `Planning the whole trip needs ${totalCost} prompts (1 to plan, 1 per day) but you have ${normalizedAiRemaining} left this month. Skip trip-level planning and fill ${dayCount} ${dayCount === 1 ? "day" : "days"} instead?`,
-      confirmText: "Continue anyway",
-    },
+/** "Day 3", "Days 1 and 2", "Days 1, 2 and 3". */
+export function dayList(numbers: number[]): string {
+  if (numbers.length === 1) return `Day ${numbers[0]}`
+  return `Days ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`
+}
+
+const PROBLEMS: [DayResult, (days: string, many: boolean) => string][] = [
+  ["failed", (days) => `${days} couldn't be drafted.`],
+  [
+    "bad-theme",
+    (days, many) =>
+      many
+        ? `The themes for ${days} couldn't be used. Reword them and try again.`
+        : `The theme for ${days} couldn't be used. Reword it and try again.`,
+  ],
+  ["nothing-fits", (days) => `Nothing new fits ${days}.`],
+  ["busy", (days, many) => `${days} ${many ? "are" : "is"} being drafted somewhere else.`],
+  [
+    "already",
+    (days, many) =>
+      `${days} already had ${many ? "drafts" : "a draft"}. Reload the page to see ${many ? "them" : "it"}.`,
+  ],
+]
+
+export function draftedText(outcomes: DayOutcome[], stop: EarlyStop | null): string {
+  const daysWith = (result: DayResult) =>
+    outcomes.filter((o) => o.result === result).map((o) => o.dayNumber)
+  const drafted = daysWith("drafted").length
+  const lines = [`${drafted === 0 ? "No days" : dayCount(drafted)} drafted.`]
+  if (stop === "cancelled") lines.unshift("Stopped.")
+  for (const [result, text] of PROBLEMS) {
+    const days = daysWith(result)
+    if (days.length > 0) lines.push(text(dayList(days), days.length > 1))
   }
+  if (stop === "out-of-credits") lines.push("You're out of AI credits until next month.")
+  if (lines.length === 1 && drafted > 0) {
+    lines.push(`Look ${drafted === 1 ? "it" : "them"} over, then keep what you like.`)
+  }
+  return lines.join(" ")
+}
+
+/** What "Keep all" did. A day that didn't save keeps its draft, so say so. */
+export function keptText(result: {
+  kept: number[]
+  failed: number[]
+  /** Places the map couldn't find in days that were added. */
+  unlocated: number
+  errors: string[]
+}): string {
+  const { kept, failed, unlocated, errors } = result
+  const parts: string[] = []
+  if (kept.length > 0) parts.push(`${dayList(kept)} added to your plan.`)
+  if (failed.length > 0) {
+    const drafts = failed.length === 1 ? "its draft is" : "their drafts are"
+    parts.push(`${dayList(failed)} didn't save, so ${drafts} still there.`, ...new Set(errors))
+  }
+  if (unlocated > 0) {
+    parts.push(`${unlocated} ${unlocated === 1 ? "place" : "places"} couldn't be located.`)
+  }
+  return parts.join(" ")
 }

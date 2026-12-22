@@ -181,6 +181,14 @@ function collapse() {
   expanded.value = false
 }
 
+/** The panel covers the page behind it. Never cuts off a reply still being written. */
+function tuckAway(): boolean {
+  if (!expanded.value || props.loading) return false
+  collapse()
+  return true
+}
+defineExpose({ tuckAway })
+
 // Dialog accessibility: Escape-to-close + focus-restore to the FAB on close.
 const dialogRef = ref<HTMLElement | null>(null)
 const dialogHeadingId = useId()

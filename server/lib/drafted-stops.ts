@@ -10,12 +10,10 @@ function stopsOf(proposal: Proposal): { name: string; type: string }[] {
   return activities.map((a) => ({ name: a.name, type: a.type ?? "attraction" }))
 }
 
-/** Stops waiting as drafts on every other day. */
-export function draftedStops(
-  rows: Pick<ChatHistoryMessage, "id" | "proposals" | "proposalStates">[],
-  exceptDayId: string,
-): { name: string; type: string }[] {
-  const drafts = latestDrafts(
+type DraftRow = Pick<ChatHistoryMessage, "id" | "proposals" | "proposalStates">
+
+function waitingDrafts(rows: DraftRow[]) {
+  return latestDrafts(
     rows.map((row) => {
       const states = Object.entries(row.proposalStates)
       return {
@@ -26,7 +24,24 @@ export function draftedStops(
       }
     }),
   )
-  return [...drafts]
+}
+
+/** Stops waiting as drafts on every other day. */
+export function draftedStops(
+  rows: DraftRow[],
+  exceptDayId: string,
+): { name: string; type: string }[] {
+  return [...waitingDrafts(rows)]
     .filter(([dayId]) => dayId !== exceptDayId)
     .flatMap(([, { proposal }]) => stopsOf(proposal))
+}
+
+/** Names of the stops waiting on each day that has a draft. */
+export function draftedDayStops(rows: DraftRow[]): Map<string, string[]> {
+  return new Map(
+    [...waitingDrafts(rows)].map(([dayId, { proposal }]) => [
+      dayId,
+      stopsOf(proposal).map((stop) => stop.name),
+    ]),
+  )
 }

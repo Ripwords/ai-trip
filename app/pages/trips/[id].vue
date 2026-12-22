@@ -16,7 +16,11 @@ import {
 } from "#shared/utils/flight-order"
 import { latestDrafts, type DayDraft as WaitingDraft } from "#shared/utils/day-drafts"
 import type { DiscussSseEvent } from "#shared/utils/discuss-sse"
-import type { ArrivedDraft, DayDraftResponse } from "~/composables/useGenerateFullItinerary"
+import type {
+  ArrivedDraft,
+  DayDraftResponse,
+  KeepResult,
+} from "~/composables/useGenerateFullItinerary"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 import type { ExpenseListParams } from "#shared/utils/expense-list"
 
@@ -242,7 +246,7 @@ async function handleToggleParticipant(activityId: string, userId: string) {
 
 // Two separate AI loading signals so the chat doesn't hide the activity list.
 // - aiChatLoading: discuss endpoint is replying (chat-only; does not mutate the day)
-// - aiMutating: a flow that rewrites activities is in flight (fill-gaps / optimize / generate-full)
+// - aiMutating: a flow that rewrites activities is in flight (fill-gaps / optimize)
 // During `aiMutating` the DaySection stays visible but dims + goes readonly (so
 // the day never blanks out mid-rewrite), while the AiDock's typing indicator
 // binds to a computed OR of both so it lights up for any AI work.
@@ -823,14 +827,31 @@ watch(
 )
 
 const {
-  run: runFullItinerary,
-  running: generatingItinerary,
-  currentDayIndex: generatingDayIndex,
-  totalDays: generatingDayTotal,
-  currentDayLabel: generatingDayLabel,
-  errorMessage: generateErrorMessage,
-  noticeMessage: generateNoticeMessage,
-} = useGenerateFullItinerary(tripId, { onDraft: pushDraft })
+  phase: generatePhase,
+  sheetOpen: generateSheetOpen,
+  loading: generateLoading,
+  offer: generateOffer,
+  errorMessage: generateError,
+  noticeMessage: generateNotice,
+  creditsRemaining: generateCredits,
+  rows: outlineRows,
+  targets: draftTargets,
+  currentIndex: draftIndex,
+  cancelling: draftCancelling,
+  pausing: draftPausing,
+  outcomes: draftOutcomes,
+  doneText: draftedMessage,
+  canRetry: canRetryDrafts,
+  open: openGenerate,
+  close: closeGenerate,
+  start: startOutline,
+  draft: draftDays,
+  cancel: cancelDrafting,
+  retry: retryDrafts,
+  keepAll: keepAllDrafts,
+  dismiss: dismissDrafted,
+} = useGenerateFullItinerary(tripId, { onDraft: pushDraft, keepDraft })
+const draftingDays = computed(() => generatePhase.value === "drafting")
 
 async function refreshAiUsage() {
   try {
@@ -1273,18 +1294,22 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
   })
 }
 
-async function handleUndoProposal(proposal: Proposal) {
+/** True when it was put back. `quiet` leaves the success message to the caller. */
+async function handleUndoProposal(proposal: Proposal, { quiet = false } = {}): Promise<boolean> {
   const moved = appliedMoves.get(proposal.id)
-  if (!moved) return handleAiUndo(proposal.dayId)
+  if (!moved) return handleAiUndo(proposal.dayId, { quiet })
+  let ok = false
   try {
     await moveStop(moved.activityId, moved.fromDayId, moved.fromIndex, moved.fromTime)
     appliedMoves.delete(proposal.id)
     markUndone((p) => p.id === proposal.id)
-    toastSuccess(`Moved back to ${dayLabels.value[moved.fromDayId] ?? "its day"}.`)
+    ok = true
+    if (!quiet) toastSuccess(`Moved back to ${dayLabels.value[moved.fromDayId] ?? "its day"}.`)
   } catch (e: unknown) {
     toastError(`Could not move it back. ${moveProblem(e)}`)
   }
   await refresh()
+  return ok
 }
 
 async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
@@ -1353,13 +1378,18 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
 /** Newest first, so a day is back as its snapshot expects before it is restored. */
 async function undoGroup(applied: Proposal[]) {
   const restored = new Set<string>()
+  let undone = 0
+  let failed = 0
   for (const p of applied.toReversed()) {
     if (!appliedMoves.has(p.id)) {
       if (restored.has(p.dayId)) continue
       restored.add(p.dayId)
     }
-    await handleUndoProposal(p)
+    if (await handleUndoProposal(p, { quiet: true })) undone++
+    else failed++
   }
+  if (undone > 0)
+    toastSuccess(failed > 0 ? "The other changes were undone." : "All changes undone.")
 }
 
 function handleAiDismissGroup(messageId: string, proposalIds: string[]) {
@@ -1401,7 +1431,7 @@ async function handleUpdateTimes(dayId: string) {
   }
 }
 
-async function handleAiUndo(dayId: string) {
+async function handleAiUndo(dayId: string, { quiet = false } = {}): Promise<boolean> {
   try {
     const outcome = await restoreDay(dayId)
     if (outcome === "restored") {
@@ -1414,7 +1444,8 @@ async function handleAiUndo(dayId: string) {
           m.proposalSuperseded?.[p.id] !== true,
       )
       await refresh()
-      toastSuccess("Reverted.")
+      if (!quiet) toastSuccess("Change undone.")
+      return true
     } else if (outcome === "changed") {
       lapseAppliedCards(dayId)
       await refresh()
@@ -1430,11 +1461,16 @@ async function handleAiUndo(dayId: string) {
   } catch {
     toastError("Couldn't undo. Please try again.")
   }
+  return false
 }
 
 async function handleQuickFillGaps() {
   if (!activeDay.value) return
   const dayId = activeDay.value.id
+  if (draftingDays.value && draftTargets.value.some((row) => row.dayId === dayId)) {
+    toastInfo(`${dayLabels.value[dayId]} is already in this round of drafts.`)
+    return
+  }
   aiMutating.value = true
   try {
     const { message, proposal, messageId } = await $fetch<DayDraftResponse>(
@@ -1540,25 +1576,100 @@ async function handleQuickOptimizeRoute() {
   )
 }
 
-async function handleGenerateFullItinerary() {
-  aiMutating.value = true
-  try {
-    const undrafted = sortedDays.value.filter((d) => !dayDrafts.value.has(d.id))
-    const didRun = await runFullItinerary(undrafted, aiUsage.value?.remaining ?? undefined)
-    if (generateErrorMessage.value) toastError(generateErrorMessage.value)
-    if (!didRun) return
+const draftDayIds = computed(() => new Set(dayDrafts.value.keys()))
+const emptyDays = computed(() => sortedDays.value.filter((d) => d.activities.length === 0))
 
-    if (generateNoticeMessage.value) pushSystemMessage(generateNoticeMessage.value)
-    pushSystemMessage(
-      generateErrorMessage.value || "Your days are drafted. Open each one and keep what you like.",
-    )
-  } catch {
-    const message = "Couldn't finish generating. Please try again."
-    pushSystemMessage(message)
-    toastError(message)
+async function handleGenerateFullItinerary() {
+  if (draftingDays.value) {
+    toastInfo("Your days are already being drafted.")
+    return
+  }
+  const undrafted = emptyDays.value.filter((d) => !draftDayIds.value.has(d.id))
+  await openGenerate(undrafted.map((d) => d.id))
+  await refreshAiUsage()
+}
+
+async function handleStartOutline() {
+  await startOutline()
+  await refreshAiUsage()
+}
+
+const aiDockRef = ref<{ tuckAway: () => boolean } | null>(null)
+
+async function handleDraftDays() {
+  // The button that opened the sheet goes with the panel, so focus needs a new home.
+  if (aiDockRef.value?.tuckAway()) void focusDay()
+  await draftDays()
+  await refreshAiUsage()
+}
+
+async function handleRetryDrafts() {
+  await retryDrafts()
+  await refreshAiUsage()
+}
+
+/** Days drafted in the last round that are still waiting for an answer. */
+const waitingDrafted = computed(() =>
+  draftOutcomes.value.filter((o) => o.result === "drafted" && draftDayIds.value.has(o.dayId)),
+)
+const showGenerateBar = computed(() => {
+  if (draftingDays.value) return true
+  if (generatePhase.value !== "done") return false
+  const drafted = draftOutcomes.value.some((o) => o.result === "drafted")
+  return waitingDrafted.value.length > 0 || canRetryDrafts.value || !drafted
+})
+
+/** The next waiting day after the one on screen, wrapping round to the first. */
+async function handleReviewDrafts() {
+  const current = sortedDays.value.findIndex((d) => d.id === activeDayId.value) + 1
+  const waiting = waitingDrafted.value
+  const next = waiting.find((o) => o.dayNumber > current) ?? waiting[0]
+  if (!next) return
+  handleNavigateToDay(next.dayId)
+  await nextTick()
+  dayPanelRef.value?.scrollIntoView({ behavior: "smooth", block: "start" })
+  await focusDay()
+}
+
+const keepingDrafts = ref(false)
+let keptDrafts: Proposal[] = []
+let keepErrors: string[] = []
+let keepUnlocated = 0
+
+async function keepDraft(dayId: string): Promise<KeepResult> {
+  const waiting = dayDrafts.value.get(dayId)
+  if (!waiting) return "gone"
+  const result = await applyOneProposal(waiting.messageId, waiting.proposal)
+  if (!result.ok) {
+    if (result.error) keepErrors.push(result.error)
+    return "failed"
+  }
+  keepUnlocated += result.enrichmentFailures
+  keptDrafts.push(waiting.proposal)
+  return "kept"
+}
+
+async function handleKeepAllDrafts() {
+  if (keepingDrafts.value) return
+  keepingDrafts.value = true
+  keptDrafts = []
+  keepErrors = []
+  keepUnlocated = 0
+  try {
+    const { kept, failed } = await keepAllDrafts()
+    const applied = keptDrafts
+    await refresh()
+    applied.forEach((p) => lapseAppliedCards(p.dayId, [p.id]))
+    const text = keptText({ kept, failed, unlocated: keepUnlocated, errors: keepErrors })
+    if (applied.length === 0) {
+      if (text) toastError(text)
+      return
+    }
+    const tone = failed.length === 0 ? "success" : "info"
+    toastWithAction(text, { label: "Undo all", onClick: () => undoGroup(applied) }, tone)
+    await focusDay()
   } finally {
-    aiMutating.value = false
-    await refreshAiUsage()
+    keepingDrafts.value = false
   }
 }
 
@@ -2233,6 +2344,26 @@ function findDayForActivity(activityId: string): string | null {
         <TripDetailTabs v-model="activeTab" />
       </div>
 
+      <GenerateBar
+        v-if="showGenerateBar && !isViewer"
+        class="mt-3"
+        :drafting="draftingDays"
+        :day-number="draftTargets[draftIndex]?.dayNumber ?? 1"
+        :position="draftIndex + 1"
+        :total="draftTargets.length"
+        :cancelling="draftCancelling"
+        :pausing="draftPausing"
+        :done-text="draftedMessage"
+        :can-retry="canRetryDrafts"
+        :waiting="waitingDrafted.length"
+        :keeping="keepingDrafts"
+        @cancel="cancelDrafting"
+        @retry="handleRetryDrafts"
+        @review="handleReviewDrafts"
+        @keep-all="handleKeepAllDrafts"
+        @dismiss="dismissDrafted"
+      />
+
       <!-- Itinerary tab -->
       <!-- Overview tab -->
       <div v-if="activeTab === 'overview'" class="mt-6">
@@ -2253,6 +2384,7 @@ function findDayForActivity(activityId: string): string | null {
           :days="sortedDays"
           :active-day-id="activeDayId"
           :today="todayDate"
+          :draft-day-ids="draftDayIds"
           @select="activeDayId = $event"
         />
 
@@ -2368,15 +2500,11 @@ function findDayForActivity(activityId: string): string | null {
                           </button>
                           <button
                             type="button"
-                            :disabled="generatingItinerary || aiMutating"
+                            :disabled="draftingDays || aiMutating"
                             class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-5 text-sm font-medium text-sand-800 transition hover:bg-sand-100 disabled:opacity-50 focus-ring"
                             @click="handleGenerateFullItinerary"
                           >
-                            <Icon
-                              :name="generatingItinerary ? 'lucide:loader-2' : 'lucide:wand-2'"
-                              class="h-4 w-4"
-                              :class="{ 'animate-spin': generatingItinerary }"
-                            />
+                            <Icon name="lucide:wand-2" class="h-4 w-4" />
                             Let AI draft the trip
                           </button>
                         </div>
@@ -2551,35 +2679,10 @@ function findDayForActivity(activityId: string): string | null {
       @trip-info-saved="handleTripUpdated"
     />
 
-    <Transition
-      enter-active-class="transition duration-200"
-      enter-from-class="opacity-0 translate-y-1"
-      leave-active-class="transition duration-150"
-      leave-to-class="opacity-0 translate-y-1"
-    >
-      <div
-        v-if="generatingItinerary"
-        class="pointer-events-none fixed left-1/2 top-20 z-[80] -translate-x-1/2 md:top-auto md:bottom-28"
-        role="status"
-        aria-live="polite"
-      >
-        <div
-          class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm text-sand-800 shadow-lg ring-1 ring-black/5"
-        >
-          <span class="size-2 animate-pulse rounded-full bg-terra-500" />
-          <span class="truncate max-w-[70vw]">
-            Generating {{ generatingDayLabel || `day ${generatingDayIndex + 1}` }}
-            <span class="opacity-60"
-              >({{ generatingDayIndex + 1 }} of {{ generatingDayTotal }})</span
-            >
-          </span>
-        </div>
-      </div>
-    </Transition>
-
     <!-- AI dock -->
     <AiDock
       v-if="trip && activeTab === 'itinerary' && activeDay && !isViewer"
+      ref="aiDockRef"
       v-model:input="aiInput"
       :messages="aiMessages"
       :loading="aiLoading"
@@ -2608,6 +2711,22 @@ function findDayForActivity(activityId: string): string | null {
       @generate-full="handleGenerateFullItinerary"
       @close="handleAiClose"
       @clear="handleAiClear"
+    />
+
+    <GenerateSheet
+      v-if="trip && !isViewer"
+      v-model:rows="outlineRows"
+      :open="generateSheetOpen"
+      :phase="generatePhase"
+      :loading="generateLoading"
+      :offer="generateOffer"
+      :credits-left="generateCredits"
+      :drafts-waiting="emptyDays.length > 0"
+      :error-message="generateError"
+      :notice-message="generateNotice"
+      @close="closeGenerate"
+      @start="handleStartOutline"
+      @draft="handleDraftDays"
     />
 
     <!-- Edit modal -->
