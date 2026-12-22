@@ -66,6 +66,9 @@ describe("discuss agent config", () => {
       "proposeAddActivities",
       "proposeReorder",
       "proposeSetAccommodation",
+      "proposeSwapActivity",
+      "proposeMoveActivity",
+      "proposeMustRespect",
     ]
     for (const name of camelTools) {
       assert.ok(DISCUSS_SYSTEM_PROMPT.includes(name), `prompt should mention ${name}`)

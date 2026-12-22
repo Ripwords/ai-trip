@@ -4,7 +4,7 @@ import { marked } from "marked"
 import DOMPurify from "dompurify"
 import type { CSSProperties } from "vue"
 import type { Proposal } from "~/types/proposal"
-import type { CardDay, ProposalCard } from "~/utils/proposal-card"
+import { canApply, touchedDays, type CardDay } from "~/utils/proposal-card"
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -101,6 +101,9 @@ export interface ChatMessage {
    * from a previous session, where the button would do nothing at all.
    */
   proposalUndoable?: Record<string, boolean>
+  proposalUndone?: Record<string, boolean>
+  /** The rows that were applied, when it was not all of them. */
+  proposalKept?: Record<string, string[]>
   /**
    * Live reasoning from thinking mode. Display-only and never persisted — the
    * server does not store it and a reloaded transcript will not have it.
@@ -120,6 +123,9 @@ const props = defineProps<{
   dayLabels: Record<string, string>
   /** The loaded days, so each card shows its change against the day as it is now. */
   days: (CardDay & { id: string })[]
+  mustRespect?: string | null
+  /** The rows left ticked on each card the traveler has changed. */
+  ticks: Record<string, string[]>
   thinking: boolean
   thinkingAvailable: boolean
   /** Hides the closed button while an editor on the page needs the space. */
@@ -134,7 +140,8 @@ const emit = defineEmits<{
   dismissProposal: [messageId: string, proposalId: string]
   applyGroup: [messageId: string, proposals: Proposal[]]
   dismissGroup: [messageId: string, proposalIds: string[]]
-  undo: [dayId: string]
+  undo: [proposal: Proposal]
+  tick: [proposalId: string, keys: string[]]
   fillGaps: []
   optimizeRoute: []
   generateFull: []
@@ -651,24 +658,13 @@ function isActionable(message: ChatMessage, p: Proposal): boolean {
   return (
     proposalState(message, p.id) === "pending" &&
     !isSuperseded(message, p.id) &&
-    proposalCard(p).applicable
+    canApply(
+      p,
+      dayOf(p),
+      { dayLabels: props.dayLabels, mustRespect: props.mustRespect },
+      props.ticks[p.id],
+    )
   )
-}
-
-/**
- * Undo needs BOTH: a snapshot in this session, and a day nobody has touched
- * since. Either missing and the button is replaced by the reason, because a
- * button that silently does nothing (no snapshot) or quietly discards a
- * co-traveller's edits (superseded) is worse than no button.
- */
-function canUndo(message: ChatMessage, id: string): boolean {
-  return message.proposalUndoable?.[id] === true && !isSuperseded(message, id)
-}
-
-function undoNote(message: ChatMessage, p: Proposal): string {
-  return isSuperseded(message, p.id)
-    ? `${dayBadge(p)} has changed since — undoing would discard those edits.`
-    : "Undo is only available until you leave the page."
 }
 
 function onApply(message: ChatMessage, proposal: Proposal) {
@@ -697,21 +693,13 @@ function proposalGroups(msg: ChatMessage): ProposalGroup[] {
     byGroup.set(key, arr)
   }
   for (const [key, proposals] of byGroup) {
-    out.push({ key, proposals, dayIds: [...new Set(proposals.map((p) => p.dayId))] })
+    out.push({ key, proposals, dayIds: [...new Set(proposals.flatMap(touchedDays))] })
   }
   return out
 }
 
-function dayBadge(p: Proposal): string {
-  return props.dayLabels[p.dayId] ?? "This day"
-}
-
-function proposalCard(p: Proposal): ProposalCard {
-  return describeProposal(
-    p,
-    props.days.find((d) => d.id === p.dayId),
-    dayBadge(p),
-  )
+function dayOf(p: Proposal) {
+  return props.days.find((d) => d.id === p.dayId)
 }
 
 /** Drives the group header — hidden once there is nothing left to act on. */
@@ -734,20 +722,6 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
     message.id,
     g.proposals.map((p) => p.id),
   )
-}
-
-// ── Proposal kind metadata (mirror the earlier dock design) ─────────
-
-const proposalKindMeta: Record<
-  Proposal["kind"],
-  { label: string; icon: string; tone: "terra" | "ocean" | "forest" | "sand" | "danger" }
-> = {
-  "add-activities": { label: "Addition", icon: "lucide:plus", tone: "terra" },
-  "remove-activities": { label: "Removal", icon: "lucide:minus", tone: "danger" },
-  reschedule: { label: "Reschedule", icon: "lucide:rotate-cw", tone: "ocean" },
-  "optimize-route": { label: "Route", icon: "lucide:arrow-up-right", tone: "ocean" },
-  "reorder-activities": { label: "Reorder", icon: "lucide:arrow-down-up", tone: "ocean" },
-  "set-accommodation": { label: "Accommodation", icon: "lucide:sparkles", tone: "forest" },
 }
 </script>
 
@@ -910,16 +884,23 @@ const proposalKindMeta: Record<
                   v-if="g.proposals.length > 1 && groupPending(msg, g)"
                   class="flex items-center justify-between px-1"
                 >
-                  <span class="text-sm text-sand-600">
+                  <span v-if="g.dayIds.length" class="text-sm text-sand-600">
                     Applies to {{ g.dayIds.length }} day{{ g.dayIds.length === 1 ? "" : "s" }}
                   </span>
-                  <div class="flex items-center gap-2">
-                    <button type="button" class="dock-dismiss" @click="onDismissGroup(msg, g)">
+                  <div class="ml-auto flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
+                      @click="onDismissGroup(msg, g)"
+                    >
                       Dismiss all
                     </button>
-                    <button type="button" class="dock-apply" @click="onApplyGroup(msg, g)">
-                      <Icon name="lucide:sparkles" class="h-3.5 w-3.5" />
-                      <span>Apply all</span>
+                    <button
+                      type="button"
+                      class="focus-ring min-h-11 rounded-full bg-cta px-4 text-sm font-medium text-white"
+                      @click="onApplyGroup(msg, g)"
+                    >
+                      Apply all
                     </button>
                   </div>
                 </div>
@@ -929,102 +910,23 @@ const proposalKindMeta: Record<
                     v-for="p in g.proposals"
                     v-show="proposalState(msg, p.id) !== 'dismissed'"
                     :key="p.id"
-                    class="dock-proposal"
                   >
-                    <template v-if="proposalState(msg, p.id) === 'applied'">
-                      <span class="dock-applied-stamp">Applied</span>
-                      <p class="dock-applied-text">{{ appliedProposalText(p, dayBadge(p)) }}</p>
-                      <button
-                        v-if="canUndo(msg, p.id)"
-                        type="button"
-                        class="dock-undo"
-                        @click="emit('undo', p.dayId)"
-                      >
-                        Undo
-                      </button>
-                      <p v-else class="dock-note">{{ undoNote(msg, p) }}</p>
-                    </template>
-                    <template v-else>
-                      <div
-                        class="flex items-center justify-between gap-2 border-b border-dashed border-sand-300/60 px-3 py-1.5"
-                        :class="p.kind === 'remove-activities' ? 'dock-proposal-danger' : ''"
-                      >
-                        <div class="flex items-center gap-2">
-                          <span class="dock-stamp" :data-tone="proposalKindMeta[p.kind].tone">
-                            <Icon :name="proposalKindMeta[p.kind].icon" class="h-3 w-3" />
-                          </span>
-                          <span class="text-sm text-sand-700">
-                            {{ proposalKindMeta[p.kind].label }}
-                          </span>
-                        </div>
-                        <span class="dock-day-badge">{{ dayBadge(p) }}</span>
-                      </div>
-                      <div class="px-3 pb-2.5 pt-2">
-                        <h4 class="font-display text-[16px] leading-snug text-sand-900">
-                          {{ proposalCard(p).headline }}
-                        </h4>
-                        <!-- A lapsed card keeps its headline and reason only:
-                             its rows would compare against a day it never saw. -->
-                        <template v-if="!isSuperseded(msg, p.id)">
-                          <ul
-                            v-if="proposalCard(p).rows.length"
-                            class="mt-2 flex list-none flex-col gap-1.5 p-0 text-sm"
-                          >
-                            <li
-                              v-for="(row, i) in proposalCard(p).rows"
-                              :key="row.id ?? i"
-                              class="flex flex-wrap items-baseline justify-between gap-x-3"
-                              :class="row.gone ? 'text-sand-600' : 'text-sand-900'"
-                            >
-                              <span class="min-w-0 break-words" :class="row.gone && 'line-through'">
-                                {{ row.name }}
-                              </span>
-                              <span class="text-sand-600">{{ row.detail }}</span>
-                            </li>
-                          </ul>
-                          <p v-if="proposalCard(p).note" class="mt-2 text-sm text-sand-600">
-                            {{ proposalCard(p).note }}
-                          </p>
-                        </template>
-                        <p class="mt-2 text-sm leading-snug text-sand-700">
-                          <span class="font-medium text-sand-900">Why</span> {{ p.summary }}
-                        </p>
-                        <!-- Never applied, and no longer safe to apply. Shown
-                             rather than hidden: the user should be able to see
-                             what was suggested and why it lapsed. -->
-                        <p v-if="isSuperseded(msg, p.id)" class="mt-2 text-sm text-sand-600">
-                          Not applied. {{ dayBadge(p) }} has changed since this was suggested. Ask
-                          again for an up-to-date version.
-                        </p>
-                        <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            class="dock-dismiss"
-                            :disabled="proposalState(msg, p.id) === 'applying'"
-                            @click="onDismiss(msg, p)"
-                          >
-                            Dismiss
-                          </button>
-                          <button
-                            v-if="!isSuperseded(msg, p.id)"
-                            type="button"
-                            :disabled="!isActionable(msg, p)"
-                            class="dock-apply"
-                            :class="{
-                              'dock-apply-danger': p.kind === 'remove-activities',
-                              'dock-apply-stale': !proposalCard(p).applicable,
-                            }"
-                            @click="onApply(msg, p)"
-                          >
-                            {{
-                              proposalState(msg, p.id) === "applying"
-                                ? "Applying…"
-                                : proposalCard(p).applyLabel
-                            }}
-                          </button>
-                        </div>
-                      </div>
-                    </template>
+                    <ProposalCard
+                      :proposal="p"
+                      :state="proposalState(msg, p.id)"
+                      :superseded="isSuperseded(msg, p.id)"
+                      :undoable="msg.proposalUndoable?.[p.id] === true"
+                      :undone="msg.proposalUndone?.[p.id] === true"
+                      :kept="msg.proposalKept?.[p.id]"
+                      :ticked="ticks[p.id]"
+                      :day="dayOf(p)"
+                      :day-labels="dayLabels"
+                      :must-respect="mustRespect"
+                      @apply="onApply(msg, p)"
+                      @dismiss="onDismiss(msg, p)"
+                      @undo="emit('undo', p)"
+                      @tick="emit('tick', p.id, $event)"
+                    />
                   </li>
                 </ul>
               </div>
@@ -1513,145 +1415,6 @@ const proposalKindMeta: Record<
   to {
     background-position: -100% 0;
   }
-}
-
-.dock-proposal {
-  border: 1px solid var(--color-sand-300);
-  background: var(--color-sand-50);
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow:
-    0 1px 0 0 rgba(28, 24, 16, 0.04),
-    0 6px 18px -10px rgba(28, 24, 16, 0.18);
-}
-
-.dock-stamp {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  width: 18px;
-  border-radius: 4px;
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 13px;
-  background: var(--color-sand-100);
-  border: 1px solid var(--color-sand-300);
-  color: var(--color-sand-800);
-  transform: rotate(-3deg);
-}
-.dock-stamp[data-tone="terra"] {
-  background: var(--color-terra-50);
-  border-color: var(--color-terra-200);
-  color: var(--color-terra-700);
-}
-.dock-stamp[data-tone="ocean"] {
-  background: var(--color-ocean-50);
-  border-color: var(--color-ocean-200);
-  color: var(--color-ocean-700);
-}
-.dock-stamp[data-tone="forest"] {
-  background: var(--color-forest-50);
-  border-color: var(--color-forest-200);
-  color: var(--color-forest-700);
-}
-.dock-stamp[data-tone="danger"] {
-  background: var(--color-red-50);
-  border-color: var(--color-red-200);
-  color: var(--color-red-700);
-}
-
-.dock-proposal-danger {
-  background: var(--color-red-50);
-  border-color: var(--color-red-200);
-}
-
-.dock-day-badge {
-  font-size: 14px;
-  color: var(--color-sand-600);
-  background: var(--color-sand-100);
-  border: 1px solid var(--color-sand-200);
-  border-radius: 9999px;
-  padding: 1px 8px;
-}
-
-.dock-undo {
-  margin: 0 12px 8px;
-  font-size: 14px;
-  color: var(--color-terra-600);
-  min-height: 32px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.dock-apply {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 9999px;
-  font-size: 14px;
-  font-weight: 500;
-  color: white;
-  background: var(--color-cta);
-  touch-action: manipulation;
-}
-.dock-apply:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-.dock-apply-danger {
-  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
-}
-/* Disabled because it lapsed, not because it is working — `cursor: progress`
-   would promise it is about to happen. */
-.dock-apply-stale:disabled {
-  cursor: not-allowed;
-  background: var(--color-sand-300);
-  color: var(--color-sand-700);
-}
-
-/* The explanation that replaces an Undo button, or sits under a lapsed card. */
-.dock-note {
-  margin: 0 12px 8px;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--color-sand-600);
-}
-.dock-dismiss {
-  font-size: 14px;
-  color: var(--color-sand-600);
-  min-height: 44px;
-  padding: 0 10px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 6px;
-  touch-action: manipulation;
-}
-
-.dock-applied-text {
-  margin: 0 12px 8px;
-  font-size: 14px;
-  color: var(--color-sand-800);
-}
-
-.dock-applied-stamp {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 12px;
-  margin: 8px 12px;
-  border: 1.5px solid var(--color-forest-500);
-  border-radius: 6px;
-  color: var(--color-forest-700);
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  background: var(--color-forest-50);
-  transform: rotate(-4deg);
 }
 
 .dock-chip-row {

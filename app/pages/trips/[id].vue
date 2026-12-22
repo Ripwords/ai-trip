@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripActivity, TripDay, TripResponse } from "~/types/trip"
 import type { Proposal } from "~/types/proposal"
+import { proposalRowKeys, trimProposal } from "#shared/utils/proposal-rows"
 import type { RemovalImpact } from "~/utils/proposal-card"
 import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
@@ -809,6 +810,9 @@ watch(
       proposalSuperseded: Object.fromEntries(
         Object.entries(r.proposalStates).map(([pid, s]) => [pid, s.superseded]),
       ),
+      proposalKept: Object.fromEntries(
+        Object.entries(r.proposalStates).flatMap(([pid, s]) => (s.kept ? [[pid, s.kept]] : [])),
+      ),
       timestamp: new Date(r.createdAt).getTime(),
     }))
   },
@@ -1065,20 +1069,51 @@ function serverMessageId(messageId: string): string | undefined {
   return aiMessages.value.find((m) => m.id === messageId)?.serverId
 }
 
-/**
- * Mark a proposal undoable for the rest of THIS page's life.
- *
- * Undo posts a snapshot that `useDayUndo` keeps in memory, so the offer is
- * exactly as durable as this page: a reload leaves the Applied stamp (which is
- * persisted) with no Undo beside it, and the dock says why instead of showing
- * a button that would do nothing.
- */
+/** Rows left ticked per card. Absent until the traveler changes one. */
+const proposalTicks = ref<Record<string, string[]>>({})
+
+/** The card with only the rows the traveler left ticked, or null when none are. */
+function chosenPart(proposal: Proposal): Proposal | null {
+  const day = trip.value?.days.find((d) => d.id === proposal.dayId)
+  return trimProposal(proposal, tickedKeys(proposal, day, proposalTicks.value[proposal.id]))
+}
+
+function patchMessage(messageId: string, patch: (m: ChatMessage) => Partial<ChatMessage>) {
+  aiMessages.value = aiMessages.value.map((m) => (m.id === messageId ? { ...m, ...patch(m) } : m))
+}
+
+/** Undo posts a snapshot this page holds, so it is offered only until the page is left. */
 function markProposalUndoable(messageId: string, proposalId: string) {
-  aiMessages.value = aiMessages.value.map((m) =>
-    m.id === messageId
-      ? { ...m, proposalUndoable: { ...m.proposalUndoable, [proposalId]: true } }
-      : m,
-  )
+  patchMessage(messageId, (m) => ({
+    proposalUndoable: { ...m.proposalUndoable, [proposalId]: true },
+  }))
+}
+
+interface MovedStop {
+  activityId: string
+  fromDayId: string
+  fromIndex: number
+  fromTime: string | null
+  toDayId: string
+}
+
+/** Applied moves, by card. Undone by moving back, which keeps comments and votes. */
+const appliedMoves = new Map<string, MovedStop>()
+
+function markUndone(isUndone: (p: Proposal, m: ChatMessage) => boolean) {
+  aiMessages.value = aiMessages.value.map((m) => {
+    const undone = (m.proposals ?? []).filter(
+      (p) => m.proposalStates?.[p.id] === "applied" && isUndone(p, m),
+    )
+    if (undone.length === 0) return m
+    return {
+      ...m,
+      proposalUndone: {
+        ...m.proposalUndone,
+        ...Object.fromEntries(undone.map((p) => [p.id, true])),
+      },
+    }
+  })
 }
 
 /**
@@ -1089,7 +1124,9 @@ function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
   aiMessages.value = aiMessages.value.map((m) => {
     const lapsed = (m.proposals ?? []).filter(
       (p) =>
-        p.dayId === dayId && m.proposalStates?.[p.id] === "applied" && !exceptIds.includes(p.id),
+        touchedDays(p).includes(dayId) &&
+        m.proposalStates?.[p.id] === "applied" &&
+        !exceptIds.includes(p.id),
     )
     if (lapsed.length === 0) return m
     return {
@@ -1122,38 +1159,38 @@ async function persistDismissal(messageId: string, proposalId: string) {
   }
 }
 
-function friendlyApplyError(e: unknown): string {
-  const msg = e instanceof Error ? e.message : ""
-  const reason = (e as { data?: { message?: string } } | null)?.data?.message
-  if (reason && /\bpinned\b/.test(reason)) return reason
-  if (/409/.test(msg))
-    return "That change no longer fits the day — it may have changed since. Refresh and try again."
-  if (/422/.test(msg)) return "Couldn't find that place on Google Maps."
-  return "Couldn't apply that change. Please try again."
-}
-
 async function applyOneProposal(
   messageId: string,
   proposal: Proposal,
 ): Promise<{ ok: boolean; message?: string; error?: string; enrichmentFailures: number }> {
   const day = trip.value?.days.find((d) => d.id === proposal.dayId)
   const before = day && captureDay(day)
+  const rows = proposalRowKeys(proposal)
+  const chosen = tickedKeys(proposal, day, proposalTicks.value[proposal.id])
+  const keep = chosen.length < rows.length ? chosen : undefined
   setProposalState(messageId, proposal.id, "applying")
   try {
     const result = await $fetch<{
       message?: string
       enrichmentFailures?: number
       dayContent: string | null
+      moved?: MovedStop
     }>(`/api/trips/${tripId}/proposals/apply`, {
       method: "POST",
       // The route records the apply against this row — including the day's
       // new version, which it reads server-side — so the Applied stamp
       // survives a reload and Undo can tell "nothing changed since" from
       // "someone edited this day after you applied".
-      body: { proposal, chatMessageId: serverMessageId(messageId) },
+      body: { proposal, chatMessageId: serverMessageId(messageId), keep },
     })
     setProposalState(messageId, proposal.id, "applied")
-    if (before) {
+    if (keep) {
+      patchMessage(messageId, (m) => ({ proposalKept: { ...m.proposalKept, [proposal.id]: keep } }))
+    }
+    if (result.moved) {
+      appliedMoves.set(proposal.id, result.moved)
+      markProposalUndoable(messageId, proposal.id)
+    } else if (before && proposal.kind !== "remember") {
       rememberDay(proposal.dayId, before, result.dayContent)
       markProposalUndoable(messageId, proposal.id)
     }
@@ -1164,25 +1201,34 @@ async function applyOneProposal(
     }
   } catch (e: unknown) {
     setProposalState(messageId, proposal.id, "pending")
-    return { ok: false as const, error: friendlyApplyError(e), enrichmentFailures: 0 }
+    return { ok: false as const, error: applyErrorText(e), enrichmentFailures: 0 }
   }
 }
 
-/** Names of the stops a removal would still remove. */
+/** The stops these cards would take off the plan, counting only ticked rows. */
 function removalStops(proposals: Proposal[]) {
   const ids = new Set(
-    proposals.flatMap((p) => (p.kind === "remove-activities" ? p.payload.activityIds : [])),
+    proposals.flatMap((proposal) => {
+      const p = chosenPart(proposal)
+      if (p?.kind === "remove-activities") return p.payload.activityIds
+      return p?.kind === "swap-activity" ? [p.payload.activityId] : []
+    }),
   )
   return (trip.value?.days ?? []).flatMap((d) => d.activities).filter((a) => ids.has(a.id))
 }
 
-/** The confirm text for a removal, or null when nothing would be removed. */
+/**
+ * The confirm text for a removal, or null when there is nothing to warn about.
+ * A swap warns only when it would lose something Undo can't bring back.
+ */
 async function removalWarning(proposals: Proposal[]): Promise<string | null> {
   const stops = removalStops(proposals)
   if (stops.length === 0) return null
   const impact = await $fetch<RemovalImpact>(`/api/trips/${tripId}/activities/removal-impact`, {
     query: { ids: stops.map((s) => s.id).join(",") },
   }).catch(() => null)
+  const losesNothing = impact && !impact.comments && !impact.votes && !impact.expenses
+  if (losesNothing && !proposals.some((p) => p.kind === "remove-activities")) return null
   return removalConfirmText(
     stops.map((s) => s.name),
     impact,
@@ -1190,13 +1236,19 @@ async function removalWarning(proposals: Proposal[]): Promise<string | null> {
 }
 
 async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
+  const text = `${appliedProposalText(chosenPart(proposal) ?? proposal, dayLabels.value[proposal.dayId] ?? "the day", dayLabels.value)}.`
   const warning = await removalWarning([proposal])
   if (warning) {
     const removing = removalStops([proposal]).length
+    const swap = proposal.kind === "swap-activity"
     const ok = await confirm({
-      title: removing === 1 ? "Remove this stop?" : `Remove ${removing} stops?`,
+      title: swap
+        ? "Swap this stop?"
+        : removing === 1
+          ? "Remove this stop?"
+          : `Remove ${removing} stops?`,
       message: warning,
-      confirmText: "Remove",
+      confirmText: swap ? "Swap" : "Remove",
       destructive: true,
     })
     if (!ok) return
@@ -1204,26 +1256,41 @@ async function handleAiApplyProposal(messageId: string, proposal: Proposal) {
   const res = await applyOneProposal(messageId, proposal)
   if (res.error) toastError(res.error)
   await refresh()
-  if (res.ok) {
-    lapseAppliedCards(proposal.dayId, [proposal.id])
-    // Take the user to the day that changed — a proposal can target a day
-    // other than the one on screen, so otherwise the apply looks like a no-op.
-    if (proposal.dayId !== activeDayId.value) activeDayId.value = proposal.dayId
-    const dayLabel = dayLabels.value[proposal.dayId] ?? "the day"
-    toastWithAction(
-      res.enrichmentFailures > 0
-        ? (res.message ?? "Some places couldn't be located.")
-        : `${appliedProposalText(proposal, dayLabel)}.`,
-      { label: "Undo", onClick: () => handleAiUndo(proposal.dayId) },
-    )
+  if (!res.ok) return
+  if (proposal.kind === "remember") {
+    toastSuccess(text)
+    return
   }
+  const changed = touchedDays(proposal)
+  changed.forEach((dayId) => lapseAppliedCards(dayId, [proposal.id]))
+  // A card can target a day other than the one on screen, and the change
+  // would otherwise look like it did nothing.
+  if (!changed.includes(activeDayId.value ?? "")) activeDayId.value = proposal.dayId
+  toastWithAction(
+    res.enrichmentFailures > 0 ? (res.message ?? "Some places couldn't be located.") : text,
+    { label: "Undo", onClick: () => handleUndoProposal(proposal) },
+  )
+}
+
+async function handleUndoProposal(proposal: Proposal) {
+  const moved = appliedMoves.get(proposal.id)
+  if (!moved) return handleAiUndo(proposal.dayId)
+  try {
+    await moveStop(moved.activityId, moved.fromDayId, moved.fromIndex, moved.fromTime)
+    appliedMoves.delete(proposal.id)
+    markUndone((p) => p.id === proposal.id)
+    toastSuccess(`Moved back to ${dayLabels.value[moved.fromDayId] ?? "its day"}.`)
+  } catch (e: unknown) {
+    toastError(`Could not move it back. ${moveProblem(e)}`)
+  }
+  await refresh()
 }
 
 async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   // The dock filters out cards a later edit has superseded, so a group can
   // arrive empty. Nothing to confirm and nothing to apply.
   if (proposals.length === 0) return
-  const dayIds = [...new Set(proposals.map((p) => p.dayId))]
+  const dayIds = [...new Set(proposals.flatMap(touchedDays))]
   const warning = await removalWarning(proposals)
   if (dayIds.length >= 3 || warning) {
     const ok = await confirm({
@@ -1238,11 +1305,18 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
   let locateFailures = 0
   const errors: string[] = []
   const changedDayIds = new Set<string>()
-  for (const p of proposals) {
+  const undoable: Proposal[] = []
+  // Moves go last, so each day's Undo snapshot is of the day before any of this.
+  const ordered = [
+    ...proposals.filter((p) => p.kind !== "move-activity"),
+    ...proposals.filter((p) => p.kind === "move-activity"),
+  ]
+  for (const p of ordered) {
     const res = await applyOneProposal(messageId, p)
     if (res.ok) {
       applied++
-      changedDayIds.add(p.dayId)
+      touchedDays(p).forEach((dayId) => changedDayIds.add(dayId))
+      if (p.kind !== "remember") undoable.push(p)
     }
     if (res.error) errors.push(res.error)
     locateFailures += res.enrichmentFailures
@@ -1267,11 +1341,24 @@ async function handleAiApplyGroup(messageId: string, proposals: Proposal[]) {
     toastError(summary)
     return
   }
-  toastWithAction(
-    summary,
-    { label: "Undo all", onClick: () => changedDays.forEach((d) => handleAiUndo(d)) },
-    applied === proposals.length ? "success" : "info",
-  )
+  const tone = applied === proposals.length ? "success" : "info"
+  if (undoable.length === 0) {
+    toastInfo(summary)
+    return
+  }
+  toastWithAction(summary, { label: "Undo all", onClick: () => undoGroup(undoable) }, tone)
+}
+
+/** Newest first, so a day is back as its snapshot expects before it is restored. */
+async function undoGroup(applied: Proposal[]) {
+  const restored = new Set<string>()
+  for (const p of applied.toReversed()) {
+    if (!appliedMoves.has(p.id)) {
+      if (restored.has(p.dayId)) continue
+      restored.add(p.dayId)
+    }
+    await handleUndoProposal(p)
+  }
 }
 
 function handleAiDismissGroup(messageId: string, proposalIds: string[]) {
@@ -1317,6 +1404,14 @@ async function handleAiUndo(dayId: string) {
   try {
     const outcome = await restoreDay(dayId)
     if (outcome === "restored") {
+      markUndone(
+        (p, m) =>
+          p.dayId === dayId &&
+          p.kind !== "remember" &&
+          p.kind !== "move-activity" &&
+          m.proposalUndoable?.[p.id] === true &&
+          m.proposalSuperseded?.[p.id] !== true,
+      )
       await refresh()
       toastSuccess("Reverted.")
     } else if (outcome === "changed") {
@@ -1589,10 +1684,15 @@ async function handlePinActivity(activity: TripActivity) {
 }
 
 /** Without an index the server slots the stop in by its time. */
-function moveStop(activityId: string, itineraryDayId: string, index?: number) {
+function moveStop(
+  activityId: string,
+  itineraryDayId: string,
+  index?: number,
+  suggestedTime?: string | null,
+) {
   return $fetch<{ fromDayId: string; fromIndex: number; toDayId: string }>(
     `/api/trips/${tripId}/activities/${activityId}/move`,
-    { method: "POST", body: { itineraryDayId, index } },
+    { method: "POST", body: { itineraryDayId, index, suggestedTime } },
   )
 }
 
@@ -2456,6 +2556,8 @@ function findDayForActivity(activityId: string): string | null {
       :starters="aiStarters"
       :day-labels="dayLabels"
       :days="trip.days"
+      :must-respect="trip.preferences?.mustRespect"
+      :ticks="proposalTicks"
       :button-hidden="stayEditorOpen"
       :thinking="thinkingEnabled"
       :thinking-available="aiUsage?.thinkingAvailable ?? false"
@@ -2465,7 +2567,8 @@ function findDayForActivity(activityId: string): string | null {
       @dismiss-proposal="handleAiDismissProposal"
       @apply-group="handleAiApplyGroup"
       @dismiss-group="handleAiDismissGroup"
-      @undo="handleAiUndo"
+      @undo="handleUndoProposal"
+      @tick="(id, keys) => (proposalTicks = { ...proposalTicks, [id]: keys })"
       @cancel="handleAiCancel"
       @fill-gaps="handleQuickFillGaps"
       @optimize-route="handleQuickOptimizeRoute"

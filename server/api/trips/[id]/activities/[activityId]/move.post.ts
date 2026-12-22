@@ -1,12 +1,9 @@
-import { asc, eq, inArray } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { db } from "../../../../../db"
 import { activities, itineraryDays } from "../../../../../db/schema"
-import { planMove } from "../../../../../lib/move-stop"
+import { moveActivity } from "../../../../../lib/move-activity"
 import { computeAndSaveSegments } from "../../../../../lib/segments"
 import { activityIdParamsSchema, moveActivitySchema } from "../../../../../utils/schemas"
-
-/** Same cap as every add path. */
-const MAX_ACTIVITIES_PER_DAY = 30
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
@@ -33,45 +30,12 @@ export default defineEventHandler(async (event) => {
   const toDayId = toDay.id
   const dayIds = [...new Set([fromDayId, toDayId])]
 
-  // The row itself moves, so votes, comments, participants and expenses stay on it.
-  const fromIndex = await db.transaction(async (tx) => {
-    // In id order, so two moves in opposite directions cannot deadlock.
-    await tx
-      .select({ id: itineraryDays.id })
-      .from(itineraryDays)
-      .where(inArray(itineraryDays.id, dayIds))
-      .orderBy(asc(itineraryDays.id))
-      .for("update")
-
-    const stops = await tx.query.activities.findMany({
-      where: inArray(activities.itineraryDayId, dayIds),
-      orderBy: [asc(activities.sortOrder)],
-    })
-    const from = stops.filter((s) => s.itineraryDayId === fromDayId)
-    if (!from.some((s) => s.id === activityId)) {
-      throw createError({ statusCode: 409, message: "This stop was just moved or deleted" })
-    }
-    const to = stops.filter((s) => s.itineraryDayId === toDayId && s.id !== activityId)
-    if (fromDayId !== toDayId && to.length >= MAX_ACTIVITIES_PER_DAY) {
-      throw createError({
-        statusCode: 400,
-        message: `That day already has ${MAX_ACTIVITIES_PER_DAY} stops, which is the most a day can hold`,
-      })
-    }
-
-    const plan = planMove(from, to, activityId, body.index)
-    if (fromDayId !== toDayId) {
-      for (const [sortOrder, stopId] of plan.fromOrder.entries()) {
-        await tx.update(activities).set({ sortOrder }).where(eq(activities.id, stopId))
-      }
-    }
-    for (const [sortOrder, stopId] of plan.toOrder.entries()) {
-      await tx
-        .update(activities)
-        .set(stopId === activityId ? { sortOrder, itineraryDayId: toDayId } : { sortOrder })
-        .where(eq(activities.id, stopId))
-    }
-    return plan.fromIndex
+  const { fromIndex } = await moveActivity({
+    activityId,
+    fromDayId,
+    toDayId,
+    index: body.index,
+    suggestedTime: body.suggestedTime,
   })
 
   // The move is saved by now: a failed travel lookup must not read as a failed move.

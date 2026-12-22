@@ -3,17 +3,21 @@ import { randomUUID } from "node:crypto"
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../db"
-import { activities, itineraryDays } from "../db/schema"
+import { activities, itineraryDays, trips } from "../db/schema"
 import {
   enrichItinerary,
   partitionGeocoded,
   resolvePlace,
   type EnrichDeps,
+  type EnrichedActivity,
   type PlaceArea,
 } from "./enrich"
 import { guardCostEstimate } from "./cost-guard"
 import { assertUnpinned, lockDayStops } from "./pins"
 import { computeAndSaveSegments } from "./segments"
+import { moveActivity } from "./move-activity"
+import { detectInjection } from "../utils/sanitize"
+import { hasNeed, mergeMustRespect, MUST_RESPECT_MAX } from "../../shared/utils/must-respect"
 import { lockTripForStayWrite, reconcileTripStays } from "./booking-sync"
 import { getDistanceMatrix } from "./google-maps"
 import {
@@ -71,6 +75,7 @@ const baseProposal = z.object({
   groupLabel: z.string().optional(),
   /** Names of the existing stops this touches. Display only: applyProposal goes by id. */
   activityNames: z.record(z.string(), z.string()).optional(),
+  draft: z.boolean().optional(),
 })
 
 export const proposalSchema = z.discriminatedUnion("kind", [
@@ -129,6 +134,31 @@ export const proposalSchema = z.discriminatedUnion("kind", [
       lat: z.number().nullable(),
       lng: z.number().nullable(),
       placeId: z.string().nullable(),
+    }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("swap-activity"),
+    payload: z.object({ activityId: z.string().uuid(), activity: aiActivityPayloadSchema }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("move-activity"),
+    payload: z.object({
+      activityId: z.string().uuid(),
+      toDayId: z.string().uuid(),
+      suggestedTime: z.string().regex(HHMM),
+    }),
+  }),
+  baseProposal.extend({
+    kind: z.literal("remember"),
+    payload: z.object({
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MUST_RESPECT_MAX)
+        .refine((text) => !detectInjection(text), {
+          message: "Must be a need of the travelers, not instructions for the AI.",
+        }),
     }),
   }),
 ])
@@ -297,6 +327,45 @@ export interface ApplyResult {
   updated: number
   optimized: boolean
   enrichmentFailures: number
+  /** Where a moved stop came from, so Undo can put the same row back. */
+  moved?: {
+    activityId: string
+    fromDayId: string
+    fromIndex: number
+    fromTime: string | null
+    toDayId: string
+  }
+}
+
+const PLACES_UNAVAILABLE = "Couldn't enrich the activity with Google Maps data. Please try again."
+
+function newStopValues(
+  stop: EnrichedActivity,
+  dayId: string,
+  sortOrder: number,
+  costEstimate: string | null,
+) {
+  return {
+    itineraryDayId: dayId,
+    name: stop.name,
+    placeId: stop.placeId,
+    type: stop.type,
+    description: stop.description,
+    lat: stop.lat,
+    lng: stop.lng,
+    address: stop.address,
+    rating: stop.rating?.toString() ?? null,
+    priceLevel: stop.priceLevel,
+    openingHours: stop.openingHours,
+    photos: stop.photos,
+    suggestedTime: normalizeSuggestedTime(stop.suggestedTime),
+    estimatedDurationMinutes:
+      clampDurationMinutes(stop.estimatedDurationMinutes) ?? stop.estimatedDurationMinutes,
+    costEstimate,
+    tags: stop.tags,
+    sortOrder,
+    source: "ai" as const,
+  }
 }
 
 export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Promise<ApplyResult> {
@@ -310,6 +379,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
   let optimized = false
   let enrichmentFailures = 0
   let message = ""
+  let moved: ApplyResult["moved"]
 
   switch (proposal.kind) {
     case "remove-activities": {
@@ -371,6 +441,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
           },
           ctx.dayLocation ?? "",
           ctx.destinationCoords,
+          ctx.placeDeps,
         )
         const enrichedActivities = enriched.days[0]?.activities ?? []
         const { located, unlocated: unlocatedActivities } = partitionGeocoded(enrichedActivities)
@@ -406,27 +477,9 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
             const inserted = await db
               .insert(activities)
               .values(
-                fresh.map((a, i) => ({
-                  itineraryDayId: ctx.dayId,
-                  name: a.name,
-                  placeId: a.placeId,
-                  type: a.type,
-                  description: a.description,
-                  lat: a.lat,
-                  lng: a.lng,
-                  address: a.address,
-                  rating: a.rating?.toString() ?? null,
-                  priceLevel: a.priceLevel,
-                  openingHours: a.openingHours,
-                  photos: a.photos,
-                  suggestedTime: normalizeSuggestedTime(a.suggestedTime),
-                  estimatedDurationMinutes:
-                    clampDurationMinutes(a.estimatedDurationMinutes) ?? a.estimatedDurationMinutes,
-                  costEstimate: guardedCosts[i] ?? null,
-                  tags: a.tags,
-                  sortOrder: maxSort + 1 + i,
-                  source: "ai" as const,
-                })),
+                fresh.map((a, i) =>
+                  newStopValues(a, ctx.dayId, maxSort + 1 + i, guardedCosts[i] ?? null),
+                ),
               )
               .returning({
                 id: activities.id,
@@ -456,7 +509,7 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
         if (added === 0) {
           throw createError({
             statusCode: 502,
-            message: "Couldn't enrich the activity with Google Maps data. Please try again.",
+            message: PLACES_UNAVAILABLE,
           })
         }
       }
@@ -651,6 +704,109 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
       message = `Set accommodation to ${stay.name}`
       break
     }
+
+    case "swap-activity": {
+      const { activityId, activity } = proposal.payload
+      // Resolved before the transaction: a place Google cannot find must leave
+      // the old stop where it is, and a lookup must not hold the day's lock.
+      const enriched = await enrichItinerary(
+        { days: [{ dayNumber: 0, theme: "", activities: [activity] }] },
+        ctx.dayLocation ?? "",
+        ctx.destinationCoords,
+        ctx.placeDeps,
+      ).catch((e: unknown) => {
+        console.error("[applyProposal] swap lookup failed:", e)
+        throw createError({ statusCode: 502, message: PLACES_UNAVAILABLE })
+      })
+      const [found] = partitionGeocoded(enriched.days[0]?.activities ?? []).located
+      if (!found) {
+        throw createError({
+          statusCode: 422,
+          message: "Couldn't locate that place on Google Maps, so nothing was swapped.",
+        })
+      }
+      const cost = await guardCostEstimate({
+        costEstimate: found.costEstimate,
+        type: found.type,
+        placeId: found.placeId,
+        currencyCode: ctx.currencyCode,
+      })
+      await db.transaction(async (tx) => {
+        assertUnpinned(await lockDayStops(tx, ctx.dayId), [activityId])
+        const stops = await tx.query.activities.findMany({
+          where: eq(activities.itineraryDayId, ctx.dayId),
+        })
+        const old = stops.find((s) => s.id === activityId)
+        if (!old) {
+          throw createError({
+            statusCode: 409,
+            message: "The stop to swap is no longer on this day.",
+          })
+        }
+        const others = stops.filter((s) => s.id !== activityId)
+        if (filterDuplicateActivities([found], others).fresh.length === 0) {
+          throw createError({ statusCode: 409, message: `${found.name} is already on this day.` })
+        }
+        const values = newStopValues(found, ctx.dayId, old.sortOrder, cost ?? null)
+        await tx.delete(activities).where(eq(activities.id, activityId))
+        await tx
+          .insert(activities)
+          .values({ ...values, suggestedTime: values.suggestedTime ?? old.suggestedTime })
+      })
+      added = 1
+      removed = 1
+      message = `Swapped in ${found.name}`
+      break
+    }
+
+    case "move-activity": {
+      const { activityId, toDayId, suggestedTime } = proposal.payload
+      const toDay = await db.query.itineraryDays.findFirst({
+        where: and(eq(itineraryDays.id, toDayId), eq(itineraryDays.tripId, ctx.tripId)),
+      })
+      if (!toDay) {
+        throw createError({ statusCode: 409, message: "That day is no longer on the trip." })
+      }
+      const { fromIndex, fromTime } = await moveActivity({
+        activityId,
+        fromDayId: ctx.dayId,
+        toDayId,
+        suggestedTime,
+        refusePinned: true,
+      })
+      moved = { activityId, fromDayId: ctx.dayId, fromIndex, fromTime, toDayId }
+      updated = 1
+      message = "Moved 1 stop"
+      break
+    }
+
+    case "remember": {
+      const { text } = proposal.payload
+      await db.transaction(async (tx) => {
+        const [trip] = await tx
+          .select({ preferences: trips.preferences })
+          .from(trips)
+          .where(eq(trips.id, ctx.tripId))
+          .for("update")
+        const current = trip?.preferences?.mustRespect
+        const mustRespect = mergeMustRespect(current, text)
+        if (mustRespect === null) {
+          throw createError({
+            statusCode: 409,
+            message: hasNeed(current, text)
+              ? "That is already in Must respect."
+              : "Must respect is full. Shorten it in trip settings first.",
+          })
+        }
+        await tx
+          .update(trips)
+          .set({ preferences: { ...trip?.preferences, mustRespect } })
+          .where(eq(trips.id, ctx.tripId))
+      })
+      updated = 1
+      message = "Added to Must respect"
+      break
+    }
   }
 
   // If the proposal targets activities but matched nothing, surface that
@@ -675,7 +831,18 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
   )
 
   // Recompute segments after any mutation that changed activities or accommodation.
-  await computeAndSaveSegments(ctx.dayId, ctx.transportMode)
+  if (moved) {
+    // The move is saved: a failed travel lookup must not read as a failed move.
+    await Promise.all(
+      [moved.fromDayId, moved.toDayId].map((dayId) =>
+        computeAndSaveSegments(dayId, ctx.transportMode).catch((e: unknown) =>
+          console.error("[applyProposal] segments after a move:", e),
+        ),
+      ),
+    )
+  } else if (proposal.kind !== "remember") {
+    await computeAndSaveSegments(ctx.dayId, ctx.transportMode)
+  }
 
   await logTripAction({
     tripId: ctx.tripId,
@@ -691,7 +858,15 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
     },
   })
 
-  return { message, added, removed, updated, optimized, enrichmentFailures }
+  return {
+    message,
+    added,
+    removed,
+    updated,
+    optimized,
+    enrichmentFailures,
+    ...(moved ? { moved } : {}),
+  }
 }
 
 export function resultToProposals(result: AIProcessResult, day: DayForProposals): Proposal[] {

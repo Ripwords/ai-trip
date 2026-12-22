@@ -156,6 +156,11 @@ export const moveActivitySchema = z.object({
   itineraryDayId: z.string().uuid(),
   /** Absent: the server places the stop by its time. */
   index: z.number().int().min(0).optional(),
+  /** Absent: the stop keeps its time. Undoing a suggested move puts the old one back. */
+  suggestedTime: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .nullish(),
 })
 
 export const reorderActivitiesSchema = z.object({

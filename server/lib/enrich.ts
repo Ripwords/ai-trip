@@ -25,7 +25,7 @@ export interface EnrichDeps {
 
 const defaultDeps: EnrichDeps = { searchPlace, getPlaceDetails }
 
-interface EnrichedActivity extends AIActivity {
+export interface EnrichedActivity extends AIActivity {
   placeId: string | null
   lat: number | null
   lng: number | null

@@ -289,6 +289,7 @@ export default defineEventHandler(async (event) => {
           usdRate,
           userId: session.user.id,
           destination: trip.destination,
+          mustRespect: trip.preferences?.mustRespect,
         },
         proposalCollector,
       ),

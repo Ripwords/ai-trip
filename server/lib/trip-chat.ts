@@ -60,6 +60,8 @@ export interface StoredDecision {
    * rows written before this column existed.
    */
   dayVersion?: string
+  /** The rows kept when only some were applied. Absent when all of them were. */
+  kept?: string[]
 }
 
 /**
@@ -83,6 +85,7 @@ export interface StoredDecision {
 export interface ResolvedProposalState {
   state: ProposalState
   superseded: boolean
+  kept?: string[]
 }
 
 export interface StoredChatMessage {
@@ -131,6 +134,7 @@ export interface SetProposalStateArgs {
    * inflated to keep a superseded Undo enabled.
    */
   dayVersion?: Date
+  kept?: string[]
 }
 
 /** The persistence port, injectable so the rules below are unit-testable. */
@@ -207,6 +211,12 @@ export function resolveProposalStates(
       continue
     }
 
+    if (p.kind === "remember") {
+      // About the trip, so no edit to a day can make it out of date.
+      out[p.id] = { state, superseded: false }
+      continue
+    }
+
     if (state === "applied") {
       const appliedAt = toDate(decision?.dayVersion)
       out[p.id] = {
@@ -214,6 +224,7 @@ export function resolveProposalStates(
         // No day (deleted) or no watermark (written before this shipped) means
         // there is nothing to prove Undo is still safe against.
         superseded: !dayVersion || !appliedAt || dayVersion.getTime() > appliedAt.getTime(),
+        ...(Array.isArray(decision?.kept) ? { kept: decision.kept } : {}),
       }
       continue
     }
@@ -298,10 +309,12 @@ export const dbChatStore: ChatStore = {
       .returning({ id: tripChatMessages.id })
     return removed.length
   },
-  setProposalState: async ({ tripId, userId, messageId, proposalId, state, dayVersion }) => {
+  setProposalState: async (args) => {
+    const { tripId, userId, messageId, proposalId, state, dayVersion, kept } = args
     const decision: StoredDecision = {
       state,
       ...(dayVersion ? { dayVersion: dayVersion.toISOString() } : {}),
+      ...(kept ? { kept } : {}),
     }
     const updated = await db
       .update(tripChatMessages)
@@ -488,6 +501,20 @@ export async function recordProposalState(
     console.error("[trip-chat] failed to record proposal state:", e)
     return { recorded: false, reason: "error" }
   }
+}
+
+/** Whether this card on the caller's own transcript has been applied before. */
+export async function wasApplied(args: {
+  tripId: string
+  userId: string
+  messageId: string
+  proposalId: string
+}): Promise<boolean> {
+  const [row] = await db
+    .select({ states: tripChatMessages.proposalStates })
+    .from(tripChatMessages)
+    .where(and(eq(tripChatMessages.id, args.messageId), threadWhere(args.tripId, args.userId)))
+  return row?.states?.[args.proposalId]?.state === "applied"
 }
 
 /** Delete the caller's own thread for a trip. Returns the number of rows removed. */

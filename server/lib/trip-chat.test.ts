@@ -14,6 +14,7 @@ const {
   loadChatHistory,
   persistChatTurn,
   recordProposalState,
+  resolveProposalStates,
 } = await import("./trip-chat")
 
 const TRIP = "11111111-1111-1111-1111-111111111111"
@@ -75,6 +76,7 @@ class FakeStore implements ChatStore {
       [args.proposalId]: {
         state: args.state,
         ...(args.dayVersion ? { dayVersion: args.dayVersion.toISOString() } : {}),
+        ...(args.kept ? { kept: args.kept } : {}),
       },
     }
     return true
@@ -674,6 +676,49 @@ describe("recordProposalState", () => {
     // ...and one later edit to that day takes the Undo away again.
     store.dayVersions[TRIP]![DAY_2] = new Date(appliedVersion.getTime() + 1)
     assert.deepEqual((await statesOf(store))["p-c"], { state: "applied", superseded: true })
+  })
+
+  it("remembers which rows were kept, so the card still counts them after a reload", async () => {
+    const store = new FakeStore()
+    const row = seedTurnWithProposals(store)
+    const appliedVersion = AFTER_PROPOSAL
+    store.dayVersions[TRIP]![DAY_2] = appliedVersion
+    await recordProposalState(
+      {
+        tripId: TRIP,
+        userId: ALICE,
+        messageId: row.id,
+        proposalId: "p-c",
+        state: "applied",
+        dayVersion: appliedVersion,
+        kept: ["1"],
+      },
+      store,
+    )
+    assert.deepEqual((await statesOf(store))["p-c"], {
+      state: "applied",
+      superseded: false,
+      kept: ["1"],
+    })
+  })
+
+  it("never calls a need to remember out of date: it is about the trip, not the day", () => {
+    const remember = {
+      id: "p-r",
+      dayId: DAY_2,
+      summary: "Vegetarian",
+      kind: "remember" as const,
+      payload: { text: "Vegetarian" },
+    }
+    const states = resolveProposalStates(
+      [remember],
+      {},
+      {
+        dayVersions: { [DAY_2]: new Date(2_000_000) },
+        proposedAt: new Date(1_000_000),
+      },
+    )
+    assert.deepEqual(states["p-r"], { state: "pending", superseded: false })
   })
 
   it("records dismissed", async () => {

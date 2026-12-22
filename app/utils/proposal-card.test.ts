@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test"
 import type { Proposal } from "../types/proposal"
 import {
+  canApply,
+  tickedKeys,
   appliedProposalText,
   describeProposal,
   removalConfirmText,
   type CardDay,
+  touchedDays,
 } from "./proposal-card"
 
 const base = { id: "p1", dayId: "d1", summary: "Makes room for lunch." }
@@ -39,6 +42,7 @@ describe("describeProposal", () => {
         { name: "Daikokuya", detail: "1:00 PM" },
         { name: "TeamLab", detail: "3:30 PM" },
       ],
+      keeps: "Keeps 3 other stops",
       applyLabel: "Add 2 stops",
       applicable: true,
     })
@@ -188,6 +192,128 @@ describe("describeProposal", () => {
   })
 })
 
+describe("cards that keep the rest of the day", () => {
+  it("counts the stops a change leaves alone", () => {
+    const remove = (ids: string[]) =>
+      card({ kind: "remove-activities", payload: { activityIds: ids } }).keeps
+    expect(remove(["a"])).toBe("Keeps 2 other stops")
+    expect(remove(["a", "b"])).toBe("Keeps 1 other stop")
+    expect(remove(["a", "b", "c"])).toBeUndefined()
+    expect(
+      card({
+        kind: "reschedule",
+        payload: {
+          updates: [{ activityId: "a", suggestedTime: "10:00", estimatedDurationMinutes: 90 }],
+        },
+      }).keeps,
+    ).toBe("Keeps 2 other stops")
+  })
+
+  it("says nothing about other stops when the whole day is reordered", () => {
+    const c = card({ kind: "reorder-activities", payload: { orderedActivityIds: ["b", "a"] } })
+    expect(c.keeps).toBeUndefined()
+  })
+})
+
+describe("swap, move and remember cards", () => {
+  const context = { dayLabels: { d1: "Day 1", d3: "Day 3" }, mustRespect: "No stairs" }
+  const drawn = (rest: Record<string, unknown>, extra = context) =>
+    describeProposal({ ...base, ...rest } as Proposal, day, "Day 1", extra)
+
+  it("shows what leaves and what takes its place", () => {
+    const swap = {
+      kind: "swap-activity",
+      payload: { activityId: "b", activity: { name: "Yoyogi Park", suggestedTime: "12:00" } },
+    }
+    expect(drawn(swap)).toEqual({
+      headline: "Swap Ueno Park for Yoyogi Park",
+      rows: [
+        { id: "b", name: "Ueno Park", detail: "Comes off Day 1" },
+        { name: "Yoyogi Park", detail: "12:00 PM" },
+      ],
+      keeps: "Keeps 2 other stops",
+      applyLabel: "Swap",
+      applicable: true,
+    })
+  })
+
+  it("cannot swap or move a stop that has left the day", () => {
+    const activityNames = { x: "Old Cafe" }
+    const swap = drawn({
+      activityNames,
+      kind: "swap-activity",
+      payload: { activityId: "x", activity: { name: "Yoyogi Park", suggestedTime: "12:00" } },
+    })
+    expect(swap.applicable).toBe(false)
+    expect(swap.headline).toBe("Swap Old Cafe for Yoyogi Park")
+    expect(swap.rows[0]?.gone).toBe(true)
+    const move = drawn({
+      activityNames,
+      kind: "move-activity",
+      payload: { activityId: "x", toDayId: "d3", suggestedTime: "15:00" },
+    })
+    expect(move.applicable).toBe(false)
+    expect(move.rows[0]?.gone).toBe(true)
+  })
+
+  it("names the day a stop moves to, with its new time", () => {
+    const move = {
+      kind: "move-activity",
+      payload: { activityId: "b", toDayId: "d3", suggestedTime: "15:00" },
+    }
+    expect(drawn(move)).toEqual({
+      headline: "Move Ueno Park to Day 3",
+      rows: [{ id: "b", name: "Ueno Park", detail: "12:00 PM → 3:00 PM" }],
+      keeps: "Keeps 2 other stops",
+      applyLabel: "Move to Day 3",
+      applicable: true,
+    })
+    expect(drawn(move, { ...context, dayLabels: { d1: "Day 1" } as never }).applicable).toBe(false)
+  })
+
+  it("shows the whole line that will be remembered", () => {
+    const remember = { kind: "remember", payload: { text: "Vegetarian" } }
+    const c = drawn(remember)
+    expect(c.headline).toBe("Remember for this trip?")
+    expect(c.rows).toEqual([{ name: "Vegetarian", detail: "" }])
+    expect(c.note).toBe("Must respect will read: No stairs; Vegetarian")
+    expect(c.applyLabel).toBe("Remember")
+    expect(drawn(remember, { ...context, mustRespect: "" }).note).toBeUndefined()
+  })
+
+  it("says why a need cannot be added", () => {
+    const remember = { kind: "remember", payload: { text: "No stairs" } }
+    const known = drawn(remember)
+    expect(known.applicable).toBe(false)
+    expect(known.note).toBe("Already in Must respect.")
+    const full = drawn(remember, { ...context, mustRespect: "x".repeat(299) })
+    expect(full.applicable).toBe(false)
+    expect(full.note).toBe("Must respect is full. Shorten it in trip settings first.")
+  })
+
+  it("says what was done once applied", () => {
+    const text = (rest: Record<string, unknown>) =>
+      appliedProposalText({ ...base, ...rest } as Proposal, "Day 1", context.dayLabels)
+    expect(
+      text({
+        activityNames: { b: "Ueno Park" },
+        kind: "swap-activity",
+        payload: { activityId: "b", activity: { name: "Yoyogi Park" } },
+      }),
+    ).toBe("Swapped Ueno Park for Yoyogi Park on Day 1")
+    expect(
+      text({
+        activityNames: { b: "Ueno Park" },
+        kind: "move-activity",
+        payload: { activityId: "b", toDayId: "d3", suggestedTime: "15:00" },
+      }),
+    ).toBe("Moved Ueno Park to Day 3")
+    expect(text({ kind: "remember", payload: { text: "Vegetarian" } })).toBe(
+      "Added to Must respect: Vegetarian",
+    )
+  })
+})
+
 describe("appliedProposalText", () => {
   const applied = (rest: Record<string, unknown>) =>
     appliedProposalText({ ...base, ...rest } as Proposal, "Day 1")
@@ -241,5 +367,107 @@ describe("removalConfirmText", () => {
     expect(removalConfirmText(["A"], null)).toBe(
       "Removes A. Undo brings the stop back, but not any comments, votes or expense links on it.",
     )
+  })
+})
+
+describe("tickedKeys", () => {
+  const day = {
+    accommodationName: null,
+    activities: [
+      { id: "a", name: "Ueno Park", suggestedTime: "09:00", estimatedDurationMinutes: 60 },
+      { id: "b", name: "Ginza", suggestedTime: "11:00", estimatedDurationMinutes: 60 },
+    ],
+  }
+  const removal: Proposal = {
+    id: "p",
+    dayId: "d",
+    summary: "",
+    kind: "remove-activities",
+    payload: { activityIds: ["a", "b", "left"] },
+  }
+
+  it("starts with every row that is still there", () => {
+    expect(tickedKeys(removal, day)).toEqual(["a", "b"])
+  })
+
+  it("keeps the traveler's ticks, in the card's order", () => {
+    expect(tickedKeys(removal, day, ["b"])).toEqual(["b"])
+    expect(tickedKeys(removal, day, ["b", "a", "left"])).toEqual(["a", "b"])
+    expect(tickedKeys(removal, day, [])).toEqual([])
+  })
+
+  it("keeps every added stop, since none of them is on the day yet", () => {
+    const activity = {
+      name: "Cafe",
+      type: "cafe" as const,
+      description: "",
+      suggestedTime: "10:00",
+      estimatedDurationMinutes: 30,
+      costEstimate: 0,
+      tags: [],
+    }
+    const add: Proposal = {
+      id: "p",
+      dayId: "d",
+      summary: "",
+      kind: "add-activities",
+      payload: { activities: [activity, activity] },
+    }
+    expect(tickedKeys(add, day)).toEqual(["0", "1"])
+  })
+})
+
+describe("canApply", () => {
+  const onDay: CardDay = {
+    accommodationName: null,
+    activities: [
+      { id: "a", name: "Ueno Park", suggestedTime: "09:00", estimatedDurationMinutes: 60 },
+      { id: "b", name: "Ginza", suggestedTime: "11:00", estimatedDurationMinutes: 60 },
+    ],
+  }
+  const removal: Proposal = {
+    id: "p",
+    dayId: "d",
+    summary: "",
+    kind: "remove-activities",
+    payload: { activityIds: ["a", "b"] },
+  }
+
+  it("needs at least one ticked row", () => {
+    expect(canApply(removal, onDay, {})).toBe(true)
+    expect(canApply(removal, onDay, {}, ["b"])).toBe(true)
+    expect(canApply(removal, onDay, {}, [])).toBe(false)
+  })
+
+  it("does not ask for ticks on a card that has none", () => {
+    const remember: Proposal = {
+      id: "p",
+      dayId: "d",
+      summary: "",
+      kind: "remember",
+      payload: { text: "Vegetarian" },
+    }
+    expect(canApply(remember, undefined, {})).toBe(true)
+    expect(canApply(remember, undefined, { mustRespect: "Vegetarian" })).toBe(false)
+  })
+})
+
+describe("touchedDays", () => {
+  const base = { id: "p", dayId: "d1", summary: "" }
+  it("counts both days of a move and no day for a trip note", () => {
+    const move: Proposal = {
+      ...base,
+      kind: "move-activity",
+      payload: { activityId: "a", toDayId: "d2", suggestedTime: "16:00" },
+    }
+    const remember: Proposal = { ...base, kind: "remember", payload: { text: "Vegetarian" } }
+    const remove: Proposal = {
+      ...base,
+      kind: "remove-activities",
+      payload: { activityIds: ["a"] },
+    }
+    expect(touchedDays(move)).toEqual(["d1", "d2"])
+    expect(touchedDays(remember)).toEqual([])
+    expect(touchedDays(remove)).toEqual(["d1"])
   })
 })

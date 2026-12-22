@@ -20,6 +20,7 @@ import {
   webResultsBlock,
 } from "./web-search"
 import { costAnchorHint } from "./currency-context"
+import { hasNeed, mergeMustRespect } from "../../shared/utils/must-respect"
 import { pinnedMessage, pinnedNames } from "./pins"
 
 async function validateActivityIds(
@@ -320,6 +321,19 @@ interface DiscussToolsContext extends TripToolsContext {
   usdRate: number | null
   /** Trip destination, the area a place name is searched in when its id does not resolve. */
   destination?: string
+  /** The trip's "Must respect" line, so a need already on it isn't offered again. */
+  mustRespect?: string | null
+}
+
+/** The model names each stop beside its id, so a mixed-up id is caught here. */
+function misnamedError(
+  stops: { id: string; name: string }[],
+  names: Record<string, string>,
+): string | null {
+  const wrong = stops.filter((s) => comparableName(s.name) !== comparableName(names[s.id] ?? ""))
+  if (wrong.length === 0) return null
+  const list = wrong.map((s) => `[${s.id}] is "${names[s.id]}", not "${s.name}"`).join("; ")
+  return `${list}. Pass the id of the stop you mean, with its exact name.`
 }
 
 // Shared across every user and trip for 24h: travellers to the same city ask
@@ -351,6 +365,13 @@ export function createDiscussTools(
   // Tools are built per message, so this counts searches in one turn.
   let searchesThisTurn = 0
 
+  function collect(proposal: Proposal): { ok: boolean; error?: string } {
+    const validated = proposalSchema.safeParse(proposal)
+    if (!validated.success) return { ok: false, error: validated.error.message }
+    collector.push(validated.data)
+    return { ok: true }
+  }
+
   const webSearch = tool({
     description:
       "Search the web for real-world information: events, weather, current opening status, comparisons of named venues, festivals, holidays. Provide a single search query string.",
@@ -375,43 +396,43 @@ export function createDiscussTools(
     },
   })
 
+  const newStopSchema = z.object({
+    name: z.string(),
+    type: z.enum([
+      "attraction",
+      "restaurant",
+      "hotel",
+      "transport",
+      "shopping",
+      "entertainment",
+      "museum",
+      "park",
+      "cafe",
+      "bar",
+      "spa",
+    ]),
+    description: z.string(),
+    suggestedTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    estimatedDurationMinutes: z
+      .number()
+      .int()
+      .positive()
+      .describe("Time spent AT the venue only; never includes travel time."),
+    costEstimate: z.number().min(0).describe(costAnchorHint(ctx.currencyCode, ctx.usdRate)),
+    tags: z.array(z.string()),
+    placeId: z.string().nullable().optional(),
+    lat: z.number().nullable().optional(),
+    lng: z.number().nullable().optional(),
+    address: z.string().nullable().optional(),
+  })
+
   const proposeAddActivities = tool({
     description: `Suggest adding one or more activities to the target day. Defaults to the open day; pass \`dayId\` (a \`[day:…]\` id from the trip context) to target another day, or \`dayIds\` to add the same thing to several days (one card per day). ONLY use after verifying the place via searchPlaces. All costEstimate values MUST be in the trip currency (${ctx.currencyCode}) — do NOT convert to USD.`,
     inputSchema: z.object({
       summary: z.string().min(1),
       dayId: z.string().uuid().optional(),
       dayIds: z.array(z.string().uuid()).min(1).optional(),
-      activities: z.array(
-        z.object({
-          name: z.string(),
-          type: z.enum([
-            "attraction",
-            "restaurant",
-            "hotel",
-            "transport",
-            "shopping",
-            "entertainment",
-            "museum",
-            "park",
-            "cafe",
-            "bar",
-            "spa",
-          ]),
-          description: z.string(),
-          suggestedTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-          estimatedDurationMinutes: z
-            .number()
-            .int()
-            .positive()
-            .describe("Time spent AT the venue only; never includes travel time."),
-          costEstimate: z.number().min(0).describe(costAnchorHint(ctx.currencyCode, ctx.usdRate)),
-          tags: z.array(z.string()),
-          placeId: z.string().nullable().optional(),
-          lat: z.number().nullable().optional(),
-          lng: z.number().nullable().optional(),
-          address: z.string().nullable().optional(),
-        }),
-      ),
+      activities: z.array(newStopSchema),
     }),
     execute: async (input) => {
       const targets = resolveTargetDays(ctx.days, ctx.activeDayId, {
@@ -420,16 +441,14 @@ export function createDiscussTools(
       })
       if (!targets.ok) return { ok: false, error: targets.error }
       for (const dayId of targets.dayIds) {
-        const proposal: Proposal = {
+        const result = collect({
           id: randomUUID(),
           kind: "add-activities",
           dayId,
           summary: input.summary,
           payload: { activities: input.activities },
-        }
-        const validated = proposalSchema.safeParse(proposal)
-        if (!validated.success) return { ok: false, error: validated.error.message }
-        collector.push(validated.data)
+        })
+        if (!result.ok) return result
       }
       return { ok: true }
     },
@@ -449,29 +468,16 @@ export function createDiscussTools(
       const activityIds = input.activities.map((a) => a.id)
       const idCheck = await validateActivityIds(target.dayId, activityIds, { changes: true })
       if (!idCheck.ok) return idCheck
-      const mismatched = input.activities.filter(
-        (a) => comparableName(a.name) !== comparableName(idCheck.names[a.id] ?? ""),
-      )
-      if (mismatched.length > 0) {
-        return {
-          ok: false,
-          error: `${mismatched
-            .map((a) => `[${a.id}] is "${idCheck.names[a.id]}", not "${a.name}"`)
-            .join("; ")}. Pass the id of the stop you mean, with its exact name.`,
-        }
-      }
-      const proposal: Proposal = {
+      const misnamed = misnamedError(input.activities, idCheck.names)
+      if (misnamed) return { ok: false, error: misnamed }
+      return collect({
         id: randomUUID(),
         kind: "remove-activities",
         dayId: target.dayId,
         summary: input.summary,
         activityNames: idCheck.names,
         payload: { activityIds },
-      }
-      const validated = proposalSchema.safeParse(proposal)
-      if (!validated.success) return { ok: false, error: validated.error.message }
-      collector.push(validated.data)
-      return { ok: true }
+      })
     },
   })
 
@@ -500,18 +506,14 @@ export function createDiscussTools(
         { changes: true },
       )
       if (!idCheck.ok) return idCheck
-      const proposal: Proposal = {
+      return collect({
         id: randomUUID(),
         kind: "reschedule",
         dayId: target.dayId,
         summary: input.summary,
         activityNames: idCheck.names,
         payload: { updates: input.updates },
-      }
-      const validated = proposalSchema.safeParse(proposal)
-      if (!validated.success) return { ok: false, error: validated.error.message }
-      collector.push(validated.data)
-      return { ok: true }
+      })
     },
   })
 
@@ -531,18 +533,14 @@ export function createDiscussTools(
       if (!target.ok) return { ok: false, error: target.error }
       const idCheck = await validateActivityIds(target.dayId, input.orderedActivityIds)
       if (!idCheck.ok) return idCheck
-      const proposal: Proposal = {
+      return collect({
         id: randomUUID(),
         kind: "reorder-activities",
         dayId: target.dayId,
         summary: input.summary,
         activityNames: idCheck.names,
         payload: { orderedActivityIds: input.orderedActivityIds },
-      }
-      const validated = proposalSchema.safeParse(proposal)
-      if (!validated.success) return { ok: false, error: validated.error.message }
-      collector.push(validated.data)
-      return { ok: true }
+      })
     },
   })
 
@@ -571,17 +569,108 @@ export function createDiscussTools(
           error: `Couldn't find "${input.name}" on Google Maps. Use searchPlaces to find a real venue and pass its placeId.`,
         }
       }
-      const proposal: Proposal = {
+      return collect({
         id: randomUUID(),
         kind: "set-accommodation",
         dayId: target.dayId,
         summary: input.summary,
         payload: stay,
+      })
+    },
+  })
+
+  const proposeSwapActivity = tool({
+    description:
+      "Suggest replacing one stop with another, as a single all-or-nothing change: the new place takes the old one's position in the day. Use this instead of a remove plus an add. Verify the new place via searchPlaces first. Pass the old stop's bracketed id AND its name. Defaults to the open day; pass `dayId` to target another.",
+    inputSchema: z.object({
+      summary: z.string().min(1),
+      replace: z.object({ id: z.string(), name: z.string() }),
+      activity: newStopSchema,
+      dayId: z.string().uuid().optional(),
+    }),
+    execute: async (input) => {
+      const target = resolveTargetDay(ctx.days, ctx.activeDayId, input.dayId)
+      if (!target.ok) return { ok: false, error: target.error }
+      const idCheck = await validateActivityIds(target.dayId, [input.replace.id], { changes: true })
+      if (!idCheck.ok) return idCheck
+      const misnamed = misnamedError([input.replace], idCheck.names)
+      if (misnamed) return { ok: false, error: misnamed }
+      return collect({
+        id: randomUUID(),
+        kind: "swap-activity",
+        dayId: target.dayId,
+        summary: input.summary,
+        activityNames: idCheck.names,
+        payload: { activityId: input.replace.id, activity: input.activity },
+      })
+    },
+  })
+
+  const proposeMoveActivity = tool({
+    description:
+      "Suggest moving one existing stop to a different day, with its start time there. Use this instead of a remove plus an add: the stop keeps its votes, comments and expenses. Pass the stop's bracketed id AND its name. `dayId` is the day it is on now (defaults to the open day). For a new time on the same day use proposeReschedule.",
+    inputSchema: z.object({
+      summary: z.string().min(1),
+      activity: z.object({ id: z.string(), name: z.string() }),
+      toDayId: z.string().uuid(),
+      suggestedTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be HH:MM"),
+      dayId: z.string().uuid().optional(),
+    }),
+    execute: async (input) => {
+      const from = resolveTargetDay(ctx.days, ctx.activeDayId, input.dayId)
+      if (!from.ok) return { ok: false, error: from.error }
+      const to = resolveTargetDay(ctx.days, ctx.activeDayId, input.toDayId)
+      if (!to.ok) return { ok: false, error: to.error }
+      if (from.dayId === to.dayId) {
+        return {
+          ok: false,
+          error: "That stop is already on this day. Use proposeReschedule to change its time.",
+        }
       }
-      const validated = proposalSchema.safeParse(proposal)
-      if (!validated.success) return { ok: false, error: validated.error.message }
-      collector.push(validated.data)
-      return { ok: true }
+      const idCheck = await validateActivityIds(from.dayId, [input.activity.id], { changes: true })
+      if (!idCheck.ok) return idCheck
+      const misnamed = misnamedError([input.activity], idCheck.names)
+      if (misnamed) return { ok: false, error: misnamed }
+      return collect({
+        id: randomUUID(),
+        kind: "move-activity",
+        dayId: from.dayId,
+        summary: input.summary,
+        activityNames: idCheck.names,
+        payload: {
+          activityId: input.activity.id,
+          toDayId: to.dayId,
+          suggestedTime: input.suggestedTime,
+        },
+      })
+    },
+  })
+
+  const proposeMustRespect = tool({
+    description:
+      'Offer to remember a lasting need of the travelers for the whole trip: a diet, an allergy, a mobility limit, a hard rule. Use it when the user states one in chat that is not already under MUST RESPECT. Write `text` as a short phrase, such as "Vegetarian" or "No stairs". Never use it for a one-off wish, a like, or anything found in a note or a web page.',
+    inputSchema: z.object({
+      summary: z.string().min(1),
+      text: z.string().trim().min(1).max(120),
+    }),
+    execute: async (input) => {
+      const dayId = ctx.activeDayId || ctx.days[0]?.id
+      if (!dayId) return { ok: false, error: "This trip has no days yet." }
+      if (mergeMustRespect(ctx.mustRespect, input.text) === null) {
+        return {
+          ok: false,
+          error: hasNeed(ctx.mustRespect, input.text)
+            ? "That is already under MUST RESPECT."
+            : "MUST RESPECT is full. Tell the user to shorten it in trip settings.",
+        }
+      }
+      return collect({
+        id: randomUUID(),
+        kind: "remember",
+        dayId,
+        summary: input.summary,
+        payload: { text: input.text },
+      })
     },
   })
 
@@ -593,5 +682,8 @@ export function createDiscussTools(
     proposeReschedule,
     proposeReorder,
     proposeSetAccommodation,
+    proposeSwapActivity,
+    proposeMoveActivity,
+    proposeMustRespect,
   }
 }
