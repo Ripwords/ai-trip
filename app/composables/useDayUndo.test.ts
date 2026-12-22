@@ -92,4 +92,24 @@ describe("useDayUndo", () => {
     fail = false
     assert.equal(await undo.restore("d1"), "restored")
   })
+
+  it("still offers Undo after the page is reloaded", async () => {
+    const data = new Map<string, string>()
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    }
+    Object.defineProperty(globalThis, "sessionStorage", { value: storage, configurable: true })
+    try {
+      const bodies = stubFetch(async () => ({}))
+      useDayUndo("t").remember("d1", day("Before"), "content-1")
+      assert.equal(await useDayUndo("other-trip").restore("d1"), "unavailable")
+      assert.equal(await useDayUndo("t").restore("d1"), "restored")
+      assert.equal(bodies[0]?.expectedContent, "content-1")
+      assert.equal(await useDayUndo("t").restore("d1"), "unavailable")
+    } finally {
+      Reflect.deleteProperty(globalThis, "sessionStorage")
+    }
+  })
 })

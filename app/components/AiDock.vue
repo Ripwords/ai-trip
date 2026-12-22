@@ -97,10 +97,9 @@ export interface ChatMessage {
    */
   proposalSuperseded?: Record<string, boolean>
   /**
-   * Proposals this browser session applied and still holds an undo snapshot
-   * for. Undo posts a snapshot captured in memory at apply time, so it is
-   * offered only where that snapshot really exists — never on a card restored
-   * from a previous session, where the button would do nothing at all.
+   * Proposals this tab applied and still holds an undo snapshot for. Undo is
+   * offered only where that snapshot exists: anywhere else the button would do
+   * nothing at all.
    */
   proposalUndoable?: Record<string, boolean>
   proposalUndone?: Record<string, boolean>
@@ -120,6 +119,9 @@ const props = defineProps<{
   loading: boolean
   usageRemaining: number | null
   hasActivities: boolean
+  /** "Day 2" and "Mon 11 Jan": the day a message is about. */
+  dayName: string
+  dayDate: string
   destination: string
   starters: string[]
   dayLabels: Record<string, string>
@@ -154,6 +156,8 @@ const emit = defineEmits<{
 
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 const expanded = ref(false)
+const isDark = useState("dark-mode", () => false)
+const fabEl = ref<HTMLButtonElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 const userScrolledUp = ref(false)
 const newReplyPending = ref(false)
@@ -176,7 +180,7 @@ function expand() {
 }
 
 function collapse() {
-  if (props.loading) emit("cancel")
+  if (props.loading) stopReply()
   emit("close")
   expanded.value = false
 }
@@ -196,6 +200,36 @@ useModalA11y(dialogRef, {
   isOpen: () => expanded.value,
   onClose: collapse,
 })
+
+/** The button is not on the page while the panel is open, so there is nothing to restore focus to. */
+watch(expanded, (open) => {
+  if (open) return
+  nextTick(() =>
+    nextTick(() => {
+      const active = document.activeElement
+      if (!active || active === document.body || active.closest(".dock-sheet")) {
+        fabEl.value?.focus({ preventScroll: true })
+      }
+    }),
+  )
+})
+
+/** Focus goes nowhere when the control in use is disabled or its card folds away. */
+function keepFocus() {
+  nextTick(() => {
+    const active = document.activeElement
+    const lost =
+      !active ||
+      active === document.body ||
+      active === dialogRef.value ||
+      active.matches(":disabled")
+    if (!expanded.value || !lost) return
+    // Focusing the field on a phone would bring up the keyboard over the reply.
+    const typing = !props.loading && !window.matchMedia("(pointer: coarse)").matches
+    const target = typing ? inputEl.value : dialogRef.value
+    target?.focus({ preventScroll: true })
+  })
+}
 
 // ── Viewport class ──────────────────────────────────────────────────
 // Below `md` the dock is a full-screen layer in normal document flow; at and
@@ -503,7 +537,7 @@ const creditsNotice = computed(() => lowCreditsNotice(props.usageRemaining))
 const placeholder = computed(() => {
   if (limitReached.value) return "Out of AI credits until next month."
   if (props.loading) return "Thinking..."
-  return "Ask, discuss, or push back..."
+  return "Ask or request a change"
 })
 
 function handleSubmit() {
@@ -515,7 +549,7 @@ function handleSubmit() {
 
 function handleSendClick() {
   if (props.loading) {
-    emit("cancel")
+    stopReply()
   } else {
     handleSubmit()
   }
@@ -591,9 +625,29 @@ const thinkingHintIndex = ref(0)
 const thinkingText = computed(() => THINKING_HINTS[thinkingHintIndex.value % THINKING_HINTS.length])
 let thinkingTimer: ReturnType<typeof setInterval> | null = null
 
+// Applying or undoing removes the button that was pressed once the server answers.
+watch(
+  () => JSON.stringify(props.messages.map((m) => [m.proposalStates, m.proposalUndone])),
+  keepFocus,
+  { flush: "post" },
+)
+
+const announcement = ref("")
+let stopped = false
+
+function stopReply() {
+  stopped = true
+  emit("cancel")
+}
+
 watch(
   () => props.loading,
   (isLoading) => {
+    keepFocus()
+    const last = props.messages.at(-1)
+    announcement.value =
+      isLoading || stopped || !last || last.role === "user" ? "" : replyAnnouncement(last)
+    stopped = false
     if (isLoading) {
       expanded.value = true
       thinkingHintIndex.value = 0
@@ -686,6 +740,12 @@ function onApply(message: ChatMessage, proposal: Proposal) {
 
 function onDismiss(message: ChatMessage, proposal: Proposal, reason?: DismissReason) {
   emit("dismissProposal", message.id, proposal.id, reason)
+  keepFocus()
+}
+
+function onUndo(proposal: Proposal) {
+  emit("undo", proposal)
+  keepFocus()
 }
 
 // ── Proposal grouping (proposals from one chat turn sharing a groupId) ──
@@ -735,6 +795,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
     message.id,
     g.proposals.map((p) => p.id),
   )
+  keepFocus()
 }
 </script>
 
@@ -747,13 +808,16 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
   <Transition name="fab-pop">
     <button
       v-if="!expanded && !buttonHidden"
+      ref="fabEl"
       type="button"
-      class="pointer-events-auto fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-cta text-white shadow-lg transition-colors hover:bg-cta-hover sm:bottom-6 sm:right-6"
-      title="Discuss with AI"
-      aria-label="Discuss with AI"
+      class="pointer-events-auto fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 focus-ring flex h-12 items-center justify-center gap-1.5 rounded-full bg-cta px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-cta-hover sm:bottom-6 sm:right-6"
+      :aria-label="`Ask about ${dayName}`"
       @click="expand"
     >
-      <Icon name="lucide:sparkles" class="h-5 w-5" />
+      <Icon name="lucide:sparkles" class="h-5 w-5 shrink-0" />
+      <span
+        >Ask<span class="hidden sm:inline"> about {{ dayName }}</span></span
+      >
     </button>
   </Transition>
 
@@ -778,18 +842,15 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
       >
         <div class="flex min-w-0 items-center gap-2">
           <Icon name="lucide:sparkles" class="h-4 w-4 shrink-0 text-terra-500" />
-          <span
-            :id="dialogHeadingId"
-            class="truncate text-[10px] uppercase tracking-[0.22em] text-sand-600"
-          >
-            From your planner
+          <span :id="dialogHeadingId" class="truncate text-sm font-medium text-sand-900">
+            Planning {{ dayName }} · {{ dayDate }}
           </span>
         </div>
         <div class="flex shrink-0 items-center gap-1">
           <button
             v-if="messages.length > 0"
             type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-sand-400 transition hover:bg-sand-100 hover:text-sand-700"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center focus-ring rounded-full text-sand-600 transition hover:bg-sand-100 hover:text-sand-700"
             title="Clear conversation"
             aria-label="Clear conversation"
             @click="emit('clear')"
@@ -798,8 +859,8 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
           </button>
           <button
             type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-sand-400 transition hover:bg-sand-100 hover:text-sand-700"
-            title="Close (keep conversation)"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center focus-ring rounded-full text-sand-600 transition hover:bg-sand-100 hover:text-sand-700"
+            title="Close"
             aria-label="Close"
             @click="collapse"
           >
@@ -809,12 +870,14 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
       </header>
       <div class="mx-auto mt-2 h-px w-full max-w-[28rem] shrink-0 bg-sand-300/60" />
 
+      <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+
       <!-- Message list. `min-h-0` is what lets a `flex-1` item actually scroll
            instead of growing past the layer's height. -->
       <div
         ref="listEl"
         role="log"
-        aria-live="polite"
+        aria-live="off"
         class="dock-list relative mx-auto w-full max-w-[28rem] min-h-0 flex-1 overflow-y-auto px-4 py-3"
         @scroll="onListScroll"
       >
@@ -825,7 +888,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
           </p>
 
           <div v-if="starters.length > 0" class="mt-2 flex flex-col gap-2">
-            <span class="text-[10px] uppercase tracking-[0.22em] text-sand-600">Or try</span>
+            <span class="text-sm text-sand-600">Or try</span>
             <div class="flex flex-wrap gap-1.5">
               <button
                 v-for="s in starters"
@@ -869,19 +932,14 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                   </span>
                 </p>
               </div>
-              <details v-if="msg.thinkingText" class="rounded-lg bg-white/60 px-2 py-1 text-xs">
+              <details v-if="msg.thinkingText" class="rounded-lg bg-white/60 px-2 py-1 text-sm">
                 <summary class="flex cursor-pointer items-center gap-1 opacity-70">
                   <Icon name="lucide:brain" class="dock-tool-icon" />
                   <span>Thinking</span>
                 </summary>
                 <p class="mt-1 whitespace-pre-wrap opacity-60">{{ msg.thinkingText }}</p>
               </details>
-              <div
-                v-if="isThinkingBubble(msg)"
-                class="dock-thinking"
-                role="status"
-                aria-live="polite"
-              >
+              <div v-if="isThinkingBubble(msg)" class="dock-thinking">
                 <span class="dock-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
                 <span class="dock-thinking-text">{{ thinkingText }}</span>
               </div>
@@ -939,7 +997,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                       @apply="onApply(msg, p)"
                       @dismiss="onDismiss(msg, p, $event)"
                       @explain="inputEl?.focus()"
-                      @undo="emit('undo', p)"
+                      @undo="onUndo(p)"
                       @tick="emit('tick', p.id, $event)"
                     />
                   </li>
@@ -972,7 +1030,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
       <p
         v-if="creditsNotice"
         role="status"
-        class="mx-auto w-full max-w-[28rem] shrink-0 px-4 pb-1.5 text-[12px] text-sand-600"
+        class="mx-auto w-full max-w-[28rem] shrink-0 px-4 pb-1.5 text-sm text-sand-600"
       >
         {{ creditsNotice }}
         <NuxtLink to="/settings" class="underline underline-offset-2 hover:text-sand-900"
@@ -982,39 +1040,25 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
 
       <!-- Quick action chips -->
       <div class="mx-auto w-full max-w-[28rem] shrink-0 px-4 pb-2">
-        <!-- Wider than the sheet at 320-390px, so the last chip is cut off. Fade
-             the trailing edge so that reads as "swipe for more", not as clipping. -->
-        <div class="dock-chip-row flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+        <div class="flex flex-wrap gap-1.5 pb-1">
           <!-- Thinking toggle lives here, NOT in the composer row. The composer
                is [icon][textarea][send] inside a max-w-28rem container; adding a
                labelled button there squeezed the textarea until the placeholder
-               wrapped and clipped on a 360px viewport. This row already scrolls
-               horizontally with a trailing fade, so one more control costs
-               nothing. First position: it is a mode that changes what every
-               other action costs, so it should be readable without scrolling. -->
+               wrapped and clipped on a 360px viewport. First position: it is a
+               mode that changes what every other action costs.
+               3 credits = worstCaseThinkingCredits() in server/utils/ai-credit-cost.ts;
+               ai-credit-cost.test.ts fails if one flat price stops being true. -->
           <button
             v-if="thinkingAvailable"
             type="button"
             class="dock-chip dock-chip-think"
             :class="{ 'dock-chip-think--on': thinking }"
             :aria-pressed="thinking"
-            :title="
-              thinking
-                ? // 3 = worstCaseThinkingCredits() in server/utils/ai-credit-cost.ts:
-                  // creditsForSteps(8, 8) * THINKING_CREDIT_MULTIPLIER. A discuss turn is
-                  // step-metered, but the thinking ceiling is now low enough (8 steps, one
-                  // credit bracket) that 3 is both the typical AND the worst case — so a
-                  // single number is honest here. It read as a range of up to 15 while the
-                  // ceiling was 40. Recheck this string if MAX_DISCUSS_STEPS_THINKING ever
-                  // exceeds STEPS_PER_CREDIT, which would reintroduce a range. A test in
-                  // ai-credit-cost.test.ts fails if that happens.
-                  'Thinking mode on — deeper reasoning, 3× cost. A turn costs 3 credits.'
-                : 'Thinking mode off — tap for deeper reasoning at 3× cost'
-            "
+            aria-label="Think harder · 3 credits per message"
             @click="emit('update:thinking', !thinking)"
           >
             <Icon name="lucide:brain" class="h-3.5 w-3.5" />
-            {{ thinking ? "Thinking · 3×" : "Think" }}
+            Think harder · 3 credits
           </button>
           <button
             v-for="qa in quickActions"
@@ -1037,14 +1081,16 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
         <BorderBeam
           size="sm"
           color-variant="sunset"
-          theme="dark"
+          :theme="isDark ? 'dark' : 'light'"
           :brightness="0.45"
           :strength="0.4"
           :saturation="0.9"
           :duration="4"
           class="dock-beam w-full"
         >
-          <div class="flex items-end gap-2 rounded-[22px] bg-sand-900 py-2 pl-3 pr-2">
+          <div
+            class="flex items-end gap-2 rounded-[22px] border border-sand-300 bg-white py-2 pl-3 pr-2"
+          >
             <span
               v-if="loading"
               class="flex h-11 shrink-0 items-center gap-[3px] pl-1"
@@ -1057,7 +1103,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
             <Icon
               v-else
               name="lucide:sparkles"
-              class="mb-3.5 h-4 w-4 shrink-0 text-terra-400"
+              class="mb-3.5 h-4 w-4 shrink-0 text-terra-500"
               aria-hidden="true"
             />
             <textarea
@@ -1068,7 +1114,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
               :placeholder="placeholder"
               aria-label="Message the planner"
               enterkeyhint="send"
-              class="dock-composer min-w-0 flex-1 resize-none border-none bg-transparent text-sand-50 placeholder:italic placeholder:text-sand-50/70 focus:outline-none disabled:opacity-70"
+              class="dock-composer min-w-0 flex-1 resize-none border-none bg-transparent text-sand-900 placeholder:text-sand-600 focus:outline-none disabled:opacity-70"
               @input="onComposerInput"
               @focus="onComposerFocus"
               @blur="onComposerBlur"
@@ -1077,13 +1123,12 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
             <button
               type="button"
               :disabled="!loading && (!input.trim() || limitReached)"
-              class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-white transition disabled:opacity-40"
-              :class="loading ? 'bg-sand-600 hover:bg-sand-500' : 'bg-terra-500 hover:bg-terra-600'"
-              :title="loading ? 'Cancel' : 'Send'"
-              :aria-label="loading ? 'Cancel' : 'Send'"
+              class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center focus-ring rounded-full bg-cta text-white transition hover:bg-cta-hover disabled:opacity-40"
+              :title="loading ? 'Stop' : 'Send'"
+              :aria-label="loading ? 'Stop' : 'Send'"
               @click="handleSendClick"
             >
-              <Icon :name="loading ? 'lucide:x' : 'lucide:arrow-up'" class="h-4 w-4" />
+              <Icon :name="loading ? 'lucide:square' : 'lucide:arrow-up'" class="h-4 w-4" />
             </button>
           </div>
         </BorderBeam>
@@ -1313,19 +1358,17 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
 }
 
 .dock-system-line {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  color: var(--color-sand-500);
+  font-size: 14px;
+  color: var(--color-sand-600);
 }
 
 .dock-thinking {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-style: italic;
-  color: var(--color-sand-500);
+  color: var(--color-sand-600);
 }
 .dock-thinking-dots {
   display: inline-flex;
@@ -1382,8 +1425,8 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
-  color: var(--color-sand-500);
+  font-size: 14px;
+  color: var(--color-sand-600);
   font-style: italic;
   animation: dock-tool-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1429,15 +1472,6 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
   }
   to {
     background-position: -100% 0;
-  }
-}
-
-.dock-chip-row {
-  container-type: scroll-state;
-}
-@container scroll-state(scrollable: right) {
-  .dock-chip-row {
-    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
   }
 }
 
@@ -1506,7 +1540,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
   border-radius: 9999px;
   background: var(--color-sand-900);
   color: var(--color-sand-50);
-  font-size: 12px;
+  font-size: 14px;
   box-shadow: 0 6px 18px -6px rgba(28, 24, 16, 0.4);
 }
 

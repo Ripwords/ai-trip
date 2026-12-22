@@ -64,7 +64,7 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 - **Edit a stop** — press its time to change just the time, or **Edit** in its ⋯ menu for everything. On a phone, tapping the stop opens the same form. **Move up** and **Move down** in the ⋯ menu change the order without dragging
 - **Move to another day** — in a stop's ⋯ menu, and as the day choice when editing a stop. Comments, votes and linked expenses go with it, and the message offers **Undo**
 - **Drag-and-drop reordering** — dragging a stop saves the new order and leaves your times alone. If the times end up out of order, the message offers **Update times**, which can be undone
-- **Undo for AI changes** — an applied suggestion can be undone from its card until you leave the page. If the day has changed since, Undo is refused with a message so your later edits stay
+- **Undo for AI changes** — an applied suggestion can be undone from its card, even after a reload, in the tab where you applied it. If the day has changed since, Undo is refused with a message so your later edits stay
 - **Undo for deleting a stop** — a deleted stop leaves the plan at once and can be brought back for 8 seconds with its comments, votes and expense links intact. The delete is sent when that ends, when you leave the page, or before your next change to the trip
 - **Route optimization** — reorder a day to minimize travel using the Distance Matrix API
 - **Saved for later** — places you save while searching wait in one folded line on the trip. Open it to add a place to the day you're viewing, or pick another day. Adding and deleting both offer **Undo**.

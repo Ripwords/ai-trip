@@ -66,3 +66,15 @@ describe("prepareDiscussHistory", () => {
     expect(prepared([user("a"), assistant("trailing")])).toEqual([user("a")])
   })
 })
+
+describe("a long chat with a blocked message in it", () => {
+  it("still sends a 45-message chat", () => {
+    const chat = Array.from({ length: 44 }, (_, i) =>
+      i % 2 === 0 ? user(i === 30 ? BLOCKED : `question ${i}`) : assistant(`answer ${i}`),
+    )
+    const sent = prepared([...chat, user("What about dinner?")])
+    expect(sent.at(-1)).toEqual(user("What about dinner?"))
+    expect(JSON.stringify(sent)).not.toContain(BLOCKED)
+    expect(JSON.stringify(sent)).not.toContain("answer 31")
+  })
+})

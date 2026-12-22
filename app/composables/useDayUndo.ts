@@ -1,3 +1,5 @@
+import { sessionMap } from "../utils/session-map"
+
 export interface ActivitySnapshot {
   /**
    * The activity's row id. Lets the restore update a surviving activity in
@@ -97,9 +99,11 @@ function isConflict(error: unknown): boolean {
   return error instanceof Error && "statusCode" in error && error.statusCode === 409
 }
 
-/** Per-day snapshot store + restore call. Snapshots live only in memory. */
+/** Per-day snapshot store + restore call. Snapshots last as long as this tab. */
 export function useDayUndo(tripId: string) {
-  const snapshots = new Map<string, { before: DaySnapshot; contentAfter?: string }>()
+  const snapshots = sessionMap<{ before: DaySnapshot; contentAfter?: string }>(
+    `plantrip:undo-days:${tripId}`,
+  )
 
   /** `contentAfter` is the server's token for the day as the change left it. */
   function remember(dayId: string, before: DaySnapshot, contentAfter?: string | null) {
@@ -124,5 +128,5 @@ export function useDayUndo(tripId: string) {
     return "restored"
   }
 
-  return { remember, restore }
+  return { remember, restore, canRestore: snapshots.has }
 }

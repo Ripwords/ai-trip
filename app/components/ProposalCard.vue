@@ -76,7 +76,7 @@ const undoNote = computed(() => {
   if (props.proposal.kind === "remember") return "Change it in trip settings."
   return props.superseded
     ? `${dayLabel.value} has changed since, so this can't be undone here.`
-    : "Undo is only available until you leave the page."
+    : "Undo only works in the tab where you applied it."
 })
 
 const lapsed = computed(() => props.superseded || props.replaced === true)

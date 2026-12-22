@@ -414,7 +414,7 @@ const {
   withAction: toastWithAction,
   dismiss: dismissToast,
 } = useToast()
-const { remember: rememberDay, restore: restoreDay } = useDayUndo(tripId)
+const { remember: rememberDay, restore: restoreDay, canRestore } = useDayUndo(tripId)
 
 // Trip flights
 async function deleteTripFlight(flightId: string) {
@@ -802,6 +802,22 @@ const { data: chatHistory, refresh: refreshChatHistory } = useLazyFetch(
   { server: false },
 )
 
+/** Applied moves, by card. Undone by moving back, which keeps comments and votes. */
+const appliedMoves = sessionMap<MovedStop>(`plantrip:undo-moves:${tripId}`)
+/** Which applied cards this tab can undo, or already has. */
+const cardUndo = sessionMap<"undoable" | "undone">(`plantrip:undo-cards:${tripId}`)
+
+function restoredUndo(proposals: Proposal[]) {
+  const pick = (test: (p: Proposal) => boolean) =>
+    Object.fromEntries(proposals.filter(test).map((p) => [p.id, true]))
+  return {
+    proposalUndoable: pick(
+      (p) => cardUndo.get(p.id) === "undoable" && (appliedMoves.has(p.id) || canRestore(p.dayId)),
+    ),
+    proposalUndone: pick((p) => cardUndo.get(p.id) === "undone"),
+  }
+}
+
 // Hydrate the dock once, when history lands. Guarded on an empty thread so a
 // slow history response can never clobber a turn the user already started —
 // and so a later `refresh()` doesn't wipe the live conversation.
@@ -810,6 +826,7 @@ watch(
   (rows) => {
     if (!rows || rows.length === 0 || aiMessages.value.length > 0) return
     aiMessages.value = rows.map((r) => ({
+      ...restoredUndo(r.proposals ?? []),
       id: r.id,
       role: r.role,
       content: r.content,
@@ -820,10 +837,6 @@ watch(
       // button along with it. `superseded` carries the guard that reasoning was
       // really reaching for: a card whose day has changed since is shown, and
       // explained, but not actionable.
-      //
-      // Note what is NOT restored: `proposalUndoable`. Undo posts a snapshot
-      // held in this page's memory (`useDayUndo`), so nothing applied in an
-      // earlier session can be undone and the dock must not offer it.
       // The transcript row id — identical to the local id for a restored
       // message, and filled in from the `done` frame for a live one.
       serverId: r.id,
@@ -998,9 +1011,7 @@ async function handleAiSubmit(text: string) {
     if (!res.ok || !res.body) {
       // Pre-flight rejection (429 limit, 400 injection) — no stream was opened.
       const detail = await res.json().catch(() => null)
-      throw new Error(
-        (detail as { message?: string } | null)?.message ?? "AI is unavailable right now",
-      )
+      throw new Error(discussErrorText(res.status, res.headers, detail))
     }
 
     streamOpened = true
@@ -1144,11 +1155,11 @@ function patchMessage(messageId: string, patch: (m: ChatMessage) => Partial<Chat
   aiMessages.value = aiMessages.value.map((m) => (m.id === messageId ? { ...m, ...patch(m) } : m))
 }
 
-/** Undo posts a snapshot this page holds, so it is offered only until the page is left. */
 function markProposalUndoable(messageId: string, proposalId: string) {
   patchMessage(messageId, (m) => ({
     proposalUndoable: { ...m.proposalUndoable, [proposalId]: true },
   }))
+  cardUndo.set(proposalId, "undoable")
 }
 
 interface MovedStop {
@@ -1159,15 +1170,13 @@ interface MovedStop {
   toDayId: string
 }
 
-/** Applied moves, by card. Undone by moving back, which keeps comments and votes. */
-const appliedMoves = new Map<string, MovedStop>()
-
 function markUndone(isUndone: (p: Proposal, m: ChatMessage) => boolean) {
   aiMessages.value = aiMessages.value.map((m) => {
     const undone = (m.proposals ?? []).filter(
       (p) => m.proposalStates?.[p.id] === "applied" && isUndone(p, m),
     )
     if (undone.length === 0) return m
+    for (const p of undone) cardUndo.set(p.id, "undone")
     return {
       ...m,
       proposalUndone: {
@@ -1494,10 +1503,10 @@ async function handleAiUndo(dayId: string, { quiet = false } = {}): Promise<bool
         `${dayLabels.value[dayId] ?? "That day"} has changed since, so nothing was undone. Your later edits are safe.`,
       )
     } else {
-      // No snapshot for this day in this page's memory. The dock only offers
+      // No snapshot for this day in this tab. The dock only offers
       // Undo where one exists, so reaching here means the offer and the store
       // disagreed — say so rather than no-op silently.
-      toastError("Undo is only available until you leave the page.")
+      toastError("Undo only works in the tab where you applied it.")
     }
   } catch {
     toastError("Couldn't undo. Please try again.")
@@ -1613,7 +1622,7 @@ function handleDiscardDraft({ messageId, proposal }: WaitingDraft) {
 async function handleQuickOptimizeRoute() {
   if (!activeDay.value || aiChatLoading.value) return
   await handleAiSubmit(
-    "Optimize the route for this day — reorder the stops to minimise travel time and remove any back-and-forth. If a stop is stranded far from where I sleep tonight, lay out my options instead of forcing it.",
+    `Optimize the route for ${dayLabels.value[activeDay.value.id] ?? "this day"}.`,
   )
 }
 
@@ -2577,7 +2586,7 @@ function findDayForActivity(activityId: string): string | null {
                    Floating it over a waiting draft would cover the draft's own buttons. -->
               <div
                 v-if="!isViewer && activeDay.activities.length && !stayEditorOpen"
-                class="mr-14 lg:mr-0"
+                class="mr-25 sm:mr-46 lg:mr-0"
                 :class="
                   !activeDraft &&
                   'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 sm:bottom-6'
@@ -2745,6 +2754,8 @@ function findDayForActivity(activityId: string): string | null {
       :loading="aiLoading"
       :usage-remaining="aiUsage?.remaining ?? null"
       :has-activities="activeDayHasActivities"
+      :day-name="dayLabels[activeDay.id] ?? 'this day'"
+      :day-date="dayLabel(activeDay.date)"
       :destination="trip.destination"
       :starters="aiStarters"
       :day-labels="dayLabels"
