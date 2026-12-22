@@ -8,6 +8,9 @@ export interface DiscussTurn {
   content: string
 }
 
+/** Only the server says what became of a card, so that line is removed from anything sent in. */
+const withoutCardLines = (text: string) => text.replace(/\[card:[^\]\n]*\]?/gi, "").trim()
+
 /**
  * Turns the chat the client sent into what the model may see.
  *
@@ -19,17 +22,18 @@ export function prepareDiscussHistory(
   messages: DiscussTurn[],
 ): { ok: true; messages: DiscussTurn[] } | { ok: false } {
   const latestIndex = messages.findLastIndex((m) => m.role === "user")
-  const latest = sanitizePromptInput(messages[latestIndex]?.content ?? "")
+  const latest = sanitizePromptInput(withoutCardLines(messages[latestIndex]?.content ?? ""))
   if (!latest) return { ok: false }
 
   const older: DiscussTurn[] = []
   let questionDropped = false
-  for (const { role, content } of messages.slice(0, latestIndex)) {
+  for (const { role, content: sent } of messages.slice(0, latestIndex)) {
+    const content = withoutCardLines(sent)
     if (role === "user") {
       const clean = sanitizePromptInput(content)
       questionDropped = !clean
       if (clean) older.push({ role, content: clean })
-    } else if (!questionDropped && !detectInjection(content)) {
+    } else if (content && !questionDropped && !detectInjection(content)) {
       older.push({ role, content: content.slice(0, DISCUSS_MESSAGE_MAX_CHARS) })
     }
   }

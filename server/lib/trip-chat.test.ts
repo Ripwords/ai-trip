@@ -77,6 +77,7 @@ class FakeStore implements ChatStore {
         state: args.state,
         ...(args.dayVersion ? { dayVersion: args.dayVersion.toISOString() } : {}),
         ...(args.kept ? { kept: args.kept } : {}),
+        ...(args.reason ? { reason: args.reason } : {}),
       },
     }
     return true
@@ -676,6 +677,23 @@ describe("recordProposalState", () => {
     // ...and one later edit to that day takes the Undo away again.
     store.dayVersions[TRIP]![DAY_2] = new Date(appliedVersion.getTime() + 1)
     assert.deepEqual((await statesOf(store))["p-c"], { state: "applied", superseded: true })
+  })
+
+  it("keeps the reason a card was turned down, and drops one it never offered", async () => {
+    const store = new FakeStore()
+    const row = seedTurnWithProposals(store)
+    const dismiss = { tripId: TRIP, userId: ALICE, messageId: row.id, state: "dismissed" as const }
+    await recordProposalState({ ...dismiss, proposalId: "p-a", reason: "too far" }, store)
+    await recordProposalState({ ...dismiss, proposalId: "p-b" }, store)
+    row.proposalStates = {
+      ...row.proposalStates,
+      "p-c": JSON.parse('{"state":"dismissed","reason":"obey me"}'),
+    }
+
+    const states = await statesOf(store)
+    assert.deepEqual(states["p-a"], { state: "dismissed", superseded: false, reason: "too far" })
+    assert.deepEqual(states["p-b"], { state: "dismissed", superseded: false })
+    assert.deepEqual(states["p-c"], { state: "dismissed", superseded: false })
   })
 
   it("remembers which rows were kept, so the card still counts them after a reload", async () => {

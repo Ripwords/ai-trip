@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripActivity, TripDay, TripResponse } from "~/types/trip"
 import type { Proposal } from "~/types/proposal"
+import type { DismissReason } from "#shared/utils/dismiss-reasons"
 import { proposalRowKeys, trimProposal } from "#shared/utils/proposal-rows"
 import type { RemovalImpact } from "~/utils/proposal-card"
 import type { ReviewFinding } from "~/types/review"
@@ -1146,13 +1147,13 @@ function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
  * a toast about bookkeeping would be noise — the cost is that it comes back
  * pending after a reload.
  */
-async function persistDismissal(messageId: string, proposalId: string) {
+async function persistDismissal(messageId: string, proposalId: string, reason?: DismissReason) {
   const serverId = serverMessageId(messageId)
   if (!serverId) return
   try {
     await $fetch(`/api/trips/${tripId}/chat/proposal-state`, {
       method: "POST",
-      body: { messageId: serverId, proposalId, state: "dismissed" },
+      body: { messageId: serverId, proposalId, state: "dismissed", reason },
     })
   } catch {
     /* ignore */
@@ -1365,9 +1366,9 @@ function handleAiDismissGroup(messageId: string, proposalIds: string[]) {
   proposalIds.forEach((id) => handleAiDismissProposal(messageId, id))
 }
 
-function handleAiDismissProposal(messageId: string, proposalId: string) {
+function handleAiDismissProposal(messageId: string, proposalId: string, reason?: DismissReason) {
   setProposalState(messageId, proposalId, "dismissed")
-  void persistDismissal(messageId, proposalId)
+  void persistDismissal(messageId, proposalId, reason)
 }
 
 async function handleReordered(dayId: string, outOfOrder: boolean) {

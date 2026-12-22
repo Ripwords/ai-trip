@@ -1,5 +1,6 @@
 import "zod/compile"
 import { z } from "zod"
+import { DISMISS_REASONS } from "../../../../../shared/utils/dismiss-reasons"
 import { uuidParamsSchema } from "../../../../utils/schemas"
 import { recordProposalState } from "../../../../lib/trip-chat"
 
@@ -17,12 +18,13 @@ const bodySchema = z.object({
   messageId: z.string().uuid(),
   proposalId: z.string().min(1).max(200),
   state: z.literal("dismissed"),
+  reason: z.enum(DISMISS_REASONS).optional(),
 })
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
-  const { messageId, proposalId, state } = await readValidatedBody(event, bodySchema.parse)
+  const { messageId, proposalId, state, reason } = await readValidatedBody(event, bodySchema.parse)
 
   // No role requirement, matching GET /chat: a viewer cannot start a discuss
   // turn, but one who was demoted still owns the transcript they made. The
@@ -36,6 +38,7 @@ export default defineEventHandler(async (event) => {
     messageId,
     proposalId,
     state,
+    reason,
   })
 
   if (!result.recorded) {

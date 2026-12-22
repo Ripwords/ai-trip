@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DISMISS_REASONS, type DismissReason } from "#shared/utils/dismiss-reasons"
 import { proposalRowKeys, trimProposal } from "#shared/utils/proposal-rows"
 import type { Proposal } from "~/types/proposal"
 import {
@@ -13,6 +14,8 @@ const props = defineProps<{
   proposal: Proposal
   state: "pending" | "applying" | "applied" | "dismissed"
   superseded: boolean
+  /** A later reply offered an alternative to this card. */
+  replaced?: boolean
   undoable: boolean
   undone: boolean
   /** The rows that were applied, when it was not all of them. */
@@ -26,7 +29,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   apply: []
-  dismiss: []
+  dismiss: [reason?: DismissReason]
+  /** The traveler wants to say it in their own words. */
+  explain: []
   undo: []
   tick: [keys: string[]]
 }>()
@@ -86,6 +91,29 @@ const undoNote = computed(() => {
     : "Undo is only available until you leave the page."
 })
 
+const lapsed = computed(() => props.superseded || props.replaced === true)
+const asksWhy = computed(() => !lapsed.value && props.proposal.kind !== "remember")
+const choosing = ref(false)
+const choices = ref<HTMLElement | null>(null)
+const notThis = ref<HTMLButtonElement | null>(null)
+
+async function openChoices() {
+  choosing.value = true
+  await nextTick()
+  choices.value?.querySelector<HTMLElement>(".proposal-choice")?.focus()
+}
+
+async function closeChoices() {
+  choosing.value = false
+  await nextTick()
+  notThis.value?.focus()
+}
+
+function explain() {
+  choosing.value = false
+  emit("explain")
+}
+
 function toggle(key: string) {
   const now = new Set(chosenKeys.value)
   if (!now.delete(key)) now.add(key)
@@ -134,7 +162,7 @@ function toggle(key: string) {
         <h4 class="font-display text-[16px] leading-snug text-sand-900">{{ chosen.headline }}</h4>
         <!-- A lapsed card keeps its headline and reason only: its rows would
              compare against a day it never saw. -->
-        <template v-if="!superseded">
+        <template v-if="!lapsed">
           <ul
             v-if="full.rows.length"
             class="mt-2 flex list-none flex-col p-0 text-sm"
@@ -185,8 +213,61 @@ function toggle(key: string) {
           Not applied. {{ dayLabel }} has changed since this was suggested. Ask again for an
           up-to-date version.
         </p>
-        <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <p v-else-if="replaced" class="mt-2 text-sm text-sand-600">
+          Replaced by a newer suggestion.
+        </p>
+        <div
+          v-if="choosing && asksWhy"
+          ref="choices"
+          role="group"
+          data-escape-layer
+          aria-label="Why not this one?"
+          class="mt-2 border-t border-dashed border-sand-300/60 pt-2"
+          @keydown.esc.stop.prevent="closeChoices"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="min-w-0 text-sm text-sand-700">Why not? A reason helps the next one.</p>
+            <button
+              type="button"
+              aria-label="Back to this suggestion"
+              class="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded-full text-sand-700"
+              @click="closeChoices"
+            >
+              <Icon name="lucide:x" class="h-4 w-4" />
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="proposal-choice focus-ring" @click="emit('dismiss')">
+              Dismiss
+            </button>
+            <button
+              v-for="reason in DISMISS_REASONS"
+              :key="reason"
+              type="button"
+              class="proposal-choice focus-ring"
+              @click="emit('dismiss', reason)"
+            >
+              {{ reason.charAt(0).toUpperCase() + reason.slice(1) }}
+            </button>
+            <button type="button" class="proposal-choice focus-ring" @click="explain">
+              Something else
+            </button>
+          </div>
+        </div>
+        <div v-else class="mt-2 flex flex-wrap items-center justify-end gap-2">
           <button
+            v-if="asksWhy"
+            ref="notThis"
+            type="button"
+            aria-expanded="false"
+            class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
+            :disabled="state === 'applying'"
+            @click="openChoices"
+          >
+            Not this…
+          </button>
+          <button
+            v-else
             type="button"
             class="focus-ring min-h-11 rounded-full px-3 text-sm text-sand-700"
             :disabled="state === 'applying'"
@@ -195,7 +276,7 @@ function toggle(key: string) {
             {{ proposal.kind === "remember" ? "Not now" : "Dismiss" }}
           </button>
           <button
-            v-if="!superseded"
+            v-if="!lapsed"
             type="button"
             :disabled="!applicable || state === 'applying'"
             class="proposal-apply focus-ring"
@@ -222,6 +303,19 @@ function toggle(key: string) {
   box-shadow:
     0 1px 0 0 rgba(28, 24, 16, 0.04),
     0 6px 18px -10px rgba(28, 24, 16, 0.18);
+}
+.proposal-choice {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-sand-300);
+  border-radius: 9999px;
+  font-size: 14px;
+  color: var(--color-sand-900);
+}
+@media (hover: hover) {
+  .proposal-choice:hover {
+    background: var(--color-sand-100);
+  }
 }
 .proposal-danger {
   background: var(--color-red-50);

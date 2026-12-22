@@ -1,4 +1,5 @@
 import type { MaybeRefOrGetter, Ref } from "vue"
+import { innerLayerHasEscape } from "~/utils/escape-layer"
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -26,6 +27,7 @@ export function useModalA11y(
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
+      if (innerLayerHasEscape(e.target)) return
       e.stopPropagation()
       opts.onClose()
       return

@@ -9,6 +9,7 @@ import { db } from "../../../db"
 import { expenses, itineraryDays, tripIdeas, trips } from "../../../db/schema"
 import { uuidParamsSchema } from "../../../utils/schemas"
 import { normalizeTransportMode } from "../../../utils/transport"
+import { buildCardsCtx } from "../../../lib/discuss-cards"
 import { DISCUSS_MESSAGE_MAX_CHARS, prepareDiscussHistory } from "../../../lib/discuss-history"
 import { createDiscussTools } from "../../../lib/ai-tools"
 import { scopeDiscussTools, type ScopedDiscussTools } from "../../../lib/discuss-tool-scope"
@@ -37,7 +38,7 @@ import type { FlightPromptInput } from "../../../lib/ai"
 import { stampGroup } from "../../../lib/proposal-targeting"
 import type { Proposal } from "../../../lib/proposals"
 import { mapChunk, toSseFrame } from "../../../lib/discuss-stream"
-import { persistChatTurn } from "../../../lib/trip-chat"
+import { loadChatHistory, persistChatTurn } from "../../../lib/trip-chat"
 
 const discussBodySchema = z.object({
   messages: z
@@ -249,6 +250,13 @@ export default defineEventHandler(async (event) => {
     // than the silent guess this replaced.
     const party = await loadPartySize(trip)
 
+    let cards = ""
+    try {
+      cards = buildCardsCtx(await loadChatHistory(id, session.user.id), days)
+    } catch (e: unknown) {
+      console.error("[discuss.post] Card outcomes unavailable, proceeding without:", e)
+    }
+
     // Inject trip context into the latest user message so the agent has it on every turn
     // without needing to call read_day / read_trip_summary.
     const tripContext = tripForCtx
@@ -259,7 +267,7 @@ export default defineEventHandler(async (event) => {
           { tripNotes: trip.tripNotes, savedIdeas },
           spend,
           party,
-        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights }), dayId)}`
+        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights }), dayId)}\n${cards}`
       : ""
     if (tripContext) {
       const lastUserIdx = cleanMessages.findLastIndex((m) => m.role === "user")

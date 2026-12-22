@@ -1,3 +1,4 @@
+import { DISMISS_REASONS, type DismissReason } from "../../shared/utils/dismiss-reasons"
 import { and, desc, eq, notInArray, sql } from "drizzle-orm"
 import { db } from "../db"
 import { itineraryDays, tripChatMessages } from "../db/schema"
@@ -62,6 +63,8 @@ export interface StoredDecision {
   dayVersion?: string
   /** The rows kept when only some were applied. Absent when all of them were. */
   kept?: string[]
+  /** Why it was turned down, when the traveler said. */
+  reason?: DismissReason
 }
 
 /**
@@ -86,6 +89,7 @@ export interface ResolvedProposalState {
   state: ProposalState
   superseded: boolean
   kept?: string[]
+  reason?: DismissReason
 }
 
 export interface StoredChatMessage {
@@ -135,6 +139,7 @@ export interface SetProposalStateArgs {
    */
   dayVersion?: Date
   kept?: string[]
+  reason?: DismissReason
 }
 
 /** The persistence port, injectable so the rules below are unit-testable. */
@@ -207,7 +212,8 @@ export function resolveProposalStates(
     if (state === "dismissed") {
       // Terminal. The card stays hidden either way, and calling it superseded
       // would only invite a UI that explains something the user already closed.
-      out[p.id] = { state, superseded: false }
+      const reason = DISMISS_REASONS.find((r) => r === decision?.reason)
+      out[p.id] = { state, superseded: false, ...(reason ? { reason } : {}) }
       continue
     }
 
@@ -310,11 +316,12 @@ export const dbChatStore: ChatStore = {
     return removed.length
   },
   setProposalState: async (args) => {
-    const { tripId, userId, messageId, proposalId, state, dayVersion, kept } = args
+    const { tripId, userId, messageId, proposalId, state, dayVersion, kept, reason } = args
     const decision: StoredDecision = {
       state,
       ...(dayVersion ? { dayVersion: dayVersion.toISOString() } : {}),
       ...(kept ? { kept } : {}),
+      ...(reason ? { reason } : {}),
     }
     const updated = await db
       .update(tripChatMessages)

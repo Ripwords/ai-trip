@@ -3,6 +3,8 @@ import { BorderBeam } from "vue-border-beam"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
 import type { CSSProperties } from "vue"
+import type { DismissReason } from "#shared/utils/dismiss-reasons"
+import { replacedCards } from "#shared/utils/proposal-rivals"
 import type { Proposal } from "~/types/proposal"
 import { canApply, touchedDays, type CardDay } from "~/utils/proposal-card"
 
@@ -137,7 +139,7 @@ const emit = defineEmits<{
   submit: [text: string]
   cancel: []
   applyProposal: [messageId: string, proposal: Proposal]
-  dismissProposal: [messageId: string, proposalId: string]
+  dismissProposal: [messageId: string, proposalId: string, reason?: DismissReason]
   applyGroup: [messageId: string, proposals: Proposal[]]
   dismissGroup: [messageId: string, proposalIds: string[]]
   undo: [proposal: Proposal]
@@ -653,11 +655,14 @@ function isSuperseded(message: ChatMessage, id: string): boolean {
   return message.proposalSuperseded?.[id] === true
 }
 
+const replaced = computed(() => replacedCards(props.messages, proposalState))
+
 /** A pending card is only actionable while nothing has landed after it and a stop it names is still there. */
 function isActionable(message: ChatMessage, p: Proposal): boolean {
   return (
     proposalState(message, p.id) === "pending" &&
     !isSuperseded(message, p.id) &&
+    !replaced.value.has(p.id) &&
     canApply(
       p,
       dayOf(p),
@@ -671,8 +676,8 @@ function onApply(message: ChatMessage, proposal: Proposal) {
   emit("applyProposal", message.id, proposal)
 }
 
-function onDismiss(message: ChatMessage, proposal: Proposal) {
-  emit("dismissProposal", message.id, proposal.id)
+function onDismiss(message: ChatMessage, proposal: Proposal, reason?: DismissReason) {
+  emit("dismissProposal", message.id, proposal.id, reason)
 }
 
 // ── Proposal grouping (proposals from one chat turn sharing a groupId) ──
@@ -915,6 +920,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                       :proposal="p"
                       :state="proposalState(msg, p.id)"
                       :superseded="isSuperseded(msg, p.id)"
+                      :replaced="replaced.has(p.id)"
                       :undoable="msg.proposalUndoable?.[p.id] === true"
                       :undone="msg.proposalUndone?.[p.id] === true"
                       :kept="msg.proposalKept?.[p.id]"
@@ -923,7 +929,8 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
                       :day-labels="dayLabels"
                       :must-respect="mustRespect"
                       @apply="onApply(msg, p)"
-                      @dismiss="onDismiss(msg, p)"
+                      @dismiss="onDismiss(msg, p, $event)"
+                      @explain="inputEl?.focus()"
                       @undo="emit('undo', p)"
                       @tick="emit('tick', p.id, $event)"
                     />
