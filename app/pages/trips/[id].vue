@@ -425,20 +425,22 @@ const { remember: rememberDay, restore: restoreDay, canRestore } = useDayUndo(tr
 
 // Trip flights
 async function deleteTripFlight(flightId: string) {
+  const flight = tripFlights.value?.find((f) => f.id === flightId)
+  if (!flight || !trip.value) return
   const ok = await confirm({
-    title: "Delete flight",
-    message: "Are you sure you want to delete this flight?",
-    confirmText: "Delete",
+    ...deleteFlightPrompt({ ...flight, trip: trip.value }),
+    confirmText: "Delete flight",
     destructive: true,
   })
   if (!ok) return
   try {
     await $fetch(`/api/flights/${flightId}`, { method: "DELETE" })
-    await refreshFlights()
   } catch (e: unknown) {
     console.error("Failed to delete flight:", e)
-    toastError("Could not delete the flight. Please try again.")
+    toastError(`Couldn't delete ${flight.flightNumber}. Please try again.`)
+    return
   }
+  await refreshFlights()
 }
 
 const currencyConverting = ref(false)

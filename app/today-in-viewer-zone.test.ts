@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url"
  */
 const FILES = [
   "./components/TripOverview.vue",
+  "./components/TripPickerModal.vue",
   "./pages/trips/[id].vue",
   "./pages/dashboard.vue",
   "./pages/flights.vue",

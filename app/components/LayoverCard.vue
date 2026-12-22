@@ -28,6 +28,8 @@ const aiTips = ref<{
   returnBy: string
 } | null>(null)
 const aiError = ref<string | null>(null)
+/** Trying again can't help until the limit resets. */
+const limitReached = ref(false)
 
 const factLine = computed(() =>
   layoverFactLine({
@@ -65,13 +67,13 @@ const recommendationIcon = computed(() => {
   }
 })
 
-async function fetchAiTips() {
-  if (aiTips.value || aiTipsLoading.value) {
-    showAiTips.value = !showAiTips.value
-    return
-  }
+function toggleTips() {
+  showAiTips.value = !showAiTips.value
+  if (showAiTips.value && !aiTips.value) fetchAiTips()
+}
 
-  showAiTips.value = true
+async function fetchAiTips() {
+  if (aiTipsLoading.value) return
   aiTipsLoading.value = true
   aiError.value = null
 
@@ -94,9 +96,13 @@ async function fetchAiTips() {
   } catch (err: unknown) {
     const errorData = err as { statusCode?: number; data?: { message?: string } }
     if (errorData.statusCode === 429) {
-      aiError.value = "AI usage limit reached for this month."
+      limitReached.value = true
+      aiError.value = humanMessage(
+        errorData.data?.message,
+        "You've used all your AI credits for this month.",
+      )
     } else {
-      aiError.value = "Failed to load AI tips. Try again later."
+      aiError.value = "Couldn't load tips."
     }
   } finally {
     aiTipsLoading.value = false
@@ -106,14 +112,14 @@ async function fetchAiTips() {
 
 <template>
   <div class="rounded-xl border border-dashed border-sand-300 bg-sand-50/50 p-4">
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <!-- Clock icon -->
       <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sand-100">
         <Icon name="lucide:clock" class="h-4 w-4 text-sand-500" />
       </div>
 
       <!-- Main info -->
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 basis-40">
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-sm font-semibold text-sand-900">
             <template v-if="layover.durationMinutes === null">
@@ -128,13 +134,13 @@ async function fetchAiTips() {
           </span>
           <VisaBadge v-if="layover.country" :destination-country="layover.country" />
         </div>
-        <p v-if="layover.retrospective && factLine" class="mt-1 text-xs text-sand-600">
+        <p v-if="layover.retrospective && factLine" class="mt-1 text-sm text-sand-600">
           {{ factLine }}
         </p>
         <div v-else-if="!layover.retrospective" class="mt-1 flex flex-wrap items-center gap-2">
           <span
             v-if="layover.durationMinutes !== null"
-            class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium"
+            class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-sm font-medium"
             :class="recommendationStyle"
           >
             <Icon :name="recommendationIcon" class="h-3 w-3" />
@@ -143,24 +149,26 @@ async function fetchAiTips() {
         </div>
       </div>
 
-      <!-- AI tips button -->
-      <button
+      <AppButton
         v-if="!layover.retrospective"
-        type="button"
+        look="quiet"
+        icon="lucide:sparkles"
         :aria-expanded="showAiTips"
-        :disabled="aiTipsLoading"
-        class="shrink-0 min-h-11 inline-flex items-center px-2 text-xs font-medium text-terra-500 transition hover:text-terra-600 focus-ring disabled:opacity-60"
-        @click="fetchAiTips"
+        class="shrink-0"
+        @click="toggleTips"
       >
-        <template v-if="aiTipsLoading">Loading...</template>
-        <template v-else>AI tips {{ showAiTips ? "↑" : "→" }}</template>
-      </button>
+        {{ showAiTips ? "Hide tips" : "Layover tips" }}
+      </AppButton>
     </div>
 
     <!-- Expanded AI tips -->
-    <div v-if="showAiTips && (aiTips || aiError)" class="mt-3 border-t border-sand-200 pt-3">
-      <div v-if="aiError" role="alert" class="text-xs text-red-700">{{ aiError }}</div>
-      <div v-else-if="aiTips" class="space-y-2 text-xs text-sand-700">
+    <div v-if="showAiTips" class="mt-3 border-t border-sand-200 pt-3" aria-live="polite">
+      <p v-if="aiTipsLoading" class="text-sm text-sand-600">Finding tips for your layover…</p>
+      <div v-else-if="aiError" class="flex flex-wrap items-center justify-between gap-3">
+        <p role="alert" class="min-w-0 text-sm text-red-700">{{ aiError }}</p>
+        <AppButton v-if="!limitReached" @click="fetchAiTips">Try again</AppButton>
+      </div>
+      <div v-else-if="aiTips" class="space-y-2 text-sm text-sand-700">
         <p class="font-medium text-sand-900">{{ aiTips.recommendation }}</p>
         <ul class="list-inside list-disc space-y-1">
           <li v-for="(suggestion, idx) in aiTips.suggestions" :key="idx">{{ suggestion }}</li>

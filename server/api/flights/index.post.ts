@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm"
+import { formatCalendarDate } from "../../../app/utils/calendar-date"
 import { db } from "../../db"
 import { flights } from "../../db/schema"
 import { createFlightSchema } from "../../utils/schemas"
@@ -17,7 +18,7 @@ export default defineEventHandler(async (event) => {
 
   // One row per (user, flight number, date) — the unique index. Checked before
   // the paid AeroDataBox lookup; the insert below still guards the race.
-  const duplicateMessage = `${body.flightNumber} on ${body.flightDate} is already in your flights.`
+  const duplicateMessage = `You've already added ${body.flightNumber} on ${formatCalendarDate(body.flightDate)}.`
   const existing = await db.query.flights.findFirst({
     where: and(
       eq(flights.userId, session.user.id),
@@ -37,7 +38,7 @@ export default defineEventHandler(async (event) => {
   if (named && legs.length > 0 && !legs.some((leg) => leg.departureAirport === named)) {
     throw createError({
       statusCode: 400,
-      message: `${body.flightNumber} on ${body.flightDate} does not depart from ${named}.`,
+      message: `${body.flightNumber} doesn't leave from ${named} on ${formatCalendarDate(body.flightDate)}.`,
     })
   }
   const departureAirport =

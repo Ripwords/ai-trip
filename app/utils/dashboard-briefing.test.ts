@@ -362,7 +362,7 @@ describe("dashboard briefing", () => {
 
     assert.ok(briefing)
     assert.match(briefing.summary, /^AK179 leaves KIX at 01:25 PM\./)
-    assert.ok(briefing.signals.some((signal) => signal.detail === "AK179 KIX -> TPE at 01:25 PM"))
+    assert.ok(briefing.signals.some((signal) => signal.detail === "AK179 KIX → TPE at 01:25 PM"))
   })
 })
 

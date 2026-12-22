@@ -1,3 +1,4 @@
+import { flightRoute } from "./flight-facts"
 import { countryByAlpha2 } from "#shared/utils/countries"
 import { iataToCountry } from "./iata-to-country"
 import { compareFlightsByDeparture } from "#shared/utils/flight-order"
@@ -153,7 +154,7 @@ export function buildPreTripBriefing(input: {
   ]).slice(0, 3)
 
   const chips = compact<BriefingChip>([
-    nextFlight ? { label: flightRoute(nextFlight) } : null,
+    nextFlight ? { label: flightRoute(nextFlight) ?? nextFlight.flightNumber } : null,
     nextFlight?.terminal ? { label: `Terminal ${nextFlight.terminal}` } : null,
     layoverCountries.length > 0
       ? { label: `Layover: ${layoverCountries.join(", ")}`, tone: "warn" }
@@ -322,7 +323,7 @@ function buildFlightSignal(flight: DashboardFlight | undefined): BriefingSignal 
   return {
     key: "flight-saved",
     title: "Flight saved",
-    detail: `${flight.flightNumber} ${flightRoute(flight)}${formatFlightTime(flight.departureTime, flight.departureTimeZone)}`,
+    detail: `${[flight.flightNumber, flightRoute(flight)].filter(Boolean).join(" ")}${formatFlightTime(flight.departureTime, flight.departureTimeZone)}`,
     tone: "info",
     icon: "lucide:plane",
     to: "/flights",
@@ -414,10 +415,6 @@ function effectiveTravelDate(
     .toSorted(compareFlightsByDeparture)[0]
   if (firstFlight && firstFlight.flightDate < trip.startDate) return firstFlight.flightDate
   return trip.startDate
-}
-
-function flightRoute(flight: DashboardFlight): string {
-  return `${flight.departureAirport ?? "???"} -> ${flight.arrivalAirport ?? "???"}`
 }
 
 function formatFlightTime(value: string | null, timeZone: string | null | undefined): string {

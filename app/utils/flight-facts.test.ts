@@ -1,7 +1,16 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { delayNotes, formatDuration, layoverFactLine } from "./flight-facts"
+import {
+  deleteFlightPrompt,
+  delayNotes,
+  flightRoute,
+  formatDuration,
+  importSummary,
+  layoverFactLine,
+  legTimes,
+  tripsForFlight,
+} from "./flight-facts"
 
 const UNKNOWN = {
   scheduledDepartureTime: null,
@@ -172,5 +181,83 @@ describe("delayNotes", () => {
         },
       ],
     )
+  })
+})
+
+describe("flightRoute", () => {
+  it("joins both airports", () => {
+    assert.equal(flightRoute({ departureAirport: "KIX", arrivalAirport: "TPE" }), "KIX → TPE")
+  })
+
+  it("shows only the airport it knows", () => {
+    assert.equal(flightRoute({ departureAirport: "KIX", arrivalAirport: null }), "from KIX")
+    assert.equal(flightRoute({ departureAirport: null, arrivalAirport: "TPE" }), "to TPE")
+  })
+
+  it("is null when neither airport is known", () => {
+    assert.equal(flightRoute({ departureAirport: null, arrivalAirport: null }), null)
+  })
+})
+
+describe("legTimes", () => {
+  it("reads each airport's own clock and leaves out a missing one", () => {
+    const dep = "2027-01-04 13:25+09:00"
+    const arr = "2027-01-04 16:05+08:00"
+    assert.equal(legTimes(dep, arr), "13:25–16:05")
+    assert.equal(legTimes(dep, null), "leaves 13:25")
+    assert.equal(legTimes(null, arr), "lands 16:05")
+    assert.equal(legTimes(null, null), null)
+  })
+})
+
+describe("deleteFlightPrompt", () => {
+  const flight = { flightNumber: "SQ638", flightDate: "2026-12-28" }
+
+  it("names the flight and its day", () => {
+    assert.equal(deleteFlightPrompt(flight).title, "Delete SQ638 on Dec 28, 2026?")
+  })
+
+  it("says which trip loses it too", () => {
+    assert.match(deleteFlightPrompt({ ...flight, trip: { destination: "Tokyo" } }).message, /Tokyo/)
+    assert.doesNotMatch(deleteFlightPrompt(flight).message, /trip/)
+  })
+})
+
+describe("tripsForFlight", () => {
+  const trip = (id: string, startDate: string, endDate: string) => ({ id, startDate, endDate })
+  const past = trip("past", "2026-03-01", "2026-03-05")
+  const soon = trip("soon", "2026-12-29", "2027-01-04")
+  const later = trip("later", "2027-03-05", "2027-03-11")
+
+  it("puts the trip the flight belongs to first, counting the day before and after", () => {
+    const ids = (date: string) =>
+      tripsForFlight([later, soon, past], date, "2026-12-22").map((t) => t.id)
+    assert.deepEqual(ids("2026-12-28"), ["soon", "later"])
+    assert.deepEqual(ids("2027-01-05"), ["soon", "later"])
+    assert.deepEqual(ids("2027-03-04"), ["later", "soon"])
+  })
+
+  it("offers past trips to a past flight", () => {
+    assert.equal(tripsForFlight([later, soon, past], "2026-03-01", "2026-12-22")[0]?.id, "past")
+  })
+
+  it("keeps a trip that ends today", () => {
+    assert.deepEqual(tripsForFlight([soon], "2027-02-01", "2027-01-04"), [soon])
+    assert.deepEqual(tripsForFlight([soon], "2027-02-01", "2027-01-05"), [])
+  })
+})
+
+describe("importSummary", () => {
+  it("says only what happened", () => {
+    assert.equal(importSummary({ fresh: 12, known: 0, unreadable: 0 }), "12 new flights.")
+    assert.equal(
+      importSummary({ fresh: 1, known: 3, unreadable: 2 }),
+      "1 new flight. 3 are already in your flights. 2 rows can't be read and will be skipped.",
+    )
+    assert.equal(
+      importSummary({ fresh: 0, known: 1, unreadable: 0 }),
+      "1 is already in your flights.",
+    )
+    assert.equal(importSummary({ fresh: 0, known: 0, unreadable: 0 }), "No flights in this file.")
   })
 })

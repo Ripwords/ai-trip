@@ -116,7 +116,11 @@ export function makeEvent(options: {
 }
 
 /** Assert a handler rejected with a specific HTTP status. */
-export async function assertStatus(promise: Promise<unknown>, statusCode: number): Promise<void> {
+export async function assertStatus(
+  promise: Promise<unknown>,
+  statusCode: number,
+  message?: RegExp,
+): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
     assert.equal(
       typeof error === "object" && error !== null && "statusCode" in error
@@ -124,6 +128,7 @@ export async function assertStatus(promise: Promise<unknown>, statusCode: number
         : error,
       statusCode,
     )
+    if (message) assert.match(error instanceof Error ? error.message : String(error), message)
     return true
   })
 }
