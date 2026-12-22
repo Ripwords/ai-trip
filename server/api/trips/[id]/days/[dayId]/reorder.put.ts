@@ -3,13 +3,17 @@ import { and, eq, asc } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../../../../db"
 import { activities, itineraryDays } from "../../../../../db/schema"
+import { computeSchedule, parseOpeningTime } from "../../../../../utils/schedule"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
+import { normalizeTransportMode } from "../../../../../utils/transport"
 import { computeAndSaveSegments } from "../../../../../lib/segments"
 import { getDistanceMatrix } from "../../../../../lib/google-maps"
 import { consecutiveTravelTimes } from "../../../../../lib/travel-times"
 
 const reorderSchema = z.object({
   activityIds: z.array(z.string().uuid()),
+  /** Off by default: a drag changes the order, never the times the traveler set. */
+  updateTimes: z.boolean().optional(),
 })
 
 export default defineEventHandler(async (event) => {
@@ -24,6 +28,7 @@ export default defineEventHandler(async (event) => {
   const day = await db.query.itineraryDays.findFirst({
     where: and(eq(itineraryDays.id, dayId), eq(itineraryDays.tripId, id)),
     columns: { date: true },
+    with: { trip: { columns: { preferences: true } } },
   })
   if (!day) {
     throw createError({ statusCode: 404, message: "Day not found" })
@@ -53,17 +58,23 @@ export default defineEventHandler(async (event) => {
     }
   })
 
-  // Recompute schedule times based on new order
-  const allDayActivities = await db.query.activities.findMany({
-    where: eq(activities.itineraryDayId, dayId),
-    orderBy: [asc(activities.sortOrder)],
-  })
+  const travelMode = normalizeTransportMode(day.trip.preferences?.transportMode)
+  const allDayActivities = body.updateTimes
+    ? await db.query.activities.findMany({
+        where: eq(activities.itineraryDayId, dayId),
+        orderBy: [asc(activities.sortOrder)],
+      })
+    : []
 
   if (allDayActivities.length >= 2) {
     // Get travel times for new order
     // Per-pair travel times — bills N-1 Distance Matrix elements instead of the
     // (N-1)² a full matrix would, and caches per pair. See consecutiveTravelTimes.
-    const travelTimes = await consecutiveTravelTimes(allDayActivities, getDistanceMatrix)
+    const travelTimes = await consecutiveTravelTimes(
+      allDayActivities,
+      getDistanceMatrix,
+      travelMode,
+    )
 
     // Find earliest existing time as start
     let startHour = 9
@@ -109,14 +120,14 @@ export default defineEventHandler(async (event) => {
   }
 
   // Recompute travel segments
-  await computeAndSaveSegments(dayId)
+  await computeAndSaveSegments(dayId, travelMode)
 
   // Log the action
   await logTripAction({
     tripId: id,
     userId: session.user.id,
     action: "activities_reordered",
-    description: "Reordered activities and recalculated schedule",
+    description: body.updateTimes ? "Updated times to match the new order" : "Reordered activities",
   })
 
   return { success: true }

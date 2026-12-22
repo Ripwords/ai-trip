@@ -35,7 +35,7 @@ export interface AccommodationSnapshot {
 }
 
 type ActivityLike = Record<string, unknown>
-type DayLike = Record<string, unknown>
+type DayLike = Partial<AccommodationSnapshot>
 
 /** Project a loaded day row onto the restore endpoint's accommodation schema. */
 export function buildAccommodationSnapshot(
@@ -43,11 +43,11 @@ export function buildAccommodationSnapshot(
 ): AccommodationSnapshot | undefined {
   if (!day) return undefined
   return {
-    accommodationName: (day.accommodationName as string | null) ?? null,
-    accommodationPlaceId: (day.accommodationPlaceId as string | null) ?? null,
-    accommodationAddress: (day.accommodationAddress as string | null) ?? null,
-    accommodationLat: (day.accommodationLat as number | null) ?? null,
-    accommodationLng: (day.accommodationLng as number | null) ?? null,
+    accommodationName: day.accommodationName ?? null,
+    accommodationPlaceId: day.accommodationPlaceId ?? null,
+    accommodationAddress: day.accommodationAddress ?? null,
+    accommodationLat: day.accommodationLat ?? null,
+    accommodationLng: day.accommodationLng ?? null,
   }
 }
 

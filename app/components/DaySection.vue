@@ -67,7 +67,7 @@ const emit = defineEmits<{
   deleteActivity: [activity: Activity]
   clickActivity: [activity: Activity]
   addActivity: [dayId: string]
-  reordered: []
+  reordered: [dayId: string, timesOutOfOrder: boolean]
   updateNotes: [dayId: string, notes: string | null]
   toggleParticipant: [activityId: string, userId: string]
 }>()
@@ -174,7 +174,7 @@ async function handleDragEnd() {
       method: "PUT",
       body: { activityIds: newOrder },
     })
-    emit("reordered")
+    emit("reordered", props.day.id, timesOutOfOrder(localActivities.value))
   } catch (e) {
     console.error("Failed to reorder:", e)
     // Revert on failure, and say so: a list that silently snaps back reads as

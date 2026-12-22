@@ -1250,6 +1250,35 @@ function handleAiDismissProposal(messageId: string, proposalId: string) {
   void persistDismissal(messageId, proposalId)
 }
 
+async function handleReordered(dayId: string, outOfOrder: boolean) {
+  await refresh()
+  if (!outOfOrder) return
+  toastWithAction("Order saved. Times are now out of order.", {
+    label: "Update times",
+    onClick: () => handleUpdateTimes(dayId),
+  })
+}
+
+async function handleUpdateTimes(dayId: string) {
+  const day = trip.value?.days.find((d) => d.id === dayId)
+  if (!day) return
+  snapshotDay(
+    dayId,
+    day.activities.map((a) => ({ ...a })),
+    day,
+  )
+  try {
+    await $fetch(`/api/trips/${tripId}/days/${dayId}/reorder`, {
+      method: "PUT",
+      body: { activityIds: day.activities.map((a) => a.id), updateTimes: true },
+    })
+    await refresh()
+    toastWithAction("Times updated.", { label: "Undo", onClick: () => handleAiUndo(dayId) })
+  } catch {
+    toastError("Couldn't update the times. Please try again.")
+  }
+}
+
 async function handleAiUndo(dayId: string) {
   try {
     const ok = await restoreDay(dayId)
@@ -2169,7 +2198,7 @@ async function recomputeSegments(dayId: string) {
                     @delete-activity="handleDeleteActivity"
                     @click-activity="handleActivityClick"
                     @add-activity="handleAddActivity"
-                    @reordered="refresh"
+                    @reordered="handleReordered"
                     @update-notes="handleUpdateDayNotes"
                     @toggle-participant="handleToggleParticipant"
                   />
