@@ -53,12 +53,8 @@ const NOT_YET = new Set<string>([
   "components/ExpenseTracker.vue",
   "components/FlightGlobe.vue",
   "components/ReservationTracker.vue",
-  "components/TripActivityLog.vue",
-  "components/TripMembers.vue",
-  "components/TripNotesPanel.vue",
   "components/TripOverview.vue",
   "components/TripOverviewMap.vue",
-  "components/TripStats.vue",
   "pages/index.vue",
   "pages/recap/[year].vue",
 ])

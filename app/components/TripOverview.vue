@@ -71,6 +71,8 @@ const props = defineProps<{
   summary: TripExpenseSummary | null
   currencyCode: string
   airports?: AirportMarker[]
+  /** Viewers read; refreshing prices is editor-only on the server. */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -670,6 +672,7 @@ function formatDayRange(dayNumbers: number[]): string {
         :currency-code="currencyCode"
         :summary="summary"
         :trip-id="tripId"
+        :readonly="readonly"
         @refreshed="emit('refreshed')"
       />
     </div>

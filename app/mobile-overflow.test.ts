@@ -14,7 +14,7 @@ describe("rows fit a 375px phone (U9)", () => {
     const row = members.slice(members.indexOf("<!-- Active members -->"))
     assert.ok(/class="flex min-w-0 items-center gap-2\.5"/.test(row), "member row lacks min-w-0")
     assert.ok(/<div class="min-w-0">/.test(row), "name/email column cannot shrink")
-    assert.ok(/class="truncate text-xs text-sand-500"/.test(row), "email is not truncated")
+    assert.ok(/class="truncate text-sm text-sand-600"/.test(row), "email is not truncated")
     assert.ok(/class="flex shrink-0 items-center gap-2"/.test(row), "role controls get squeezed")
   })
 

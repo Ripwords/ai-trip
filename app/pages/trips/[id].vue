@@ -2355,6 +2355,7 @@ function findDayForActivity(activityId: string): string | null {
           :summary="expenseSummary ?? null"
           :currency-code="trip.currencyCode ?? 'USD'"
           :airports="tripAirports"
+          :readonly="isViewer"
           @navigate-to-day="handleNavigateToDay"
           @refreshed="refresh"
         />
