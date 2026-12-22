@@ -12,16 +12,11 @@ const { data: session } = await authClient.useSession(clientOnlyUseFetch)
 const isLoggedIn = computed(() => !!session.value?.user)
 const { cycle, modeIcon, modeLabel } = useDarkMode()
 
-const signInPending = ref(false)
-
-function signInWithGoogle() {
-  signInPending.value = true
-  authClient.signIn.social({
-    provider: "google",
-    callbackURL: "/dashboard",
-    errorCallbackURL: "/auth/error",
-  })
-}
+const { pending: signInPending, failed: signInFailed, start: signInWithGoogle } = useGoogleSignIn()
+const toast = useToast()
+watch(signInFailed, (failed) => {
+  if (failed) toast.error("Couldn't open Google. Check your connection and try again.")
+})
 </script>
 
 <template>
@@ -49,7 +44,7 @@ function signInWithGoogle() {
               look="primary"
               class="whitespace-nowrap"
               :loading="signInPending"
-              loading-text="Redirecting…"
+              loading-text="Opening Google…"
               @click="signInWithGoogle"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">

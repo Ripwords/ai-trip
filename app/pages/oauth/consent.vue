@@ -145,9 +145,7 @@ async function decide(accept: boolean) {
         <h1 class="font-display text-xl text-sand-900">This request is no longer valid</h1>
         <p class="text-sm leading-relaxed text-sand-600">{{ errorMessage }}</p>
         <div class="flex flex-col items-center gap-2">
-          <AppButton v-if="clientId" look="primary" :href="startOverHref" external
-            >Start over</AppButton
-          >
+          <AppButton v-if="clientId" look="primary" :href="startOverHref">Start over</AppButton>
           <AppButton look="quiet" to="/dashboard">Go to my trips</AppButton>
         </div>
       </div>

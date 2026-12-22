@@ -52,6 +52,7 @@ defineExpose({
     v-if="destination"
     ref="root"
     :to="destination"
+    :external="Boolean(href)"
     :class="classes"
     :aria-label="label"
     :title="label"

@@ -13,6 +13,7 @@ const read = (name: string) => readFileSync(new URL(name, root), "utf8")
  * Files that keep hand-made buttons, how many, and why. Everything else uses AppButton.
  */
 const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
+  "pages/index.vue": { count: 2, why: "the landing page's own sign-in buttons" },
   "components/TripOverview.vue": {
     count: 5,
     why: "the panel toggle on the map, days, places and next stops to pick from",
@@ -54,13 +55,6 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   },
 }
 
-/** Files that have not moved to AppButton yet. */
-const NOT_YET = new Set<string>([
-  "components/FlightGlobe.vue",
-  "pages/index.vue",
-  "pages/recap/[year].vue",
-])
-
 /** Opening tags, read past any ">" inside a quoted attribute. */
 function openingTags(source: string, tag: string): string[] {
   const template = source.slice(source.indexOf("<template"))
@@ -89,15 +83,12 @@ function problems(name: string): string[] {
 }
 
 describe("buttons and text", () => {
-  test("every moved file follows the rules", () => {
-    const broken = files
-      .filter((name) => !NOT_YET.has(name))
-      .flatMap((name) => problems(name).map((problem) => `${name}: ${problem}`))
+  test("every file follows the rules", () => {
+    const broken = files.flatMap((name) => problems(name).map((problem) => `${name}: ${problem}`))
     expect([...new Set(broken)]).toEqual([])
   })
 
-  test("a file leaves the waiting list as soon as it follows the rules", () => {
-    const stale = [...NOT_YET].filter((name) => !files.includes(name) || !problems(name).length)
-    expect(stale).toEqual([])
+  test("an href leaves the app's router, so files download and other sites open", () => {
+    expect(read("components/AppButton.vue")).toContain(':external="Boolean(href)"')
   })
 })

@@ -51,9 +51,12 @@ describe("sign-in", () => {
   it("doesn't greet a first-time visitor as a returning one", () => {
     expect(signIn).not.toContain("Welcome back")
   })
-  it("lets go of the button when Google can't be reached at all", () => {
-    const signInCall = signIn.slice(signIn.indexOf("async function signInWithGoogle"))
-    expect(signInCall).toMatch(/try \{[\s\S]*signIn\.social[\s\S]*\} catch \{\s*failSignIn\(\)/)
+  it("signs in the same way from every page that offers it", () => {
+    for (const path of ["./pages/sign-in.vue", "./pages/index.vue", "./layouts/default.vue"]) {
+      expect(read(path)).toContain("useGoogleSignIn(")
+      expect(read(path)).not.toContain("signIn.social")
+    }
+    expect(read("./composables/useGoogleSignIn.ts")).toContain('"pageshow"')
   })
   it("keeps the error code inside closed technical details", () => {
     const inView = authError.replace(/<details class[\s\S]*?<\/details>/, "")

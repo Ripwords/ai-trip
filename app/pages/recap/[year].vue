@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { authClient } from "../../lib/auth-client"
+import { copyText } from "../../utils/copy-text"
 import { humanMessage } from "../../utils/human-message"
 import { MAX_DISPLAY_NAME, recapHeadline, type RecapOverview } from "#shared/utils/recap"
 
@@ -30,6 +31,7 @@ watch([year, currentShare], () => {
 })
 
 const busy = ref(false)
+const stopping = ref(false)
 const copied = ref(false)
 const displayName = computed(() => name.value.trim() || null)
 const headline = computed(() => (recap.value ? recapHeadline(recap.value, displayName.value) : ""))
@@ -41,11 +43,15 @@ const imageUrl = computed(() => {
 async function share() {
   busy.value = true
   copied.value = false
+  const updating = !!currentShare.value
   try {
-    await $fetch(`/api/recap/${year.value}/share`, {
+    const { url } = await $fetch(`/api/recap/${year.value}/share`, {
       method: "POST",
       body: { displayName: displayName.value },
     })
+    if (updating) toast.success("Shared recap updated.")
+    else if (await copyText(url)) toast.success("Link copied.")
+    else toast.info("Your link is ready. Copy it from the box below.")
     await refresh()
   } catch (e: unknown) {
     const err = e as { data?: { message?: string } }
@@ -57,14 +63,14 @@ async function share() {
 
 async function stopSharing() {
   const ok = await confirm({
-    title: "Stop sharing",
+    title: `Stop sharing your ${year.value} recap?`,
     message:
       "The link stops working for everyone who has it. Sharing again later gives you a new link.",
     confirmText: "Stop sharing",
     destructive: true,
   })
   if (!ok) return
-  busy.value = true
+  stopping.value = true
   try {
     await $fetch(`/api/recap/${year.value}/share`, { method: "DELETE" })
     await refresh()
@@ -72,19 +78,15 @@ async function stopSharing() {
     console.error("Failed to stop sharing recap:", e)
     toast.error("Couldn't stop sharing. Please try again.")
   } finally {
-    busy.value = false
+    stopping.value = false
   }
 }
 
 async function copyLink() {
   if (!currentShare.value) return
-  try {
-    await navigator.clipboard.writeText(currentShare.value.url)
-    copied.value = true
-  } catch (e: unknown) {
-    console.error("Failed to copy recap link:", e)
-    toast.error("Couldn't copy the link. Select it and copy it by hand.")
-  }
+  copied.value = await copyText(currentShare.value.url)
+  if (copied.value) toast.success("Link copied.")
+  else toast.error("Couldn't copy the link. Select it and copy it by hand.")
 }
 </script>
 
@@ -95,12 +97,7 @@ async function copyLink() {
       <p class="mt-2 text-sm text-sand-600">
         A recap appears once a year has a trip or a flight in it.
       </p>
-      <NuxtLink
-        to="/travels?view=history"
-        class="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-terra-600 hover:underline"
-      >
-        Back to Travels
-      </NuxtLink>
+      <AppButton to="/travels?view=history" class="mt-4">Back to Travels</AppButton>
     </div>
 
     <template v-else>
@@ -114,8 +111,8 @@ async function copyLink() {
           class="inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold focus-ring"
           :class="
             y === year
-              ? 'border-sand-900 bg-sand-900 text-sand-50'
-              : 'border-sand-200 text-sand-700 hover:border-sand-300'
+              ? 'border-terra-400 bg-terra-50 text-terra-700'
+              : 'border-sand-200 bg-white text-sand-700 hover:border-sand-300'
           "
         >
           {{ y }}
@@ -150,14 +147,14 @@ async function copyLink() {
               class="min-h-11 min-w-0 flex-1 rounded-lg border border-sand-200 bg-white px-3 text-sm text-sand-700 input-focus"
               @focus="($event.target as HTMLInputElement).select()"
             />
-            <button
-              type="button"
-              class="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-sand-200 px-3 text-sm font-medium text-sand-700 transition hover:border-sand-300 focus-ring"
+            <AppButton
+              look="primary"
+              :icon="copied ? 'lucide:check' : 'lucide:copy'"
+              class="shrink-0"
               @click="copyLink"
             >
-              <Icon :name="copied ? 'lucide:check' : 'lucide:copy'" class="h-4 w-4" />
-              {{ copied ? "Copied" : "Copy" }}
-            </button>
+              {{ copied ? "Copied" : "Copy link" }}
+            </AppButton>
           </div>
           <p class="text-sm text-sand-600">
             The link shows your recap as it was when you shared it. Update it to include newer
@@ -166,32 +163,25 @@ async function copyLink() {
         </div>
 
         <div class="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            :disabled="busy"
-            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring disabled:opacity-50"
+          <AppButton
+            :look="currentShare ? 'secondary' : 'primary'"
+            :icon="currentShare ? 'lucide:refresh-cw' : 'lucide:share-2'"
+            :loading="busy"
+            :loading-text="currentShare ? 'Updating…' : 'Creating link…'"
             @click="share"
           >
-            <Icon name="lucide:share-2" class="h-4 w-4" />
             {{ currentShare ? "Update shared recap" : "Share link" }}
-          </button>
-          <a
-            :href="imageUrl"
-            download
-            class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sand-200 px-4 text-sm font-medium text-sand-700 transition hover:border-sand-300 focus-ring"
-          >
-            <Icon name="lucide:download" class="h-4 w-4" />
-            Save image
-          </a>
-          <button
+          </AppButton>
+          <AppButton :href="imageUrl" download icon="lucide:download">Save image</AppButton>
+          <AppButton
             v-if="currentShare"
-            type="button"
-            :disabled="busy"
-            class="min-h-11 px-2 text-sm font-medium text-red-600 underline-offset-2 hover:underline disabled:opacity-50"
+            look="quiet-danger"
+            :loading="stopping"
+            loading-text="Stopping…"
             @click="stopSharing"
           >
             Stop sharing
-          </button>
+          </AppButton>
         </div>
       </section>
     </template>

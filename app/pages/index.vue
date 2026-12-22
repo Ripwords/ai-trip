@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { authClient } from "../lib/auth-client"
-
 useSeoMeta({
   title: "Plan Your Trip with AI",
   description:
@@ -33,16 +31,11 @@ function revealed(idx: number) {
   return reduceMotion.value || visibleSections.has(idx)
 }
 
-const signInPending = ref(false)
-
-function signInWithGoogle() {
-  signInPending.value = true
-  authClient.signIn.social({
-    provider: "google",
-    callbackURL: "/dashboard",
-    errorCallbackURL: "/auth/error",
-  })
-}
+const { pending: signInPending, failed: signInFailed, start: signInWithGoogle } = useGoogleSignIn()
+const toast = useToast()
+watch(signInFailed, (failed) => {
+  if (failed) toast.error("Couldn't open Google. Check your connection and try again.")
+})
 
 onMounted(() => {
   const observer = new IntersectionObserver(
@@ -73,7 +66,7 @@ onMounted(() => {
       <div
         class="relative z-10 flex flex-1 flex-col items-center justify-center px-6 pt-24 pb-10 text-center"
       >
-        <p class="text-xs font-medium uppercase tracking-[0.2em] text-sand-600">
+        <p class="text-sm font-medium uppercase tracking-[0.2em] text-sand-600">
           AI travel planning
         </p>
 
@@ -92,8 +85,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="signInPending"
-            aria-label="Sign in with Google to start planning"
-            class="focus-ring group relative flex items-center gap-2.5 overflow-hidden rounded-xl bg-cta px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-sand-900/10 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-cta-hover hover:shadow-xl active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
+            class="focus-ring group relative flex items-center gap-2.5 overflow-hidden rounded-xl bg-cta px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-sand-900/10 transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-cta-hover hover:shadow-xl active:scale-[0.98] disabled:opacity-70"
             @click="signInWithGoogle"
           >
             <Icon
@@ -124,7 +116,7 @@ onMounted(() => {
               />
             </svg>
             <span class="relative z-10">{{
-              signInPending ? "Redirecting..." : "Sign in with Google"
+              signInPending ? "Opening Google…" : "Sign in with Google"
             }}</span>
           </button>
 
@@ -153,7 +145,7 @@ onMounted(() => {
             <figcaption class="flex items-center justify-between">
               <span class="font-display text-lg text-sand-900">Day 2 in Kyoto</span>
               <span
-                class="rounded-full bg-sand-100 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wide text-sand-500"
+                class="rounded-full bg-sand-100 px-2.5 py-0.5 text-sm font-medium uppercase tracking-wide text-sand-500"
               >
                 Illustrative
               </span>
@@ -162,21 +154,21 @@ onMounted(() => {
               <li
                 class="flex items-center gap-3 rounded-xl border border-sand-100 bg-sand-50/60 p-3"
               >
-                <span class="font-mono text-xs text-sand-600">9:00</span>
+                <span class="font-mono text-sm text-sand-600">9:00</span>
                 <span class="flex-1 text-sm font-medium text-sand-800">Fushimi Inari Taisha</span>
                 <Icon name="lucide:mountain" class="h-4 w-4 text-ocean-500" aria-hidden="true" />
               </li>
               <li
                 class="flex items-center gap-3 rounded-xl border border-sand-100 bg-sand-50/60 p-3"
               >
-                <span class="font-mono text-xs text-sand-600">12:30</span>
+                <span class="font-mono text-sm text-sand-600">12:30</span>
                 <span class="flex-1 text-sm font-medium text-sand-800">Nishiki Market</span>
                 <Icon name="lucide:utensils" class="h-4 w-4 text-amber-600" aria-hidden="true" />
               </li>
               <li
                 class="flex items-center gap-3 rounded-xl border border-sand-100 bg-sand-50/60 p-3"
               >
-                <span class="font-mono text-xs text-sand-600">15:00</span>
+                <span class="font-mono text-sm text-sand-600">15:00</span>
                 <span class="flex-1 text-sm font-medium text-sand-800">Kiyomizu-dera</span>
                 <Icon name="lucide:mountain" class="h-4 w-4 text-ocean-500" aria-hidden="true" />
               </li>
@@ -247,7 +239,7 @@ onMounted(() => {
             <div
               class="rounded-2xl border border-sand-200/80 bg-white p-6 shadow-xl shadow-sand-900/5 sm:p-8"
             >
-              <p class="text-xs font-medium uppercase tracking-[0.18em] text-sand-700">
+              <p class="text-sm font-medium uppercase tracking-[0.18em] text-sand-700">
                 You describe
               </p>
               <p class="mt-3 font-display text-xl leading-snug text-sand-900 sm:text-2xl">
@@ -256,27 +248,27 @@ onMounted(() => {
 
               <div class="my-6 h-px bg-sand-100" />
 
-              <p class="text-xs font-medium uppercase tracking-[0.18em] text-sand-600">
+              <p class="text-sm font-medium uppercase tracking-[0.18em] text-sand-600">
                 AI returns
               </p>
               <ul class="mt-3 space-y-2.5">
                 <li class="flex items-center gap-3 text-sm text-sand-700">
                   <Icon name="lucide:map-pin" class="h-4 w-4 shrink-0 text-red-600" />
                   Fushimi Inari Taisha
-                  <span class="ml-auto font-mono text-xs text-sand-700">Day 2, 9:00</span>
+                  <span class="ml-auto font-mono text-sm text-sand-700">Day 2, 9:00</span>
                 </li>
                 <li class="flex items-center gap-3 text-sm text-sand-700">
                   <Icon name="lucide:map-pin" class="h-4 w-4 shrink-0 text-red-600" />
                   Nishiki Market
-                  <span class="ml-auto font-mono text-xs text-sand-700">Day 2, 12:30</span>
+                  <span class="ml-auto font-mono text-sm text-sand-700">Day 2, 12:30</span>
                 </li>
                 <li class="flex items-center gap-3 text-sm text-sand-700">
                   <Icon name="lucide:map-pin" class="h-4 w-4 shrink-0 text-red-600" />
                   Kiyomizu-dera
-                  <span class="ml-auto font-mono text-xs text-sand-700">Day 2, 15:00</span>
+                  <span class="ml-auto font-mono text-sm text-sand-700">Day 2, 15:00</span>
                 </li>
               </ul>
-              <p class="mt-5 text-xs text-sand-700">
+              <p class="mt-5 text-sm text-sand-700">
                 Illustrative preview. Every place is verified before it lands in your plan.
               </p>
             </div>
@@ -307,21 +299,21 @@ onMounted(() => {
         >
           <div class="flex items-start gap-3">
             <span
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cta text-xs font-bold text-white"
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cta text-sm font-bold text-white"
               >1</span
             >
             <div class="flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="font-semibold text-sand-900">Fushimi Inari Taisha</h3>
                 <span
-                  class="rounded-full bg-ocean-50 px-2.5 py-0.5 text-xs font-medium text-ocean-700"
+                  class="rounded-full bg-ocean-50 px-2.5 py-0.5 text-sm font-medium text-ocean-700"
                   >Attraction</span
                 >
               </div>
               <p class="mt-1 text-sm text-sand-500">
                 Thousands of vermillion torii gates winding through the forested mountain.
               </p>
-              <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-sand-500">
+              <div class="mt-3 flex flex-wrap items-center gap-3 text-sm text-sand-500">
                 <span class="flex items-center gap-1 text-ocean-600">
                   <Icon name="lucide:map-pin" class="h-3 w-3" />
                   68 Fukakusa, Fushimi-ku
@@ -333,7 +325,7 @@ onMounted(() => {
                 <span>Free entry</span>
               </div>
               <div
-                class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-forest-50 px-3 py-1 text-xs font-medium text-forest-700"
+                class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-forest-50 px-3 py-1 text-sm font-medium text-forest-700"
               >
                 <Icon name="lucide:shield-check" class="h-3 w-3" />
                 Verified via Google Maps
@@ -347,21 +339,21 @@ onMounted(() => {
           <div>
             <Icon name="lucide:star" class="h-5 w-5 text-amber-500" aria-hidden="true" />
             <p class="mt-2 text-sm font-semibold text-sand-900">Real ratings</p>
-            <p class="mt-1 text-xs leading-5 text-sand-500">
+            <p class="mt-1 text-sm leading-5 text-sand-500">
               Pulled straight from Google, not guessed.
             </p>
           </div>
           <div>
             <Icon name="lucide:clock" class="h-5 w-5 text-forest-600" aria-hidden="true" />
             <p class="mt-2 text-sm font-semibold text-sand-900">Accurate hours</p>
-            <p class="mt-1 text-xs leading-5 text-sand-500">
+            <p class="mt-1 text-sm leading-5 text-sand-500">
               Addresses and opening times you can trust.
             </p>
           </div>
           <div>
             <Icon name="lucide:navigation" class="h-5 w-5 text-terra-600" aria-hidden="true" />
             <p class="mt-2 text-sm font-semibold text-sand-900">One-tap directions</p>
-            <p class="mt-1 text-xs leading-5 text-sand-500">
+            <p class="mt-1 text-sm leading-5 text-sand-500">
               Open any stop in Google Maps instantly.
             </p>
           </div>
@@ -395,7 +387,7 @@ onMounted(() => {
                   <div class="relative z-10 flex h-full flex-col">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p class="text-xs font-semibold text-sand-600">Sample briefing</p>
+                        <p class="text-sm font-semibold text-sand-600">Sample briefing</p>
                         <h3
                           class="mt-2 font-display text-3xl leading-none text-sand-900 sm:text-4xl"
                         >
@@ -408,7 +400,7 @@ onMounted(() => {
                         </p>
                       </div>
                       <div
-                        class="rounded-full bg-white/75 px-3 py-1 text-xs font-semibold text-sand-700 shadow-sm backdrop-blur dark:bg-white/10 dark:text-sand-800"
+                        class="rounded-full bg-white/75 px-3 py-1 text-sm font-semibold text-sand-700 shadow-sm backdrop-blur dark:bg-white/10 dark:text-sand-800"
                       >
                         Depart Sep 14
                       </div>
@@ -421,22 +413,22 @@ onMounted(() => {
 
                     <div class="mt-auto flex flex-wrap gap-2 pt-8">
                       <span
-                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 px-3 py-1.5 text-xs font-semibold text-sand-700 backdrop-blur dark:bg-white/10 dark:text-sand-800"
+                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 px-3 py-1.5 text-sm font-semibold text-sand-700 backdrop-blur dark:bg-white/10 dark:text-sand-800"
                       >
                         LHR to LIS
                       </span>
                       <span
-                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 px-3 py-1.5 text-xs font-semibold text-sand-700 backdrop-blur dark:bg-white/10 dark:text-sand-800"
+                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 px-3 py-1.5 text-sm font-semibold text-sand-700 backdrop-blur dark:bg-white/10 dark:text-sand-800"
                       >
                         Terminal 2
                       </span>
                       <span
-                        class="inline-flex items-center rounded-full border border-forest-100 bg-forest-50 px-3 py-1.5 text-xs font-semibold text-forest-700 backdrop-blur"
+                        class="inline-flex items-center rounded-full border border-forest-100 bg-forest-50 px-3 py-1.5 text-sm font-semibold text-forest-700 backdrop-blur"
                       >
                         Stay saved
                       </span>
                       <span
-                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 px-3 py-1.5 text-xs font-semibold text-sand-700 backdrop-blur"
+                        class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 dark:bg-white/10 px-3 py-1.5 text-sm font-semibold text-sand-700 backdrop-blur"
                       >
                         Layover: Lisbon
                       </span>
@@ -453,7 +445,7 @@ onMounted(() => {
                     </span>
                     <span class="min-w-0">
                       <span class="block text-sm font-semibold text-sand-900">Visa clear</span>
-                      <span class="mt-1 block text-xs leading-5 text-sand-600">
+                      <span class="mt-1 block text-sm leading-5 text-sand-600">
                         Passport profile checked for Spain and Portugal.
                       </span>
                     </span>
@@ -467,7 +459,7 @@ onMounted(() => {
                     </span>
                     <span class="min-w-0">
                       <span class="block text-sm font-semibold text-sand-900">Passport ready</span>
-                      <span class="mt-1 block text-xs leading-5 text-sand-600">
+                      <span class="mt-1 block text-sm leading-5 text-sand-600">
                         Validity remains comfortably beyond the itinerary.
                       </span>
                     </span>
@@ -481,7 +473,7 @@ onMounted(() => {
                     </span>
                     <span class="min-w-0">
                       <span class="block text-sm font-semibold text-sand-900">Flight saved</span>
-                      <span class="mt-1 block text-xs leading-5 text-sand-600">
+                      <span class="mt-1 block text-sm leading-5 text-sand-600">
                         AX214 LHR to LIS at 8:40 PM.
                       </span>
                     </span>
@@ -569,7 +561,7 @@ onMounted(() => {
             <div class="flex items-center justify-between">
               <h3 class="font-display text-xl text-sand-900">Stay on budget</h3>
               <span
-                class="rounded-full bg-sand-100 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wide text-sand-500"
+                class="rounded-full bg-sand-100 px-2.5 py-0.5 text-sm font-medium uppercase tracking-wide text-sand-500"
                 >Sample trip</span
               >
             </div>
@@ -577,7 +569,7 @@ onMounted(() => {
               Roughly $1,200 planned against a $2,000 budget, about a third used so far.
             </p>
             <div class="mt-5">
-              <div class="mb-1.5 flex justify-between text-xs text-sand-500">
+              <div class="mb-1.5 flex justify-between text-sm text-sand-500">
                 <span>Budget used</span>
                 <span class="font-medium text-sand-700">About a third</span>
               </div>
@@ -588,19 +580,19 @@ onMounted(() => {
             <div class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div class="flex items-center gap-2">
                 <span class="h-2.5 w-2.5 rounded-full bg-pink-600" />
-                <span class="text-xs text-sand-600">Stays</span>
+                <span class="text-sm text-sand-600">Stays</span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="h-2.5 w-2.5 rounded-full bg-amber-600" />
-                <span class="text-xs text-sand-600">Food</span>
+                <span class="text-sm text-sand-600">Food</span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="h-2.5 w-2.5 rounded-full bg-ocean-500" />
-                <span class="text-xs text-sand-600">Activities</span>
+                <span class="text-sm text-sand-600">Activities</span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="h-2.5 w-2.5 rounded-full bg-sand-400" />
-                <span class="text-xs text-sand-600">Transport</span>
+                <span class="text-sm text-sand-600">Transport</span>
               </div>
             </div>
           </div>
@@ -617,19 +609,19 @@ onMounted(() => {
               Every country lights up as you travel. A dozen or so on this example map.
             </p>
             <div class="mt-4 flex flex-wrap gap-1.5">
-              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-sand-700"
+              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-sm font-medium text-sand-700"
                 >Japan</span
               >
-              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-sand-700"
+              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-sm font-medium text-sand-700"
                 >France</span
               >
-              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-sand-700"
+              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-sm font-medium text-sand-700"
                 >Thailand</span
               >
-              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-xs font-medium text-sand-700"
+              <span class="rounded-full bg-sand-100 px-2.5 py-1 text-sm font-medium text-sand-700"
                 >Portugal</span
               >
-              <span class="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium text-sand-500"
+              <span class="rounded-full bg-white/70 px-2.5 py-1 text-sm font-medium text-sand-500"
                 >and more</span
               >
             </div>
@@ -652,19 +644,19 @@ onMounted(() => {
                 <div class="mt-4 flex items-center gap-2">
                   <div class="flex -space-x-1.5">
                     <span
-                      class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-cta text-[10px] font-bold text-white"
-                      >PN</span
+                      class="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-cta text-sm font-bold text-white"
+                      >P</span
                     >
                     <span
-                      class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-ocean-700 text-[10px] font-bold text-sand-50"
-                      >ML</span
+                      class="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-ocean-700 text-sm font-bold text-sand-50"
+                      >M</span
                     >
                     <span
-                      class="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-forest-700 text-[10px] font-bold text-sand-50"
-                      >JW</span
+                      class="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-forest-700 text-sm font-bold text-sand-50"
+                      >J</span
                     >
                   </div>
-                  <span class="text-xs text-sand-500">3 going</span>
+                  <span class="text-sm text-sand-500">3 going</span>
                 </div>
               </div>
 
@@ -672,30 +664,30 @@ onMounted(() => {
               <div class="space-y-3 rounded-xl border border-sand-200/60 bg-sand-50 p-4 sm:w-80">
                 <div class="flex items-start gap-2.5">
                   <span
-                    class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ocean-700 text-[10px] font-bold text-sand-50"
-                    >PN</span
+                    class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ocean-700 text-sm font-bold text-sand-50"
+                    >P</span
                   >
                   <div>
-                    <p class="text-xs font-medium text-sand-700">
+                    <p class="text-sm font-medium text-sand-700">
                       Priya Nair
                       <span class="ml-1 font-normal text-sand-500">2h ago</span>
                     </p>
-                    <p class="mt-0.5 text-xs text-sand-600">
+                    <p class="mt-0.5 text-sm text-sand-600">
                       Go early morning before 8am, way less crowded.
                     </p>
                   </div>
                 </div>
                 <div class="flex items-start gap-2.5">
                   <span
-                    class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-forest-700 text-[10px] font-bold text-sand-50"
-                    >ML</span
+                    class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-forest-700 text-sm font-bold text-sand-50"
+                    >M</span
                   >
                   <div>
-                    <p class="text-xs font-medium text-sand-700">
+                    <p class="text-sm font-medium text-sand-700">
                       Marcus Lindqvist
                       <span class="ml-1 font-normal text-sand-500">1h ago</span>
                     </p>
-                    <p class="mt-0.5 text-xs text-sand-600">
+                    <p class="mt-0.5 text-sm text-sand-600">
                       Can we pair this with the monkey park nearby? Short walk.
                     </p>
                   </div>
@@ -754,8 +746,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="signInPending"
-          aria-label="Sign in with Google to start planning"
-          class="focus-ring mt-8 inline-flex items-center gap-2.5 rounded-xl bg-cta px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-sand-900/10 transition-all hover:bg-cta-hover hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-70"
+          class="focus-ring mt-8 inline-flex items-center gap-2.5 rounded-xl bg-cta px-8 py-3.5 text-sm font-semibold text-white shadow-lg shadow-sand-900/10 transition-all hover:bg-cta-hover hover:shadow-xl disabled:opacity-70"
           @click="signInWithGoogle"
         >
           <Icon
@@ -785,7 +776,7 @@ onMounted(() => {
               fill="#fff"
             />
           </svg>
-          {{ signInPending ? "Redirecting..." : "Sign in with Google" }}
+          {{ signInPending ? "Opening Google…" : "Sign in with Google" }}
         </button>
       </div>
     </section>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { authClient } from "../lib/auth-client"
 import { RETURN_TO_PARAM } from "../utils/auth-redirect"
 import { authErrorPath, signInReason } from "../utils/sign-in-reason"
 
@@ -35,33 +34,17 @@ const blurb = computed(() => {
   return "Plan and manage your trips. New here? This creates your account."
 })
 
-const signInPending = ref(false)
-
-const signInFailed = ref(false)
-
-function failSignIn() {
-  signInPending.value = false
-  signInFailed.value = true
-}
-
-async function signInWithGoogle() {
+const {
+  pending: signInPending,
+  failed: signInFailed,
+  start: signInWithGoogle,
+} = useGoogleSignIn(() => {
+  // The raw string, not `route.query`: flattening the query to an object drops
+  // the repeated `resource` and `ba_param` entries the authorization signature
+  // covers. `resolveSignInTarget` owns where this may send someone afterwards.
   const target = resolveSignInTarget(window.location.search)
-  signInPending.value = true
-  signInFailed.value = false
-  try {
-    const { error } = await authClient.signIn.social({
-      provider: "google",
-      // The raw string, not `route.query`: flattening the query to an object drops
-      // the repeated `resource` and `ba_param` entries the authorization signature
-      // covers. `resolveSignInTarget` owns where this may send someone afterwards.
-      callbackURL: target,
-      errorCallbackURL: authErrorPath(target),
-    })
-    if (error) failSignIn()
-  } catch {
-    failSignIn()
-  }
-}
+  return { callbackURL: target, errorCallbackURL: authErrorPath(target) }
+})
 </script>
 
 <template>

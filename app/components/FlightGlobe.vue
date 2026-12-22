@@ -217,7 +217,7 @@ const summaryText = computed(() => {
     <div class="absolute bottom-3 left-0 right-0 flex justify-center">
       <span
         role="status"
-        class="rounded-full bg-white px-3 py-1 text-xs font-medium text-sand-800 shadow-sm"
+        class="rounded-full bg-white px-3 py-1 text-sm font-medium text-sand-800 shadow-sm"
         >{{ summaryText }}</span
       >
     </div>
