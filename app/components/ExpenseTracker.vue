@@ -1269,7 +1269,7 @@ function getMemberName(userId: string | null): string {
            where the browser's own viewer handles it. -->
       <div
         v-if="openReceipt"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
         role="dialog"
         aria-modal="true"
         :aria-label="openReceipt.fileName"

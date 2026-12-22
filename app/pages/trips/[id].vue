@@ -39,7 +39,14 @@ useKeepLastLoaded(loadedTrip, loadError, () =>
   toastError("Couldn't get the latest version of this trip. Reload the page to try again."),
 )
 
-const { heldIds, hold: holdDelete, undo: undoDelete, flush: flushDelete } = useHeldDelete()
+const {
+  heldIds,
+  hold: holdDelete,
+  undo: undoDelete,
+  pause: pauseDelete,
+  resume: resumeDelete,
+  flush: flushDelete,
+} = useHeldDelete()
 
 const { trip, editTrip, editDay } = useVisibleTrip(loadedTrip, heldIds)
 
@@ -1609,16 +1616,18 @@ const DISCARD_UNDO_MS = 8000
 /** Kept from the server until Undo runs out, so a mis-tap never costs a paid draft. */
 function handleDiscardDraft({ messageId, proposal }: WaitingDraft) {
   setProposalState(messageId, proposal.id, "dismissed")
-  const save = setTimeout(() => void persistDismissal(messageId, proposal.id), DISCARD_UNDO_MS)
+  const save = pausableTimer(DISCARD_UNDO_MS, () => void persistDismissal(messageId, proposal.id))
   toastWithAction(
     `Suggestions for ${dayLabels.value[proposal.dayId] ?? "the day"} discarded.`,
     {
       label: "Undo",
       onClick: () => {
-        clearTimeout(save)
+        save.cancel()
         setProposalState(messageId, proposal.id, "pending")
         void focusDay()
       },
+      onPause: save.pause,
+      onResume: save.resume,
     },
     "success",
     DISCARD_UNDO_MS,
@@ -1975,7 +1984,12 @@ function handleDeleteActivity(activity: TripActivity) {
   })
   toastId = toastWithAction(
     `Deleted ${activity.name}.`,
-    { label: "Undo", onClick: () => undoDelete(activity.id) },
+    {
+      label: "Undo",
+      onClick: () => undoDelete(activity.id),
+      onPause: () => pauseDelete(activity.id),
+      onResume: () => resumeDelete(activity.id),
+    },
     "success",
     UNDO_MS,
   )

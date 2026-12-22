@@ -588,7 +588,7 @@ function checkedCount(checklist: Checklist): number {
         leave-from-class="opacity-100"
         leave-to-class="opacity-0"
       >
-        <div v-if="showTemplateModal" class="fixed inset-0 z-50 flex items-center justify-center">
+        <div v-if="showTemplateModal" class="fixed inset-0 z-[70] flex items-center justify-center">
           <div class="fixed inset-0 bg-black/40" @click="showTemplateModal = false" />
           <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl mx-4">
             <div class="flex items-center justify-between">

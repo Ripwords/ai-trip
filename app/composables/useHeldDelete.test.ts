@@ -56,6 +56,17 @@ describe("useHeldDelete", () => {
     expect(heldIds.value.has("a1")).toBe(true)
   })
 
+  it("waits while the Undo message is being read, and Undo still works after", async () => {
+    const { pause, resume, undo } = useHeldDelete()
+    hold("p1")
+    pause("p1")
+    jest.advanceTimersByTime(60_000)
+    await tick()
+    expect(sent).toEqual([])
+    resume("p1")
+    expect(undo("p1")).toBe(true)
+  })
+
   it("undo sends nothing and shows the stop again", () => {
     const { undo, heldIds } = useHeldDelete()
     hold("a2")

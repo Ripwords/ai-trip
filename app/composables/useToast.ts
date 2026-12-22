@@ -1,8 +1,14 @@
+import { ref } from "vue"
+import { pausableTimer, type PausableTimer } from "../utils/pausable-timer"
+
 export type ToastType = "info" | "success" | "error"
 
 export interface ToastAction {
   label: string
   onClick: () => void
+  /** For an action that stops working after a while: hold that clock too. */
+  onPause?: () => void
+  onResume?: () => void
 }
 
 export interface Toast {
@@ -14,12 +20,28 @@ export interface Toast {
 
 // Module-level singleton state (same pattern as useConfirm)
 const toasts = ref<Toast[]>([])
+const timers = new Map<number, PausableTimer>()
 let nextId = 0
 
 export function useToast() {
   function dismiss(id: number) {
     const i = toasts.value.findIndex((t) => t.id === id)
     if (i !== -1) toasts.value.splice(i, 1)
+    timers.get(id)?.cancel()
+    timers.delete(id)
+  }
+
+  const actionOf = (id: number) => toasts.value.find((t) => t.id === id)?.action
+
+  /** Keeps a message up while someone is reading or reaching for it. */
+  function pause(id: number) {
+    timers.get(id)?.pause()
+    actionOf(id)?.onPause?.()
+  }
+
+  function resume(id: number) {
+    timers.get(id)?.resume()
+    actionOf(id)?.onResume?.()
   }
 
   function notify(
@@ -30,8 +52,11 @@ export function useToast() {
   ) {
     const id = nextId++
     toasts.value.push({ id, message, type, action })
-    if (import.meta.client && duration > 0) {
-      window.setTimeout(() => dismiss(id), duration)
+    if (!import.meta.server && duration > 0) {
+      timers.set(
+        id,
+        pausableTimer(duration, () => dismiss(id)),
+      )
     }
     return id
   }
@@ -40,6 +65,8 @@ export function useToast() {
     toasts,
     notify,
     dismiss,
+    pause,
+    resume,
     success: (message: string, duration?: number) => notify(message, "success", duration),
     // Errors linger a little longer and are announced assertively by ToastHost
     error: (message: string, duration = 6000) => notify(message, "error", duration),

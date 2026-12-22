@@ -20,11 +20,8 @@ describe("app layout header", () => {
     assert.doesNotMatch(layout, /to="\/admin"/)
   })
 
-  it("offers a Trips link to /dashboard alongside the other header pills (U3)", () => {
-    assert.match(
-      layout,
-      /<NuxtLink[^>]*to="\/dashboard"[^>]*active-class[\s\S]*?<span>Trips<\/span>/,
-    )
+  it("shows the shared tabs in the header, with the current one marked (U3)", () => {
+    assert.match(layout, /v-for="tab in NAV_TABS"[\s\S]*?:aria-current="isTabActive\(/)
   })
 
   it("lets the theme mirror swapped ramps instead of overriding them with dark: (U4)", () => {

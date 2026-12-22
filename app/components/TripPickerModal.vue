@@ -72,7 +72,7 @@ watch(
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
     >
-      <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
+      <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center">
         <div class="fixed inset-0 bg-black/40" @click="close" />
         <div
           ref="panelRef"

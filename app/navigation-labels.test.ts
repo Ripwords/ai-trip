@@ -13,12 +13,11 @@ function source(path: string): string {
  * picker on Explore. Only the documents keep the word (U11).
  */
 describe("passport naming (U11)", () => {
-  it("labels the /passport nav entry Travel history on desktop and mobile", () => {
-    assert.match(source("./layouts/app.vue"), /to="\/passport"[\s\S]*?<span>Travel history<\/span>/)
-    assert.match(
-      source("./components/Nav/Mobile.vue"),
-      /\{ label: "Travel history", icon: "lucide:stamp", to: "\/passport" \}/,
-    )
+  it("draws both navs from the one list of tabs", () => {
+    for (const nav of ["./layouts/app.vue", "./components/Nav/Mobile.vue"]) {
+      assert.match(source(nav), /v-for="tab in NAV_TABS"/)
+      assert.doesNotMatch(source(nav), /label: "/)
+    }
   })
 
   it("titles the /passport page Travel history", () => {

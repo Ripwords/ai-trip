@@ -1,4 +1,5 @@
 import { ref } from "vue"
+import { pausableTimer, type PausableTimer } from "../utils/pausable-timer"
 
 /** How long the Undo button is offered. */
 export const UNDO_MS = 8000
@@ -16,7 +17,7 @@ interface HeldDelete {
 
 // Shared by the page and the request plugin, so it lives outside the composable.
 const heldIds = ref<ReadonlySet<string>>(new Set())
-let pending: { item: HeldDelete; timer: ReturnType<typeof setTimeout> } | null = null
+let pending: { item: HeldDelete; timer: PausableTimer } | null = null
 const sending = new Map<string, Promise<void>>()
 
 function setHidden(activityId: string, hidden: boolean) {
@@ -49,7 +50,7 @@ async function flush({ keepalive = false } = {}): Promise<void> {
   if (pending) {
     const { item, timer } = pending
     pending = null
-    clearTimeout(timer)
+    timer.cancel()
     item.onSent?.()
     const url = `/api/trips/${item.tripId}/activities/${item.activityId}`
     // Listed before the request starts, or the delete would wait for itself.
@@ -63,16 +64,25 @@ async function flush({ keepalive = false } = {}): Promise<void> {
 function hold(item: HeldDelete) {
   void flush()
   setHidden(item.activityId, true)
-  pending = { item, timer: setTimeout(() => void flush(), HELD_DELETE_MS) }
+  pending = { item, timer: pausableTimer(HELD_DELETE_MS, () => void flush()) }
 }
 
 /** False when the delete was already sent. */
 function undo(activityId: string): boolean {
   if (pending?.item.activityId !== activityId) return false
-  clearTimeout(pending.timer)
+  pending.timer.cancel()
   pending = null
   setHidden(activityId, false)
   return true
+}
+
+/** Stops the clock while the Undo message is being read. */
+function pause(activityId: string) {
+  if (pending?.item.activityId === activityId) pending.timer.pause()
+}
+
+function resume(activityId: string) {
+  if (pending?.item.activityId === activityId) pending.timer.resume()
 }
 
 /** Whether a request must wait for the held delete, so the server never works from a removed stop. */
@@ -84,7 +94,7 @@ export function needsHeldFlush(url: string, method: string | undefined): boolean
 }
 
 export function useHeldDelete() {
-  return { heldIds, hold, undo, flush }
+  return { heldIds, hold, undo, pause, resume, flush }
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>

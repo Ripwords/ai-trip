@@ -130,7 +130,7 @@ useBodyScrollLock(() => props.open)
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
+    <div v-if="open" class="fixed inset-0 z-[70] flex items-center justify-center">
       <div class="fixed inset-0 bg-black/40" @click="close" />
       <div
         ref="panelRef"
