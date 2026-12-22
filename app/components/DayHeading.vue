@@ -60,14 +60,21 @@ function onFocusOut(event: FocusEvent) {
 
 <template>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <div class="min-w-0 flex-1">
+    <div class="w-full min-w-0 lg:w-auto lg:flex-1">
       <h2 class="font-display text-xl text-sand-900">{{ dayLabel(day.date) }}</h2>
     </div>
+
+    <p v-if="day.activities.length" class="w-full text-sm text-sand-600 lg:order-last">
+      {{ summary.text }}
+      <span v-if="summary.overlaps" class="font-medium whitespace-nowrap text-amber-800">
+        · {{ summary.overlaps }} {{ summary.overlaps === 1 ? "overlap" : "overlaps" }}
+      </span>
+    </p>
 
     <div
       role="group"
       aria-label="Show this day as"
-      class="flex shrink-0 rounded-xl bg-sand-100 p-1 lg:hidden"
+      class="mt-3 flex shrink-0 rounded-xl bg-sand-100 p-1 lg:hidden"
     >
       <button
         v-for="option in VIEWS"
@@ -82,14 +89,10 @@ function onFocusOut(event: FocusEvent) {
       </button>
     </div>
 
-    <p v-if="day.activities.length" class="w-full text-sm text-sand-600 lg:order-last">
-      {{ summary.text }}
-      <span v-if="summary.overlaps" class="font-medium whitespace-nowrap text-amber-800">
-        · {{ summary.overlaps }} {{ summary.overlaps === 1 ? "overlap" : "overlaps" }}
-      </span>
-    </p>
-
-    <div v-if="day.activities.length > 1" class="-ml-3 flex w-full items-center lg:ml-0 lg:w-auto">
+    <div
+      v-if="day.activities.length > 1"
+      class="-mr-3 mt-3 ml-auto flex items-center lg:mx-0 lg:mt-0"
+    >
       <span
         v-if="readonly"
         class="inline-flex min-h-11 items-center gap-2 px-3 text-sm text-sand-600"
@@ -124,7 +127,7 @@ function onFocusOut(event: FocusEvent) {
           v-if="menuOpen"
           role="menu"
           aria-label="Travel times by"
-          class="absolute left-0 top-full z-30 mt-1 w-44 rounded-xl border border-sand-200 bg-white p-1 shadow-lg lg:left-auto lg:right-0"
+          class="absolute right-0 top-full z-30 mt-1 w-44 rounded-xl border border-sand-200 bg-white p-1 shadow-lg"
         >
           <button
             v-for="option in TRAVEL_MODES"
@@ -156,7 +159,7 @@ function onFocusOut(event: FocusEvent) {
         class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
       >
         <Icon name="lucide:navigation" class="h-4 w-4" />
-        Directions
+        <span class="sr-only sm:not-sr-only">Directions</span>
         <span class="sr-only">for this day (opens Google Maps)</span>
       </a>
     </div>
