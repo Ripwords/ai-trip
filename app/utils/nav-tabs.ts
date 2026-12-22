@@ -7,13 +7,13 @@ export interface NavTab {
 export const NAV_TABS: readonly NavTab[] = [
   { label: "Trips", icon: "lucide:map", to: "/dashboard" },
   { label: "Flights", icon: "lucide:plane", to: "/flights" },
-  { label: "Travels", icon: "lucide:globe", to: "/passport" },
+  { label: "Travels", icon: "lucide:globe", to: "/travels" },
 ]
 
 /** Pages that belong to a tab without living under its address. */
 const ALSO_UNDER: Readonly<Record<string, string>> = {
   "/dashboard": "/trips",
-  "/passport": "/recap",
+  "/travels": "/recap",
 }
 
 const isUnder = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`)

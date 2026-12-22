@@ -96,10 +96,10 @@ async function copyLink() {
         A recap appears once a year has a trip or a flight in it.
       </p>
       <NuxtLink
-        to="/passport"
+        to="/travels?view=history"
         class="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-terra-600 hover:underline"
       >
-        Back to Travel history
+        Back to Travels
       </NuxtLink>
     </div>
 

@@ -28,6 +28,7 @@ describe("resolveAuthRedirect", () => {
       "/settings",
       "/flights",
       "/passport",
+      "/travels",
       "/recap/2026",
     ]) {
       assert.equal(
@@ -92,6 +93,7 @@ describe("resolveAuthRedirect", () => {
         "/settings",
         "/flights",
         "/passport",
+        "/travels",
       ]) {
         for (const isServer of [true, false]) {
           assert.equal(

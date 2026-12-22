@@ -195,7 +195,7 @@ const statusConfig: Record<string, { label: string; color: string; icon: string 
           <label class="mb-1.5 block text-sm font-medium text-sand-700">
             Your passport nationality
           </label>
-          <NationalitySelector v-model="nationality" />
+          <CountryCombobox v-model="nationality" placeholder="Select your passport" />
         </div>
 
         <!-- Loading -->

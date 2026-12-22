@@ -17,6 +17,7 @@ describe("the tabs", () => {
 
   test("a year recap belongs to Travels", () => {
     expect(lit("/recap/2026")).toEqual(["Travels"])
+    expect(lit("/travels")).toEqual(["Travels"])
   })
 
   test("the rest light one tab or none", () => {

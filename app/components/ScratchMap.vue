@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import type { CountryVisit } from "../utils/country-list"
 import { geoNaturalEarth1, geoPath } from "d3-geo"
 import { feature } from "topojson-client"
 import type { Topology, GeometryCollection } from "topojson-specification"
 import { countryByNumeric, type CountryInfo } from "#shared/utils/countries"
 import worldTopoJson from "../data/countries-50m.json"
 
-export type VisitType = "visited" | "layover" | "want_to_visit"
+export type VisitType = CountryVisit
 
 const props = defineProps<{
   /** Map of country alpha-2 code → visit type */
@@ -387,56 +388,55 @@ function resetZoom() {
     >
       <div class="flex items-center text-sm font-medium">
         <span>{{ hoveredInfo.name }}</span>
-        <span v-if="tooltipLabel" class="map-tooltip-badge ml-1.5 rounded px-1.5 py-0.5 text-xs">
+        <span v-if="tooltipLabel" class="map-tooltip-badge ml-1.5 rounded px-1.5 py-0.5 text-sm">
           {{ tooltipLabel }}
         </span>
       </div>
       <div
         v-if="tooltipVisa"
-        class="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs"
+        class="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-sm"
         :class="tooltipVisa.colorClass"
       >
         {{ tooltipVisa.label }}
         <span v-if="tooltipVisa.maxStayDays" class="opacity-75">
-          {{ tooltipVisa.maxStayDays }}d
+          {{ tooltipVisa.maxStayDays }} days
         </span>
       </div>
     </div>
 
-    <!-- Zoom controls — larger on mobile (44px touch targets) -->
     <div class="absolute right-3 top-3 flex flex-col gap-1.5">
       <button
         type="button"
-        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition sm:h-8 sm:w-8 sm:rounded-lg sm:shadow"
+        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition"
         aria-label="Zoom in"
         @click="zoomIn"
       >
-        <Icon name="lucide:plus" class="h-5 w-5 sm:h-4 sm:w-4" />
+        <Icon name="lucide:plus" class="h-5 w-5" />
       </button>
       <button
         type="button"
-        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition sm:h-8 sm:w-8 sm:rounded-lg sm:shadow"
+        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition"
         aria-label="Zoom out"
         @click="zoomOut"
       >
-        <Icon name="lucide:minus" class="h-5 w-5 sm:h-4 sm:w-4" />
+        <Icon name="lucide:minus" class="h-5 w-5" />
       </button>
       <button
         v-if="scale > 1"
         type="button"
-        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition sm:h-8 sm:w-8 sm:rounded-lg sm:shadow"
+        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition"
         aria-label="Reset zoom"
         @click="resetZoom"
       >
-        <Icon name="lucide:maximize-2" class="h-5 w-5 sm:h-4 sm:w-4" />
+        <Icon name="lucide:maximize-2" class="h-5 w-5" />
       </button>
       <button
         type="button"
-        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition sm:h-8 sm:w-8 sm:rounded-lg sm:shadow"
+        class="map-btn focus-ring flex h-11 w-11 items-center justify-center rounded-xl shadow-md transition"
         aria-label="Switch to 3D globe"
         @click="emit('toggleView')"
       >
-        <Icon name="lucide:globe" class="h-5 w-5 sm:h-4 sm:w-4" />
+        <Icon name="lucide:globe" class="h-5 w-5" />
       </button>
     </div>
 
@@ -459,17 +459,9 @@ function resetZoom() {
         <li v-if="wantCount" class="flex items-center gap-1.5">
           <span class="map-legend-swatch map-legend-want" aria-hidden="true" />
           <span class="map-want-accent text-lg font-bold">{{ wantCount }}</span>
-          wishlist
+          want to go
         </li>
       </ul>
-    </div>
-
-    <!-- Zoom level indicator -->
-    <div
-      v-if="scale > 1"
-      class="map-overlay map-overlay-border map-overlay-text absolute bottom-3 right-3 rounded-lg px-2.5 py-1 text-xs font-medium backdrop-blur-sm"
-    >
-      {{ Math.round(scale * 100) }}%
     </div>
   </div>
 </template>
