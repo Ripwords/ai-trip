@@ -1,27 +1,7 @@
 <script setup lang="ts">
 import { VueDraggable } from "vue-draggable-plus"
+import type { TripActivity as Activity } from "~/types/trip"
 import type { Vote, VoteState } from "~/utils/activity-votes"
-
-interface Activity {
-  id: string
-  name: string
-  type: string
-  description: string | null
-  lat: number | null
-  lng: number | null
-  address: string | null
-  rating: string | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
-  photos: string[] | null
-  openingHours: string[] | null
-  tags: string[] | null
-  placeId: string | null
-  sortOrder: number
-}
 
 interface TravelSegment {
   fromActivityId: string
@@ -282,7 +262,12 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
             />
           </div>
           <TravelSegmentDivider
-            v-if="index < localActivities.length - 1 && !isDragging"
+            v-if="
+              index < localActivities.length - 1 &&
+              !isDragging &&
+              activity.lat != null &&
+              localActivities[index + 1]?.lat != null
+            "
             :duration-text="getSegmentForActivity(activity.id)?.durationText ?? null"
             :distance-text="getSegmentForActivity(activity.id)?.distanceText ?? null"
             :mode="getSegmentForActivity(activity.id)?.mode ?? travelMode ?? null"

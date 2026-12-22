@@ -9,7 +9,7 @@ const emit = defineEmits<{
   select: [place: PlaceResult]
 }>()
 
-const { query, results, isSearching } = usePlaceSearch()
+const { query, results, status, retry } = usePlaceSearch()
 const showDropdown = ref(false)
 const wrapper = ref<HTMLElement | null>(null)
 const listboxId = "place-search-listbox"
@@ -74,10 +74,28 @@ watch(results, (val) => {
         @keydown="onKeydown"
       />
       <Icon
-        v-if="isSearching"
+        v-if="status === 'searching'"
         name="lucide:loader"
         class="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-sand-400"
       />
+    </div>
+
+    <div
+      v-if="status === 'failed' || (status === 'done' && !results.length)"
+      role="status"
+      class="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-sand-600"
+    >
+      <template v-if="status === 'failed'">
+        The search didn't work.
+        <button
+          type="button"
+          class="min-h-11 rounded-lg px-2 font-medium text-sand-800 underline focus-ring"
+          @click="retry"
+        >
+          Try again
+        </button>
+      </template>
+      <template v-else>No match for "{{ query.trim() }}".</template>
     </div>
 
     <div

@@ -17,6 +17,7 @@ export interface TripActivity {
   tags: string[] | null
   placeId: string | null
   sortOrder: number
+  source: "user" | "ai" | null
 }
 
 export interface TripTravelSegment {

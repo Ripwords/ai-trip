@@ -37,10 +37,7 @@ function getGoogleMapsUrl(activity: Activity): string {
   if (activity.lat && activity.lng) {
     return `https://www.google.com/maps/search/?api=1&query=${activity.lat},${activity.lng}`
   }
-  if (activity.address) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.address)}`
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.name)}`
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.address ?? activity.name)}`
 }
 
 interface Participant {
@@ -472,6 +469,7 @@ function formatDuration(minutes: number): string {
 
       <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-sand-500">
         <a
+          v-if="activity.lat != null || activity.address"
           :href="getGoogleMapsUrl(activity)"
           target="_blank"
           rel="noopener noreferrer"

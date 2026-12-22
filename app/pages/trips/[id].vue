@@ -507,11 +507,7 @@ if (import.meta.client) {
     if (sessionRestored) sessionStorage.setItem(storageKeyDay, val ?? "")
   })
 }
-const addActivityModal = ref<{
-  open: boolean
-  dayId: string
-  dayNumber: number
-}>({ open: false, dayId: "", dayNumber: 1 })
+const addActivityModal = ref({ open: false, dayId: "" })
 
 const TripMap = resolveComponent("TripMap") as ReturnType<typeof defineComponent>
 
@@ -809,7 +805,7 @@ watch(
     for (const day of days) {
       if (enrichAttemptedDays.has(day.id)) continue
 
-      const hasUnenriched = day.activities.some((a) => a.lat == null || a.lng == null)
+      const hasUnenriched = day.activities.some(needsLocation)
       if (!hasUnenriched) continue
 
       enrichAttemptedDays.add(day.id)
@@ -1757,12 +1753,7 @@ function handleMarkerClick(activity: TripActivity) {
 }
 
 function handleAddActivity(dayId: string) {
-  const day = sortedDays.value.find((d) => d.id === dayId)
-  addActivityModal.value = {
-    open: true,
-    dayId,
-    dayNumber: day?.dayNumber ?? 1,
-  }
+  addActivityModal.value = { open: true, dayId }
 }
 
 function handleActivityAdded(payload: {
@@ -1771,7 +1762,7 @@ function handleActivityAdded(payload: {
   dayId: string
 }) {
   editDay(payload.dayId, (day) => ({
-    activities: [...day.activities.filter((a) => a.id !== payload.activity.id), payload.activity],
+    activities: withAddedStop(day.activities, payload.activity),
     travelSegments: payload.segments,
   }))
   // Sending a held delete starts a refresh that may predate this save.
@@ -2370,7 +2361,6 @@ function findDayForActivity(activityId: string): string | null {
                 :trip-id="tripId"
                 :ideas="ideas ?? []"
                 :days="sortedDays.map((d) => ({ id: d.id, dayNumber: d.dayNumber, date: d.date }))"
-                :active-day-id="activeDayId"
                 @refresh="handleIdeasRefresh"
               />
 
@@ -2653,8 +2643,9 @@ function findDayForActivity(activityId: string): string | null {
       :open="addActivityModal.open"
       :trip-id="tripId"
       :day-id="addActivityModal.dayId"
-      :day-number="addActivityModal.dayNumber"
+      :days="sortedDays"
       @added="handleActivityAdded"
+      @saved="refreshIdeas()"
       @close="addActivityModal.open = false"
     />
   </div>

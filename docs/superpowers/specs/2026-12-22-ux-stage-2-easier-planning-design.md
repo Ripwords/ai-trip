@@ -34,7 +34,7 @@ Theme changes; a shared button component (stage 4); AI behaviour (stage 3); a ci
 ## Constraints
 
 Text at least 14 px and touch targets at least 44 px on everything touched. No native dialogs. Esc closes
-every sheet. Viewers see no editing controls. Changes to the trip go through `useVisibleTrip`. No migration.
+every sheet. Viewers see no editing controls. Changes to the trip go through `useVisibleTrip`. One additive migration: a nullable `source` column on stops, so a stop the traveler wrote is never looked up on Google.
 README describes each change in the same branch.
 
 ## Approaches

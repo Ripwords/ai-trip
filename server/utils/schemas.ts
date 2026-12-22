@@ -161,9 +161,13 @@ export const dayIdParamsSchema = z.object({
 })
 
 // Place search
-export const placeSearchSchema = z.object({
-  query: z.string().min(1),
-})
+export const placeSearchSchema = z
+  .object({
+    query: z.string().min(1),
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lng: z.coerce.number().min(-180).max(180).optional(),
+  })
+  .refine((q) => (q.lat === undefined) === (q.lng === undefined), "Send lat and lng together")
 
 // Trip ideas
 export const createIdeaSchema = z.object({
@@ -202,6 +206,11 @@ export const addActivitySchema = z.object({
   photos: z.array(z.string()).optional(),
   notes: z.string().optional(),
   costEstimate: z.string().nullish(),
+  suggestedTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be a 24-hour HH:MM time")
+    .optional(),
+  estimatedDurationMinutes: z.number().int().positive().optional(),
 })
 
 // Checklists

@@ -44,6 +44,7 @@ export interface CopySourceDay {
     | "estimatedDurationMinutes"
     | "tags"
     | "sortOrder"
+    | "source"
   >[]
   travelSegments: SourceSegment[]
 }
@@ -109,6 +110,7 @@ export function planTripCopy(source: CopySourceDay[], startDate: string): TripCo
         estimatedDurationMinutes: a.estimatedDurationMinutes,
         tags: a.tags,
         sortOrder: a.sortOrder,
+        source: a.source,
       })),
       travelSegments: day.travelSegments.map((s) => ({
         fromActivityId: s.fromActivityId,

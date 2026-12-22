@@ -44,6 +44,10 @@ export const activities = pgTable(
     notes: text("notes"),
     actualCost: numeric("actual_cost", { precision: 16, scale: 2 }),
 
+    // "user" when the traveler added it. Null on rows from before this was kept.
+    // Background lookups skip "user": a name like "Lunch with Mei" has no place to find.
+    source: text("source").$type<"user" | "ai">(),
+
     // Tracks last enrichment attempt to avoid retrying too frequently
     lastEnrichAttempt: timestamp("last_enrich_attempt", { withTimezone: true }),
   },

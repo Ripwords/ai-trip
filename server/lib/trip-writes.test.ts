@@ -19,7 +19,7 @@
 process.env.DATABASE_URL = "postgres://user:pass@localhost:5432/db"
 
 import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { after, before, describe, it } from "node:test"
 
 const { db } = await import("../db")
 const schema = await import("../db/schema")
@@ -71,6 +71,9 @@ interface ActivityRow {
   lng: number | null
   address: string | null
   sortOrder: number
+  suggestedTime: string | null
+  estimatedDurationMinutes: number | null
+  source: "user" | "ai" | null
   rating: string | null
   openingHours: string[] | null
   priceLevel: number | null
@@ -151,6 +154,9 @@ function makeActivity(overrides: Partial<ActivityRow> = {}): ActivityRow {
     lng: null,
     address: null,
     sortOrder: 0,
+    suggestedTime: null,
+    estimatedDurationMinutes: null,
+    source: null,
     rating: null,
     openingHours: null,
     priceLevel: null,
@@ -224,6 +230,9 @@ function insertActivity(values: Record<string, unknown>): ActivityRow {
     lng: (values.lng as number | null | undefined) ?? null,
     address: (values.address as string | null | undefined) ?? null,
     sortOrder: Number(values.sortOrder),
+    suggestedTime: (values.suggestedTime as string | undefined) ?? null,
+    estimatedDurationMinutes: (values.estimatedDurationMinutes as number | undefined) ?? null,
+    source: (values.source as "user" | "ai" | undefined) ?? null,
     rating: (values.rating as string | undefined) ?? null,
     openingHours: (values.openingHours as string[] | undefined) ?? null,
     priceLevel: (values.priceLevel as number | undefined) ?? null,
@@ -786,7 +795,66 @@ describe("addActivity", () => {
   })
 })
 
+describe("who added a stop", () => {
+  it("is the traveler, so nothing looks up a place for it later", async () => {
+    seedTripWithDay()
+    const { activity } = await callAddActivity(OWNER_ID, TRIP_ID, { name: "Lunch with Mei" })
+    assert.equal(activity!.source, "user")
+    assert.equal(activity!.lat, null)
+  })
+})
+
+describe("adding a stop with a time", () => {
+  const originalUpdate = db.update
+  const originalFindMany = db.query.activities.findMany
+  const shifts: Record<string, unknown>[] = []
+
+  before(() => {
+    db.query.activities.findMany = (async () =>
+      store.activities
+        .filter((a) => a.itineraryDayId === request.itineraryDayId)
+        .toSorted((a, b) => a.sortOrder - b.sortOrder)) as unknown as typeof originalFindMany
+    db.update = (() => ({
+      set: (values: Record<string, unknown>) => ({
+        where: async () => void shifts.push(values),
+      }),
+    })) as unknown as typeof originalUpdate
+  })
+  after(() => {
+    db.query.activities.findMany = originalFindMany
+    db.update = originalUpdate
+  })
+
+  it("slots it in before the first later stop, and moves the rest down", async () => {
+    seedTripWithDay()
+    await callAddActivity(OWNER_ID, TRIP_ID, { name: "Breakfast", suggestedTime: "08:00" })
+    await callAddActivity(OWNER_ID, TRIP_ID, { name: "Dinner", suggestedTime: "19:00" })
+    assert.equal(shifts.length, 0)
+    const { activity } = await callAddActivity(OWNER_ID, TRIP_ID, {
+      name: "Lunch",
+      suggestedTime: "12:30",
+      estimatedDurationMinutes: 45,
+    })
+    assert.equal(activity!.sortOrder, 1)
+    assert.equal(activity!.suggestedTime, "12:30")
+    assert.equal(activity!.estimatedDurationMinutes, 45)
+    assert.equal(shifts.length, 1)
+  })
+})
+
 describe("addActivitySchema", () => {
+  it("takes a start time and a length, and refuses ones it cannot use", async () => {
+    const { addActivitySchema } = await import("../utils/schemas")
+    const base = { itineraryDayId: DAY_ID, name: "Lunch" }
+    const timed = { ...base, suggestedTime: "12:30", estimatedDurationMinutes: 45 }
+    assert.deepEqual(addActivitySchema.parse(timed), timed)
+    assert.equal(addActivitySchema.safeParse({ ...base, suggestedTime: "noon" }).success, false)
+    assert.equal(
+      addActivitySchema.safeParse({ ...base, estimatedDurationMinutes: 0 }).success,
+      false,
+    )
+  })
+
   it("accepts the manual-mode body the Add Activity modal sends", async () => {
     const { addActivitySchema } = await import("../utils/schemas")
     const parsed = addActivitySchema.safeParse({

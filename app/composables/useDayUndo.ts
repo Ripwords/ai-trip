@@ -23,6 +23,7 @@ export interface ActivitySnapshot {
   sortOrder: number
   notes: string | null
   actualCost: string | null
+  source: "user" | "ai" | null
 }
 
 /** The day's accommodation fields, restored alongside activities. */
@@ -73,6 +74,7 @@ export function buildDaySnapshot(activities: ActivityLike[]): ActivitySnapshot[]
     sortOrder: Number(a.sortOrder ?? 0),
     notes: (a.notes as string | null) ?? null,
     actualCost: (a.actualCost as string | null) ?? null,
+    source: (a.source as ActivitySnapshot["source"]) ?? null,
   }))
 }
 
