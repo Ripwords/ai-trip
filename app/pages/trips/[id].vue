@@ -2150,13 +2150,21 @@ async function handleToggleShare(expiry: "30d" | "never" = "30d") {
     shareLoading.value = false
   }
   if (createdToken) {
-    await copyShareLink("Link created, but your browser blocked copying. Copy it here:")
+    await sendShareLink("Link created, but your browser blocked copying. Copy it here:")
   }
 }
 
-async function copyShareLink(blockedMessage: string) {
+const canShare = import.meta.client && deviceShare() !== undefined
+
+async function sendShareLink(blockedMessage: string) {
   if (!shareUrl.value) return
-  if (!(await copyText(shareUrl.value))) {
+  const link = { title: tripDisplayName.value, url: shareUrl.value }
+  const sent = await sendLink(link, { share: deviceShare(), copy: copyText })
+  if (sent === "shared" || sent === "cancelled") {
+    showShareMenu.value = false
+    return
+  }
+  if (sent === "blocked") {
     shareCopyBlocked.value = blockedMessage
     showShareMenu.value = true
     return
@@ -2295,10 +2303,13 @@ function findDayForActivity(activityId: string): string | null {
               <button
                 type="button"
                 class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
-                @click="copyShareLink('Your browser blocked copying. Copy it here:')"
+                @click="sendShareLink('Your browser blocked copying. Copy it here:')"
               >
-                <Icon name="lucide:copy" class="h-4 w-4 text-sand-500" />
-                Copy link
+                <Icon
+                  :name="canShare ? 'lucide:send' : 'lucide:copy'"
+                  class="h-4 w-4 text-sand-500"
+                />
+                {{ canShare ? "Send link" : "Copy link" }}
               </button>
               <button
                 type="button"

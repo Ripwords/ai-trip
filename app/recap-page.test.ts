@@ -9,10 +9,10 @@ const body = (name: string) => {
 }
 
 describe("sharing a recap", () => {
-  it("copies the new link in the same tap, before anything else is loaded", () => {
+  it("hands over the new link in the same tap, before anything else is loaded", () => {
     const share = body("share")
-    expect(share).toContain("copyText(url)")
-    expect(share.indexOf("copyText(url)")).toBeLessThan(share.indexOf("refresh()"))
+    expect(share).toContain("sendLink(link")
+    expect(share.indexOf("sendLink(link")).toBeLessThan(share.indexOf("refresh()"))
     expect(share).toContain('toast.success("Link copied.")')
   })
 

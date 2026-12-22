@@ -810,7 +810,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
     <AppButton
       v-if="!expanded && !buttonHidden"
       ref="fabEl"
-      look="primary"
+      look="secondary"
       icon="lucide:sparkles"
       class="pointer-events-auto !fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 h-12 shadow-lg sm:bottom-6 sm:right-6"
       :aria-label="`Ask about ${dayName}`"

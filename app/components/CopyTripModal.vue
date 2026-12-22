@@ -57,15 +57,11 @@ async function copy() {
 
 <template>
   <Teleport to="body">
-    <Transition
-      enter-active-class="duration-150 ease-out"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="duration-100 ease-in"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div v-if="open" class="fixed inset-0 z-[80] flex items-center justify-center">
+    <Transition name="sheet">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-[80] flex items-end justify-center pb-[var(--keyboard-inset,0px)] sm:items-center"
+      >
         <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
         <form
           ref="panel"
@@ -73,7 +69,7 @@ async function copy() {
           aria-modal="true"
           aria-labelledby="copy-trip-title"
           tabindex="-1"
-          class="relative z-10 mx-4 w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+          class="sheet relative z-10 w-full max-w-sm rounded-t-2xl sm:mx-4 sm:rounded-2xl bg-white p-6 [--sheet-pad:1.5rem] shadow-2xl"
           @submit.prevent="copy"
         >
           <h3 id="copy-trip-title" class="font-display text-lg text-sand-900">

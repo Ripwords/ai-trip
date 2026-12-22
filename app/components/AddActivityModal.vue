@@ -228,230 +228,235 @@ const labelClass = "block text-sm font-medium text-sand-700"
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
-    >
-      <div class="fixed inset-0 bg-black/40" @mousedown.prevent @click="tryClose('backdrop')" />
-      <!-- A fixed height, so the search field stays put as results come and go. -->
+    <Transition name="sheet">
       <div
-        ref="dialogRef"
-        role="dialog"
-        aria-modal="true"
-        :aria-labelledby="`${uid}-title`"
-        tabindex="-1"
-        class="relative z-10 flex h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl sm:h-[min(40rem,calc(100dvh-2rem))] sm:rounded-2xl"
+        v-if="open"
+        class="fixed inset-0 z-[70] flex items-end justify-center pb-[var(--keyboard-inset,0px)] sm:items-center sm:p-4"
       >
-        <div class="space-y-3 px-5 pt-5 sm:px-6">
-          <h2 :id="`${uid}-title`" class="font-display text-lg text-sand-900">
-            {{ writingOwn ? "Add your own stop" : "Add a place" }}
-          </h2>
-          <div v-if="days.length > 1">
-            <label :for="`${uid}-day`" :class="labelClass">Add to</label>
-            <select :id="`${uid}-day`" v-model="toDayId" :disabled="ownSaving" :class="fieldClass">
-              <option v-for="d in days" :key="d.id" :value="d.id">{{ dayLabel(d.date) }}</option>
-            </select>
-          </div>
-        </div>
-
-        <template v-if="!writingOwn">
-          <div class="px-5 pt-3 sm:px-6">
-            <label :for="`${uid}-search`" :class="labelClass">Search for a place</label>
-            <div class="relative">
-              <Icon
-                name="lucide:search"
-                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sand-500"
-              />
-              <input
-                :id="`${uid}-search`"
-                ref="searchRef"
-                v-model="query"
-                type="search"
-                enterkeyhint="search"
-                autocomplete="off"
-                placeholder="A name, like Senso-ji, or ramen"
+        <div class="fixed inset-0 bg-black/40" @mousedown.prevent @click="tryClose('backdrop')" />
+        <!-- A fixed height, so the search field stays put as results come and go. -->
+        <div
+          ref="dialogRef"
+          role="dialog"
+          aria-modal="true"
+          :aria-labelledby="`${uid}-title`"
+          tabindex="-1"
+          class="sheet relative z-10 flex h-[calc(92dvh-var(--keyboard-inset,0px))] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl sm:h-[min(40rem,calc(100dvh-2rem))] sm:rounded-2xl"
+        >
+          <div class="space-y-3 px-5 pt-5 sm:px-6">
+            <h2 :id="`${uid}-title`" class="font-display text-lg text-sand-900">
+              {{ writingOwn ? "Add your own stop" : "Add a place" }}
+            </h2>
+            <div v-if="days.length > 1">
+              <label :for="`${uid}-day`" :class="labelClass">Add to</label>
+              <select
+                :id="`${uid}-day`"
+                v-model="toDayId"
+                :disabled="ownSaving"
                 :class="fieldClass"
-                class="pl-9"
-              />
-            </div>
-          </div>
-
-          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
-            <p role="status" class="text-sm text-sand-600">
-              <span v-if="lastAdded" class="flex items-center gap-1.5 py-2 text-sand-900">
-                <Icon name="lucide:check" class="h-4 w-4 shrink-0 text-green-700" />
-                <span class="min-w-0">{{ lastAdded }}</span>
-              </span>
-              <span v-if="status === 'searching'" class="flex items-center gap-2 py-2">
-                <Icon name="lucide:loader" class="h-4 w-4 animate-spin" />
-                Searching…
-              </span>
-              <span v-else-if="status === 'done' && !results.length" class="block py-2">
-                No match for "{{ typed }}".
-              </span>
-              <span v-else-if="status === 'failed'" class="block py-2">
-                The search didn't work. Check your connection and try again.
-              </span>
-            </p>
-
-            <AppButton v-if="status === 'failed'" icon="lucide:rotate-cw" @click="retry">
-              Try again
-            </AppButton>
-
-            <ul v-if="results.length" class="divide-y divide-sand-100">
-              <li
-                v-for="place in results"
-                :id="`${uid}-row-${place.placeId}`"
-                :key="place.placeId"
-                tabindex="-1"
-                class="py-3 outline-none"
               >
-                <p class="text-base font-medium text-sand-900 sm:text-sm">{{ place.name }}</p>
-                <p v-if="place.formattedAddress" class="mt-0.5 text-sm text-sand-600">
-                  {{ place.formattedAddress }}
-                </p>
-                <div role="status">
-                  <template v-for="row in [rows[place.placeId]]" :key="row?.step ?? 'new'">
-                    <p v-if="row?.step === 'failed'" class="mt-1 text-sm text-red-700">
-                      {{ row.text }}
-                    </p>
-                    <p
-                      v-else-if="row"
-                      class="flex min-h-11 items-center gap-1.5 text-sm text-sand-900"
-                    >
-                      <Icon
-                        :name="row.step === 'done' ? 'lucide:check' : 'lucide:loader'"
-                        class="h-4 w-4 shrink-0"
-                        :class="row.step === 'done' ? 'text-green-700' : 'animate-spin'"
-                      />
-                      {{
-                        row.step === "done"
-                          ? row.text
-                          : row.step === "adding"
-                            ? "Adding…"
-                            : "Saving…"
-                      }}
-                    </p>
-                  </template>
-                </div>
-                <div
-                  v-if="!rows[place.placeId] || rows[place.placeId]?.step === 'failed'"
-                  class="mt-2 flex flex-wrap gap-2"
-                >
-                  <AppButton
-                    look="primary"
-                    icon="lucide:plus"
-                    :aria-label="`Add ${place.name} to ${dayName}`"
-                    @click="addPlace(place)"
-                  >
-                    Add
-                  </AppButton>
-                  <AppButton
-                    look="quiet"
-                    :aria-label="`Save ${place.name} for later`"
-                    @click="savePlace(place)"
-                  >
-                    Save for later
-                  </AppButton>
-                </div>
-              </li>
-            </ul>
-
-            <AppButton
-              v-if="status !== 'searching'"
-              look="quiet"
-              icon="lucide:pencil"
-              class="-ml-4 mt-1 max-w-full !text-left"
-              @click="openOwn"
-            >
-              <span class="min-w-0 break-words">
-                {{
-                  status === "done" && !results.length
-                    ? `Add "${typed}" yourself`
-                    : "Add your own stop"
-                }}
-              </span>
-            </AppButton>
-          </div>
-
-          <div
-            class="flex justify-end border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
-          >
-            <AppButton @click="emit('close')"> Done </AppButton>
-          </div>
-        </template>
-
-        <form v-else class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="addOwn">
-          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-            <p class="text-sm text-sand-600">
-              For things that aren't on the map, like a nap or a friend's place.
-            </p>
-            <div>
-              <label :for="`${uid}-name`" :class="labelClass">Name</label>
-              <input
-                :id="`${uid}-name`"
-                v-model="own.name"
-                type="text"
-                :class="fieldClass"
-                :aria-invalid="problem?.field === 'name'"
-                :aria-describedby="problem?.field === 'name' ? `${uid}-problem` : undefined"
-              />
-              <p
-                v-if="problem?.field === 'name'"
-                :id="`${uid}-problem`"
-                class="mt-1 text-sm text-red-700"
-              >
-                {{ problem.message }}
-              </p>
-            </div>
-            <div>
-              <label :for="`${uid}-type`" :class="labelClass">Type</label>
-              <select :id="`${uid}-type`" v-model="ownType" :class="fieldClass">
-                <option v-for="t in TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
+                <option v-for="d in days" :key="d.id" :value="d.id">{{ dayLabel(d.date) }}</option>
               </select>
             </div>
-            <div class="grid grid-cols-2 gap-4">
-              <div class="min-w-0">
-                <label :for="`${uid}-time`" :class="labelClass">Start time</label>
-                <input :id="`${uid}-time`" v-model="own.time" type="time" :class="fieldClass" />
-              </div>
-              <div class="min-w-0">
-                <label :for="`${uid}-duration`" :class="labelClass">Minutes there</label>
+          </div>
+
+          <template v-if="!writingOwn">
+            <div class="px-5 pt-3 sm:px-6">
+              <label :for="`${uid}-search`" :class="labelClass">Search for a place</label>
+              <div class="relative">
+                <Icon
+                  name="lucide:search"
+                  class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sand-500"
+                />
                 <input
-                  :id="`${uid}-duration`"
-                  v-model.number="own.duration"
-                  type="number"
-                  inputmode="numeric"
-                  min="1"
-                  step="1"
+                  :id="`${uid}-search`"
+                  ref="searchRef"
+                  v-model="query"
+                  type="search"
+                  enterkeyhint="search"
+                  autocomplete="off"
+                  placeholder="A name, like Senso-ji, or ramen"
                   :class="fieldClass"
-                  :aria-invalid="problem?.field === 'duration'"
-                  :aria-describedby="problem?.field === 'duration' ? `${uid}-problem` : undefined"
+                  class="pl-9"
+                />
+              </div>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
+              <p role="status" class="text-sm text-sand-600">
+                <span v-if="lastAdded" class="flex items-center gap-1.5 py-2 text-sand-900">
+                  <Icon name="lucide:check" class="h-4 w-4 shrink-0 text-green-700" />
+                  <span class="min-w-0">{{ lastAdded }}</span>
+                </span>
+                <span v-if="status === 'searching'" class="flex items-center gap-2 py-2">
+                  <Icon name="lucide:loader" class="h-4 w-4 animate-spin" />
+                  Searching…
+                </span>
+                <span v-else-if="status === 'done' && !results.length" class="block py-2">
+                  No match for "{{ typed }}".
+                </span>
+                <span v-else-if="status === 'failed'" class="block py-2">
+                  The search didn't work. Check your connection and try again.
+                </span>
+              </p>
+
+              <AppButton v-if="status === 'failed'" icon="lucide:rotate-cw" @click="retry">
+                Try again
+              </AppButton>
+
+              <ul v-if="results.length" class="divide-y divide-sand-100">
+                <li
+                  v-for="place in results"
+                  :id="`${uid}-row-${place.placeId}`"
+                  :key="place.placeId"
+                  tabindex="-1"
+                  class="py-3 outline-none"
+                >
+                  <p class="text-base font-medium text-sand-900 sm:text-sm">{{ place.name }}</p>
+                  <p v-if="place.formattedAddress" class="mt-0.5 text-sm text-sand-600">
+                    {{ place.formattedAddress }}
+                  </p>
+                  <div role="status">
+                    <template v-for="row in [rows[place.placeId]]" :key="row?.step ?? 'new'">
+                      <p v-if="row?.step === 'failed'" class="mt-1 text-sm text-red-700">
+                        {{ row.text }}
+                      </p>
+                      <p
+                        v-else-if="row"
+                        class="flex min-h-11 items-center gap-1.5 text-sm text-sand-900"
+                      >
+                        <Icon
+                          :name="row.step === 'done' ? 'lucide:check' : 'lucide:loader'"
+                          class="h-4 w-4 shrink-0"
+                          :class="row.step === 'done' ? 'text-green-700' : 'animate-spin'"
+                        />
+                        {{
+                          row.step === "done"
+                            ? row.text
+                            : row.step === "adding"
+                              ? "Adding…"
+                              : "Saving…"
+                        }}
+                      </p>
+                    </template>
+                  </div>
+                  <div
+                    v-if="!rows[place.placeId] || rows[place.placeId]?.step === 'failed'"
+                    class="mt-2 flex flex-wrap gap-2"
+                  >
+                    <AppButton
+                      look="primary"
+                      icon="lucide:plus"
+                      :aria-label="`Add ${place.name} to ${dayName}`"
+                      @click="addPlace(place)"
+                    >
+                      Add
+                    </AppButton>
+                    <AppButton
+                      look="quiet"
+                      :aria-label="`Save ${place.name} for later`"
+                      @click="savePlace(place)"
+                    >
+                      Save for later
+                    </AppButton>
+                  </div>
+                </li>
+              </ul>
+
+              <AppButton
+                v-if="status !== 'searching'"
+                look="quiet"
+                icon="lucide:pencil"
+                class="-ml-4 mt-1 max-w-full !text-left"
+                @click="openOwn"
+              >
+                <span class="min-w-0 break-words">
+                  {{
+                    status === "done" && !results.length
+                      ? `Add "${typed}" yourself`
+                      : "Add your own stop"
+                  }}
+                </span>
+              </AppButton>
+            </div>
+
+            <div class="flex justify-end border-t border-sand-100 px-5 pt-3 pb-3 sm:px-6">
+              <AppButton @click="emit('close')"> Done </AppButton>
+            </div>
+          </template>
+
+          <form v-else class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="addOwn">
+            <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              <p class="text-sm text-sand-600">
+                For things that aren't on the map, like a nap or a friend's place.
+              </p>
+              <div>
+                <label :for="`${uid}-name`" :class="labelClass">Name</label>
+                <input
+                  :id="`${uid}-name`"
+                  v-model="own.name"
+                  type="text"
+                  :class="fieldClass"
+                  :aria-invalid="problem?.field === 'name'"
+                  :aria-describedby="problem?.field === 'name' ? `${uid}-problem` : undefined"
                 />
                 <p
-                  v-if="problem?.field === 'duration'"
+                  v-if="problem?.field === 'name'"
                   :id="`${uid}-problem`"
                   class="mt-1 text-sm text-red-700"
                 >
                   {{ problem.message }}
                 </p>
               </div>
+              <div>
+                <label :for="`${uid}-type`" :class="labelClass">Type</label>
+                <select :id="`${uid}-type`" v-model="ownType" :class="fieldClass">
+                  <option v-for="t in TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div class="min-w-0">
+                  <label :for="`${uid}-time`" :class="labelClass">Start time</label>
+                  <input :id="`${uid}-time`" v-model="own.time" type="time" :class="fieldClass" />
+                </div>
+                <div class="min-w-0">
+                  <label :for="`${uid}-duration`" :class="labelClass">Minutes there</label>
+                  <input
+                    :id="`${uid}-duration`"
+                    v-model.number="own.duration"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    step="1"
+                    :class="fieldClass"
+                    :aria-invalid="problem?.field === 'duration'"
+                    :aria-describedby="problem?.field === 'duration' ? `${uid}-problem` : undefined"
+                  />
+                  <p
+                    v-if="problem?.field === 'duration'"
+                    :id="`${uid}-problem`"
+                    class="mt-1 text-sm text-red-700"
+                  >
+                    {{ problem.message }}
+                  </p>
+                </div>
+              </div>
+              <p v-if="ownFailure" role="alert" class="text-sm text-red-700">{{ ownFailure }}</p>
             </div>
-            <p v-if="ownFailure" role="alert" class="text-sm text-red-700">{{ ownFailure }}</p>
-          </div>
 
-          <UnsavedBar v-if="asking" @keep="keep" @discard="discard" />
-          <div
-            v-else
-            class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
-          >
-            <AppButton look="quiet" @click="backToSearch"> Back to search </AppButton>
-            <AppButton look="primary" :loading="ownSaving" loading-text="Adding…" type="submit">
-              Add stop
-            </AppButton>
-          </div>
-        </form>
+            <UnsavedBar v-if="asking" @keep="keep" @discard="discard" />
+            <div
+              v-else
+              class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-3 sm:px-6"
+            >
+              <AppButton look="quiet" @click="backToSearch"> Back to search </AppButton>
+              <AppButton look="primary" :loading="ownSaving" loading-text="Adding…" type="submit">
+                Add stop
+              </AppButton>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>

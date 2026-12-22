@@ -226,10 +226,10 @@ async function commitTripInfo() {
   </Transition>
 
   <Transition
-    enter-active-class="duration-200 ease-out"
+    enter-active-class="duration-200 ease-out motion-reduce:transition-none"
     enter-from-class="translate-y-full lg:translate-y-0 lg:translate-x-full"
     enter-to-class="translate-y-0 lg:translate-x-0"
-    leave-active-class="duration-150 ease-in"
+    leave-active-class="duration-150 ease-in motion-reduce:transition-none"
     leave-from-class="translate-y-0 lg:translate-x-0"
     leave-to-class="translate-y-full lg:translate-y-0 lg:translate-x-full"
   >
@@ -240,7 +240,7 @@ async function commitTripInfo() {
       aria-modal="true"
       :aria-labelledby="headingId"
       tabindex="-1"
-      class="fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overscroll-contain overflow-x-hidden overflow-y-auto rounded-t-2xl border border-sand-200 bg-white p-5 shadow-2xl focus:outline-none lg:inset-x-auto lg:bottom-auto lg:right-0 lg:top-0 lg:h-full lg:max-h-none lg:w-96 lg:rounded-none lg:rounded-l-2xl"
+      class="sheet-lg fixed inset-x-0 bottom-0 z-[70] max-h-[85dvh] overscroll-contain overflow-x-hidden overflow-y-auto rounded-t-2xl border border-sand-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl focus:outline-none lg:inset-x-auto lg:bottom-auto lg:right-0 lg:top-0 lg:h-full lg:max-h-none lg:w-96 lg:rounded-none lg:rounded-l-2xl"
     >
       <!-- Header -->
       <div class="flex items-center justify-between">

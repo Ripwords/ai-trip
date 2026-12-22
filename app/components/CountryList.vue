@@ -37,6 +37,7 @@ function clear() {
         ref="searchRef"
         v-model="query"
         type="search"
+        enterkeyhint="search"
         aria-label="Find a country"
         placeholder="Find a country"
         autocomplete="off"

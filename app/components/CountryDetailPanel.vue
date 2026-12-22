@@ -27,6 +27,12 @@ const MARKS = [
 const panelRef = ref<HTMLElement | null>(null)
 const headingId = useId()
 
+useBackLayer(
+  () => props.country !== null,
+  () => emit("close"),
+)
+useSheetSwipe(panelRef, () => emit("close"))
+
 // The map stays usable beside the panel, so focus goes in and comes back but is
 // not trapped the way a modal would.
 let openedFrom: Element | null = null
@@ -87,7 +93,7 @@ function toggle(type: CountryVisit) {
       role="dialog"
       tabindex="-1"
       :aria-labelledby="headingId"
-      class="fixed inset-x-0 bottom-0 z-[70] mx-auto flex max-h-[70dvh] w-full max-w-xl flex-col rounded-t-2xl border border-b-0 border-sand-200 bg-white pb-[env(safe-area-inset-bottom,0px)] shadow-2xl focus:outline-none lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:z-10 lg:mx-0 lg:max-h-none lg:w-96 lg:rounded-2xl lg:border-b lg:pb-0 lg:shadow-lg"
+      class="sheet-lg fixed inset-x-0 bottom-0 z-[70] mx-auto flex max-h-[70dvh] w-full max-w-xl flex-col rounded-t-2xl border border-b-0 border-sand-200 bg-white pb-[env(safe-area-inset-bottom,0px)] shadow-2xl focus:outline-none lg:absolute lg:inset-y-0 lg:left-auto lg:right-0 lg:z-10 lg:mx-0 lg:max-h-none lg:w-96 lg:rounded-2xl lg:border-b lg:pb-0 lg:shadow-lg"
     >
       <div class="flex items-start justify-between gap-3 py-3 pl-5 pr-3">
         <div class="min-w-0 pt-1.5">

@@ -3,7 +3,7 @@ import type { CountryInfo } from "#shared/utils/countries"
 import type { CountryVisit } from "../utils/country-list"
 import type { LoadedRules, VisaAnswer, VisaRule } from "../utils/visa-answer"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", keepalive: true })
 useSeoMeta({
   title: "Travels",
   description: "The countries you've been to, the ones you want to see, and your travel history.",
@@ -107,6 +107,8 @@ function toggleMap() {
 const selected = ref<CountryInfo | null>(null)
 const saving = ref(false)
 watch(view, () => (selected.value = null))
+useFreshOnReturn(() => void refreshVisited())
+onDeactivated(() => (selected.value = null))
 
 async function setVisitType(country: CountryInfo, type: CountryVisit | null) {
   saving.value = true

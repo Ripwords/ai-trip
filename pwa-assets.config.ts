@@ -8,8 +8,8 @@ export default defineConfig({
   headLinkOptions: { preset: "2023" },
   preset: combinePresetAndAppleSplashScreens(minimal2023Preset, {
     padding: 0.3,
-    resizeOptions: { background: "#f8f9fa", fit: "contain" },
-    darkResizeOptions: { background: "#1f2023", fit: "contain" },
+    resizeOptions: { background: "#f8f4ec", fit: "contain" },
+    darkResizeOptions: { background: "#151410", fit: "contain" },
     linkMediaOptions: {
       log: true,
       addMediaScreen: true,

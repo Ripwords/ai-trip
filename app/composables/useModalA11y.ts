@@ -6,7 +6,8 @@ const FOCUSABLE =
 
 /**
  * Adds dialog accessibility to a custom modal: focus trap, initial focus,
- * Escape-to-close, and focus restore on close.
+ * Escape-to-close, and focus restore on close. On a phone, Back and a swipe
+ * down on a sheet close it too.
  *
  * Pair with markup: role="dialog" aria-modal="true" aria-labelledby="<heading id>"
  * on the modal container, and bind `containerRef` to that element.
@@ -15,6 +16,12 @@ export function useModalA11y(
   containerRef: Ref<HTMLElement | null>,
   opts: { isOpen: MaybeRefOrGetter<boolean>; onClose: () => void },
 ) {
+  useBackLayer(opts.isOpen, opts.onClose)
+  useSheetSwipe(containerRef, opts.onClose)
+  onDeactivated(() => {
+    if (toValue(opts.isOpen)) opts.onClose()
+  })
+
   const id = Symbol("dialog")
   let previouslyFocused: HTMLElement | null = null
 
