@@ -1,222 +1,259 @@
 <script setup lang="ts">
-interface Activity {
-  id: string
-  name: string
-  type: string
-  description: string | null
-  placeId: string | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
-  openingHours?: string[] | null
-  priceLevel?: number | null
-  [key: string]: unknown
-}
-
-function formatPriceLevel(level: number): string {
-  return "$".repeat(Math.min(level, 4))
-}
+import type { TripActivity } from "~/types/trip"
+import type { StopForm, StopFormCheck } from "~/utils/edit-activity"
 
 const props = defineProps<{
-  activity: Activity | null
+  activity: TripActivity | null
   open: boolean
+  /** The day the stop is on now. */
+  dayId: string
+  days: { id: string; date: string }[]
+  /** Open with the cursor on the time, when that is what was tapped. */
+  focusTime?: boolean
   currencyCode?: string
   saving?: boolean
+}>()
+
+const emit = defineEmits<{
+  save: [
+    change: { changes: Extract<StopFormCheck, { ok: true }>["changes"]; toDayId: string | null },
+  ]
+  close: []
 }>()
 
 const { symbol: currencySymbol, code: currencyCodeResolved } = useCurrencyFormat(
   () => props.currencyCode,
 )
 const symbolText = computed(() => currencySymbol())
+const openingHours = computed(() => props.activity?.openingHours ?? [])
 
-// openingHours / priceLevel are persisted at enrichment time, so we
-// read them straight from the activity row. Images are temporarily
-// disabled to eliminate Place Photo API spend.
-const resolvedOpeningHours = computed(() => props.activity?.openingHours ?? [])
-const resolvedPriceLevel = computed(() => props.activity?.priceLevel ?? null)
+const EMPTY: StopForm = {
+  name: "",
+  dayId: "",
+  time: "",
+  duration: "",
+  description: "",
+  cost: "",
+  notes: "",
+}
+const saved = ref<StopForm>({ ...EMPTY })
+const form = ref<StopForm>({ ...EMPTY })
+const problem = ref<Extract<StopFormCheck, { ok: false }> | null>(null)
+const moreOpen = ref(false)
 
-const emit = defineEmits<{
-  save: [
-    data: {
-      name: string
-      description: string | null
-      suggestedTime: string | null
-      estimatedDurationMinutes: number | null
-      costEstimate: string | null
-      notes: string | null
-      actualCost: string | null
-    },
-  ]
-  close: []
-}>()
-
-const name = ref("")
-const description = ref("")
-const suggestedTime = ref("")
-const estimatedDurationMinutes = ref<number | null>(null)
-const costEstimate = ref("")
-const notes = ref("")
-const actualCost = ref("")
-
-watch(
-  () => props.activity,
-  (activity) => {
-    if (activity) {
-      name.value = activity.name
-      description.value = activity.description ?? ""
-      suggestedTime.value = activity.suggestedTime ?? ""
-      estimatedDurationMinutes.value = activity.estimatedDurationMinutes
-      costEstimate.value = activity.costEstimate ?? ""
-      notes.value = activity.notes ?? ""
-      actualCost.value = activity.actualCost ?? ""
-    }
-  },
-  { immediate: true },
-)
-
+const uid = useId()
 const dialogRef = ref<HTMLElement | null>(null)
+const titleRef = ref<HTMLElement | null>(null)
+const timeRef = ref<HTMLInputElement | null>(null)
+
 useModalA11y(dialogRef, {
   isOpen: () => props.open,
   onClose: () => emit("close"),
 })
-
-// Freeze the page behind the modal: without this the list underneath scrolls
-// under the finger and iOS rubber-bands the whole document.
 useBodyScrollLock(() => props.open)
 
-function handleSave() {
-  emit("save", {
-    name: name.value,
-    description: description.value || null,
-    suggestedTime: suggestedTime.value || null,
-    estimatedDurationMinutes: estimatedDurationMinutes.value,
-    costEstimate: costEstimate.value || null,
-    notes: notes.value || null,
-    actualCost: actualCost.value || null,
-  })
+// Every opening starts from the saved stop, so a cancelled edit is forgotten.
+watch(
+  () => props.open,
+  async (open) => {
+    if (!open || !props.activity) return
+    saved.value = stopForm(props.activity, props.dayId)
+    form.value = { ...saved.value }
+    problem.value = null
+    moreOpen.value = false
+    await nextTick()
+    // The title, not the first field: a phone would cover the sheet with its keyboard.
+    ;(props.focusTime ? timeRef.value : titleRef.value)?.focus()
+  },
+  { immediate: true },
+)
+
+async function handleSave() {
+  const check = checkStopForm(saved.value, form.value)
+  if (check.ok) {
+    emit("save", { changes: check.changes, toDayId: check.toDayId })
+    return
+  }
+  problem.value = check
+  if (check.field === "cost") moreOpen.value = true
+  await nextTick()
+  document.getElementById(`${uid}-${check.field}`)?.focus()
 }
+
+const fieldClass =
+  "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 bg-white px-3 py-2 text-base text-sand-900 sm:text-sm input-focus"
+const labelClass = "block text-sm font-medium text-sand-700"
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
+    >
       <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
       <div
         ref="dialogRef"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="edit-activity-title"
+        :aria-labelledby="`${uid}-title`"
         tabindex="-1"
-        class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl mx-4"
+        class="relative z-10 flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl"
       >
-        <h2 id="edit-activity-title" class="text-lg font-display text-sand-900">Edit Activity</h2>
+        <h2
+          :id="`${uid}-title`"
+          ref="titleRef"
+          tabindex="-1"
+          class="px-5 pt-5 font-display text-lg text-sand-900 outline-none sm:px-6"
+        >
+          Edit stop
+        </h2>
 
-        <form class="mt-4 space-y-4" @submit.prevent="handleSave">
-          <div>
-            <label class="block text-sm font-medium text-sand-700">Name</label>
-            <input
-              v-model="name"
-              type="text"
-              required
-              class="mt-1 block min-h-11 w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-            />
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-sand-700">Description</label>
-            <textarea
-              v-model="description"
-              rows="3"
-              class="mt-1 block min-h-11 w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-            />
-          </div>
-
-          <div class="grid grid-cols-2 gap-4">
+        <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="handleSave">
+          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
             <div>
-              <label class="block text-sm font-medium text-sand-700">Suggested Time</label>
+              <label :for="`${uid}-name`" :class="labelClass">Name</label>
               <input
-                v-model="suggestedTime"
-                type="time"
-                class="mt-1 block min-h-11 w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
+                :id="`${uid}-name`"
+                v-model="form.name"
+                type="text"
+                :class="fieldClass"
+                :aria-invalid="problem?.field === 'name'"
+                :aria-describedby="problem?.field === 'name' ? `${uid}-problem` : undefined"
               />
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-sand-700">Duration (min)</label>
-              <input
-                v-model.number="estimatedDurationMinutes"
-                type="number"
-                min="0"
-                class="mt-1 block min-h-11 w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-              />
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-medium text-sand-700"
-                >Cost Estimate ({{ currencyCodeResolved }})</label
+              <p
+                v-if="problem?.field === 'name'"
+                :id="`${uid}-problem`"
+                class="mt-1 text-sm text-red-700"
               >
-              <div class="relative mt-1">
-                <span
-                  class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-sand-700"
-                >
-                  {{ symbolText }}
-                </span>
+                {{ problem.message }}
+              </p>
+            </div>
+
+            <div v-if="days.length > 1">
+              <label :for="`${uid}-day`" :class="labelClass">Day</label>
+              <select :id="`${uid}-day`" v-model="form.dayId" :class="fieldClass">
+                <option v-for="d in days" :key="d.id" :value="d.id">{{ dayLabel(d.date) }}</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div class="min-w-0">
+                <label :for="`${uid}-time`" :class="labelClass">Start time</label>
                 <input
-                  v-model="costEstimate"
-                  type="text"
-                  inputmode="decimal"
-                  placeholder="0"
-                  class="block min-h-11 w-full rounded-lg border border-sand-300 py-2 pl-8 pr-3 text-sm input-focus"
+                  :id="`${uid}-time`"
+                  ref="timeRef"
+                  v-model="form.time"
+                  type="time"
+                  :class="fieldClass"
                 />
               </div>
+              <div class="min-w-0">
+                <label :for="`${uid}-duration`" :class="labelClass">Minutes there</label>
+                <input
+                  :id="`${uid}-duration`"
+                  v-model.number="form.duration"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  step="1"
+                  :class="fieldClass"
+                  :aria-invalid="problem?.field === 'duration'"
+                  :aria-describedby="problem?.field === 'duration' ? `${uid}-problem` : undefined"
+                />
+                <p
+                  v-if="problem?.field === 'duration'"
+                  :id="`${uid}-problem`"
+                  class="mt-1 text-sm text-red-700"
+                >
+                  {{ problem.message }}
+                </p>
+              </div>
             </div>
-            <!-- The "Actual Cost" input is gone (#39). Actual spend is now
-                 derived from the expenses linked to an activity, and a second
-                 hand-typed number could only ever contradict it. `actualCost`
-                 is still round-tripped below so editing an activity does not
-                 quietly erase a value entered before this changed. -->
-          </div>
 
-          <div>
-            <label class="block text-sm font-medium text-sand-700">Notes</label>
-            <textarea
-              v-model="notes"
-              rows="2"
-              placeholder="Any notes about this activity..."
-              class="mt-1 block min-h-11 w-full rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus"
-            />
-          </div>
-
-          <!-- Opening hours (lazy-loaded from Google Maps) -->
-          <details v-if="resolvedOpeningHours.length" class="group">
-            <summary
-              class="flex cursor-pointer items-center gap-1 text-sm font-medium text-sand-700"
-            >
-              <Icon name="lucide:clock" class="h-3.5 w-3.5" />
-              Opening Hours
-              <span
-                v-if="resolvedPriceLevel != null && resolvedPriceLevel > 0"
-                class="ml-2 text-xs font-medium text-forest-600"
-              >
-                {{ formatPriceLevel(resolvedPriceLevel) }}
-              </span>
-              <Icon
-                name="lucide:chevron-down"
-                class="ml-auto h-3.5 w-3.5 transition group-open:rotate-180"
+            <div>
+              <label :for="`${uid}-notes`" :class="labelClass">Notes</label>
+              <textarea
+                :id="`${uid}-notes`"
+                v-model="form.notes"
+                rows="2"
+                placeholder="Booking number, what to order, who to meet"
+                :class="fieldClass"
               />
-            </summary>
-            <ul class="mt-2 space-y-0.5 text-sm text-sand-600">
-              <li v-for="(hour, i) in resolvedOpeningHours" :key="i">{{ hour }}</li>
-            </ul>
-          </details>
+            </div>
 
-          <div class="flex justify-end gap-3 pt-2">
+            <div>
+              <button
+                type="button"
+                class="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-sand-700 hover:bg-sand-50 focus-ring"
+                :aria-expanded="moreOpen"
+                :aria-controls="`${uid}-more`"
+                @click="moreOpen = !moreOpen"
+              >
+                <Icon
+                  name="lucide:chevron-right"
+                  class="h-4 w-4 transition"
+                  :class="moreOpen ? 'rotate-90' : ''"
+                />
+                More details
+              </button>
+              <div v-show="moreOpen" :id="`${uid}-more`" class="mt-2 space-y-4">
+                <div>
+                  <label :for="`${uid}-description`" :class="labelClass">Description</label>
+                  <textarea
+                    :id="`${uid}-description`"
+                    v-model="form.description"
+                    rows="3"
+                    :class="fieldClass"
+                  />
+                </div>
+                <!-- Actual spend comes from linked expenses (#39), so only the
+                     estimate is editable here. -->
+                <div>
+                  <label :for="`${uid}-cost`" :class="labelClass">
+                    Estimated cost ({{ currencyCodeResolved }})
+                  </label>
+                  <div class="relative">
+                    <span
+                      class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-sand-700"
+                    >
+                      {{ symbolText }}
+                    </span>
+                    <input
+                      :id="`${uid}-cost`"
+                      v-model="form.cost"
+                      type="text"
+                      inputmode="decimal"
+                      :class="fieldClass"
+                      :style="{ paddingLeft: `calc(${symbolText.length}ch + 1.25rem)` }"
+                      :aria-invalid="problem?.field === 'cost'"
+                      :aria-describedby="problem?.field === 'cost' ? `${uid}-problem` : undefined"
+                    />
+                  </div>
+                  <p
+                    v-if="problem?.field === 'cost'"
+                    :id="`${uid}-problem`"
+                    class="mt-1 text-sm text-red-700"
+                  >
+                    {{ problem.message }}
+                  </p>
+                </div>
+                <div v-if="openingHours.length">
+                  <p :class="labelClass">Opening hours</p>
+                  <ul class="mt-1 space-y-0.5 text-sm text-sand-600">
+                    <li v-for="hour in openingHours" :key="hour">{{ hour }}</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
+          >
             <button
               type="button"
-              class="inline-flex min-h-11 items-center rounded-lg border border-sand-300 px-4 text-sm font-medium text-sand-700 hover:bg-sand-50"
+              class="inline-flex min-h-11 items-center rounded-lg border border-sand-300 px-4 text-sm font-medium text-sand-700 hover:bg-sand-50 focus-ring"
               @click="emit('close')"
             >
               Cancel
@@ -224,10 +261,10 @@ function handleSave() {
             <button
               type="submit"
               :disabled="saving"
-              class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50"
+              class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50 focus-ring"
             >
               <Icon v-if="saving" name="lucide:loader" class="h-4 w-4 animate-spin" />
-              {{ saving ? "Saving..." : "Save" }}
+              {{ saving ? "Saving…" : "Save" }}
             </button>
           </div>
         </form>

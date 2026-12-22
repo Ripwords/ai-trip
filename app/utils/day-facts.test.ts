@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test"
 import { dayLabel, daySummary, monthLabel, overlapsPrevious } from "./day-facts"
 
-const stop = (id: string, suggestedTime: string | null, estimatedDurationMinutes: number | null) => ({
+const stop = (
+  id: string,
+  suggestedTime: string | null,
+  estimatedDurationMinutes: number | null,
+) => ({
   id,
   suggestedTime,
   estimatedDurationMinutes,

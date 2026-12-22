@@ -45,7 +45,7 @@ export default defineEventHandler(async (event) => {
 
     const stops = await tx.query.activities.findMany({
       where: inArray(activities.itineraryDayId, dayIds),
-      orderBy: [asc(activities.sortOrder), asc(activities.createdAt)],
+      orderBy: [asc(activities.sortOrder)],
     })
     const from = stops.filter((s) => s.itineraryDayId === fromDayId)
     if (!from.some((s) => s.id === activityId)) {

@@ -60,10 +60,17 @@ const props = defineProps<{
   readonly?: boolean
   participantsMap?: Record<string, Participant[]>
   members?: Member[]
+  /** Every day of the trip, so a stop can move to another one. */
+  days?: { id: string; date: string }[]
 }>()
+
+const otherDays = computed(() => props.days?.filter((d) => d.id !== props.day.id) ?? [])
 
 const emit = defineEmits<{
   editActivity: [activity: Activity]
+  editActivityTime: [activity: Activity]
+  moveActivity: [activity: Activity, toDayId: string]
+  shiftActivity: [activity: Activity, toIndex: number]
   deleteActivity: [activity: Activity]
   clickActivity: [activity: Activity]
   addActivity: [dayId: string]
@@ -250,7 +257,13 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
               :votes="voteMap[activity.id]"
               :comment-count="commentCounts[activity.id]"
               :comments-open="openCommentsId === activity.id"
+              :other-days="otherDays"
+              :is-first="index === 0"
+              :is-last="index === localActivities.length - 1"
               @vote="handleVote"
+              @edit-time="emit('editActivityTime', $event)"
+              @move="(stop, toDayId) => emit('moveActivity', stop, toDayId)"
+              @shift="(stop, by) => emit('shiftActivity', stop, index + by)"
               @show-comments="toggleComments"
               @edit="emit('editActivity', $event)"
               @delete="emit('deleteActivity', $event)"

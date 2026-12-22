@@ -106,7 +106,7 @@ const row = (id: string, day: string, sortOrder: number, time: string | null = n
 
 const { default: handler } =
   (await import("../api/trips/[id]/activities/[activityId]/move.post")) as unknown as {
-    default: Handler
+    default: Handler<{ fromDayId: string; fromIndex: number; toDayId: string }>
   }
 
 const move = (body: unknown, userId = EDITOR) =>

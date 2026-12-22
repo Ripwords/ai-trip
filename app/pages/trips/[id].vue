@@ -1577,42 +1577,130 @@ const isViewer = computed(() => tripRole.value === "viewer")
 
 const activeDayHasActivities = computed(() => (activeDay.value?.activities.length ?? 0) > 0)
 
-function handleEditActivity(activity: TripActivity) {
+const editingDayId = ref("")
+const editFocusTime = ref(false)
+
+function handleEditActivity(activity: TripActivity, focusTime = false) {
   editingActivity.value = activity
+  editingDayId.value = findDayForActivity(activity.id) ?? ""
+  editFocusTime.value = focusTime
   editModalOpen.value = true
 }
 
-async function handleSaveActivity(data: {
-  name: string
-  description: string | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
+async function handleSaveActivity(edit: {
+  changes: Partial<TripActivity>
+  toDayId: string | null
 }) {
-  if (!editingActivity.value) return
+  const activity = editingActivity.value
+  if (!activity) return
+  const fromDayId = editingDayId.value
 
   savingActivity.value = true
   try {
-    await $fetch(`/api/trips/${tripId}/activities/${editingActivity.value.id}`, {
-      method: "PUT",
-      body: data,
-    })
-    editModalOpen.value = false
-
-    // Recompute travel segments for the affected day
-    const affectedDayId = findDayForActivity(editingActivity.value.id)
-    editingActivity.value = null
-    if (affectedDayId) {
-      await recomputeSegments(affectedDayId)
+    if (Object.keys(edit.changes).length > 0) {
+      await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, {
+        method: "PUT",
+        body: edit.changes,
+      })
     }
-    await refresh()
   } catch (e: unknown) {
     console.error("Failed to update activity:", e)
-    toastError("Could not save your changes. Please try again.")
-  } finally {
     savingActivity.value = false
+    // The sheet stays open with everything they typed.
+    toastError("Could not save your changes. Please try again.")
+    return
+  }
+  editModalOpen.value = false
+  savingActivity.value = false
+
+  if (edit.toDayId) {
+    await handleMoveActivity({ ...activity, ...edit.changes }, edit.toDayId)
+    return
+  }
+  await refresh()
+  const stops = trip.value?.days.find((d) => d.id === fromDayId)?.activities ?? []
+  if ("suggestedTime" in edit.changes && timesOutOfOrder(stops)) {
+    toastWithAction("Saved. The day is now out of time order.", {
+      label: "Move it into place",
+      onClick: () => handleMoveIntoPlace(activity.id, fromDayId),
+    })
+  } else {
+    toastSuccess("Saved.")
+  }
+}
+
+/** Without an index the server slots the stop in by its time. */
+function moveStop(activityId: string, itineraryDayId: string, index?: number) {
+  return $fetch<{ fromDayId: string; fromIndex: number; toDayId: string }>(
+    `/api/trips/${tripId}/activities/${activityId}/move`,
+    { method: "POST", body: { itineraryDayId, index } },
+  )
+}
+
+function dayName(dayId: string): string {
+  const day = sortedDays.value.find((d) => d.id === dayId)
+  return day ? dayLabel(day.date) : "that day"
+}
+
+async function handleMoveActivity(activity: TripActivity, toDayId: string) {
+  const fromDayId = findDayForActivity(activity.id)
+  if (!fromDayId) return
+  editDay(fromDayId, (day) => ({
+    activities: day.activities.filter((a) => a.id !== activity.id),
+  }))
+  try {
+    const moved = await moveStop(activity.id, toDayId)
+    await refresh()
+    toastWithAction(`Moved ${activity.name} to ${dayName(toDayId)}.`, {
+      label: "Undo",
+      onClick: () => undoMove(activity, moved.fromDayId, moved.fromIndex),
+    })
+  } catch (e: unknown) {
+    await refresh()
+    toastError(`Could not move ${activity.name}. ${moveProblem(e)}`)
+  }
+}
+
+function moveProblem(e: unknown): string {
+  const status = (e as { statusCode?: number } | null)?.statusCode
+  if (status === 400) return "That day already has 30 stops, which is the most a day can hold."
+  if (status === 404 || status === 409) return "Someone else just moved or deleted it."
+  return "It's still where it was. Please try again."
+}
+
+async function undoMove(activity: TripActivity, dayId: string, index: number) {
+  try {
+    await moveStop(activity.id, dayId, index)
+    toastSuccess(`${activity.name} is back on ${dayName(dayId)}.`)
+  } catch (e: unknown) {
+    toastError(`Could not move ${activity.name} back. ${moveProblem(e)}`)
+  }
+  await refresh()
+}
+
+async function handleMoveIntoPlace(activityId: string, dayId: string) {
+  try {
+    await moveStop(activityId, dayId)
+  } catch (e: unknown) {
+    toastError(`Could not move it. ${moveProblem(e)}`)
+  }
+  await refresh()
+}
+
+async function handleShiftActivity(activity: TripActivity, dayId: string, toIndex: number) {
+  editDay(dayId, (day) => ({
+    activities: day.activities.filter((a) => a.id !== activity.id).toSpliced(toIndex, 0, activity),
+  }))
+  await nextTick()
+  // Moving the card drops focus; keep it so the stop can be moved again.
+  document.querySelector<HTMLElement>(`#activity-${activity.id} [aria-haspopup="menu"]`)?.focus()
+  try {
+    await moveStop(activity.id, dayId, toIndex)
+    const stops = trip.value?.days.find((d) => d.id === dayId)?.activities ?? []
+    await handleReordered(dayId, timesOutOfOrder(stops))
+  } catch (e: unknown) {
+    await refresh()
+    toastError(`Could not move ${activity.name}. ${moveProblem(e)}`)
   }
 }
 
@@ -1642,6 +1730,12 @@ function handleDeleteActivity(activity: TripActivity) {
 
 function handleActivityClick(activity: TripActivity) {
   highlightedActivityId.value = activity.id
+  // Below lg the map is not beside the list, so a tap there would seem to do nothing.
+  const mapBesideList = window.matchMedia("(min-width: 1024px)").matches
+  if (!mapBesideList && !isViewer.value && !aiMutating.value) {
+    handleEditActivity(activity)
+    return
+  }
   if (tripMapRef.value && activity.lat && activity.lng) {
     tripMapRef.value.centerOnActivity(activity)
   }
@@ -1791,16 +1885,6 @@ function findDayForActivity(activityId: string): string | null {
     }
   }
   return null
-}
-
-async function recomputeSegments(dayId: string) {
-  try {
-    await $fetch(`/api/trips/${tripId}/days/${dayId}/segments`, {
-      method: "POST",
-    })
-  } catch (e: unknown) {
-    console.error("Failed to recompute segments:", e)
-  }
 }
 </script>
 
@@ -2345,7 +2429,13 @@ async function recomputeSegments(dayId: string) {
                     :readonly="isViewer || aiMutating"
                     :participants-map="participantsMap ?? undefined"
                     :members="tripMembers?.filter((m) => m.status === 'active')"
-                    @edit-activity="handleEditActivity"
+                    :days="sortedDays"
+                    @edit-activity="handleEditActivity($event)"
+                    @edit-activity-time="handleEditActivity($event, true)"
+                    @move-activity="handleMoveActivity"
+                    @shift-activity="
+                      (stop, toIndex) => handleShiftActivity(stop, activeDay!.id, toIndex)
+                    "
                     @delete-activity="handleDeleteActivity"
                     @click-activity="handleActivityClick"
                     @add-activity="handleAddActivity"
@@ -2550,6 +2640,9 @@ async function recomputeSegments(dayId: string) {
       :activity="editingActivity"
       :open="editModalOpen"
       :currency-code="trip?.currencyCode ?? 'USD'"
+      :day-id="editingDayId"
+      :days="sortedDays"
+      :focus-time="editFocusTime"
       :saving="savingActivity"
       @save="handleSaveActivity"
       @close="editModalOpen = false"
