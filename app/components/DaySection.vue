@@ -192,34 +192,6 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
   if (!to || from.lat == null || from.lng == null || to.lat == null || to.lng == null) return null
   return getGoogleMapsDirectionsUrl([from, to], "transit")
 }
-
-/**
- * Returns true if this activity's time is earlier than the previous activity's
- * end time (start + duration), indicating an out-of-order schedule.
- */
-function isOutOfOrder(index: number): boolean {
-  if (index === 0) return false
-  const prev = localActivities.value[index - 1]
-  const curr = localActivities.value[index]
-  if (!prev || !curr) return false
-  if (!prev.suggestedTime || !curr.suggestedTime) return false
-
-  const prevMinutes = timeToMinutes(prev.suggestedTime)
-  const currMinutes = timeToMinutes(curr.suggestedTime)
-  if (prevMinutes === null || currMinutes === null) return false
-
-  // Compare current start vs previous start (+ duration if available)
-  const segment = getSegmentForActivity(prev.id)
-  const travelMinutes = segment?.durationSeconds ? Math.ceil(segment.durationSeconds / 60) : 0
-  const prevEnd = prevMinutes + (prev.estimatedDurationMinutes ?? 0) + travelMinutes
-  return currMinutes < prevEnd
-}
-
-function timeToMinutes(time: string): number | null {
-  const match = time.match(/^(\d{1,2}):(\d{2})/)
-  if (!match) return null
-  return parseInt(match[1]!) * 60 + parseInt(match[2]!)
-}
 </script>
 
 <template>
@@ -258,11 +230,11 @@ function timeToMinutes(time: string): number | null {
         <div v-for="(activity, index) in localActivities" :key="activity.id">
           <!-- Time conflict warning -->
           <div
-            v-if="isOutOfOrder(index)"
+            v-if="overlapsPrevious(localActivities, index, travelSegments)"
             class="mb-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800"
           >
             <Icon name="lucide:alert-triangle" class="h-3.5 w-3.5 shrink-0" />
-            <span>Schedule conflict: activities overlap in time</span>
+            <span>Starts before the stop above has finished, travel included</span>
           </div>
 
           <div :id="`activity-${activity.id}`">
