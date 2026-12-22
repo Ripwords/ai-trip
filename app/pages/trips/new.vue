@@ -2,6 +2,13 @@
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
 
 import { defaultTripCurrency } from "#shared/utils/countries"
+import {
+  firstMissing,
+  PARTY_SIZE_MAX,
+  PARTY_SIZE_MIN,
+  parsePartySize,
+  type NewTripProblem,
+} from "~/utils/new-trip"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({
@@ -23,7 +30,6 @@ const defaultEnd = new Date(defaultStart)
 defaultEnd.setDate(defaultEnd.getDate() + 6)
 
 const countryCode = ref<string | null>(null)
-const showNameInput = ref(false)
 const name = ref("")
 const startDate = ref(toIsoDate(defaultStart))
 const endDate = ref(toIsoDate(defaultEnd))
@@ -32,8 +38,6 @@ const pace = ref("")
 // Blank on purpose — an unset party size falls back to the trip's member count
 // and then to the AI naming whatever it assumed, which beats prefilling "2" and
 // having every traveler silently accept a number they never chose.
-// v-model on a type="number" input hands back a number once the field parses,
-// and "" when it is empty, so this holds either.
 const partySize = ref<string | number>("")
 const currencyCode = ref("USD")
 const userTouchedCurrency = ref(false)
@@ -43,19 +47,14 @@ const loading = ref(false)
 
 // Keep endDate ≥ startDate: if the user moves startDate past endDate, snap
 // endDate forward to match. The reverse (endDate < startDate via direct edit)
-// is caught by the submit-time check below.
-watch(startDate, (next, prev) => {
+// is caught when the form is sent.
+watch(startDate, (next) => {
   if (next && endDate.value && next > endDate.value) {
     endDate.value = next
   } else if (next && !endDate.value) {
     endDate.value = next
   }
-  void prev
 })
-
-const rangeValid = computed(
-  () => !!startDate.value && !!endDate.value && endDate.value >= startDate.value,
-)
 
 // The picker list plus the country's own currency when that is one the API
 // accepts but the picker does not list (CHF on a Swiss trip, say). Anything
@@ -97,39 +96,32 @@ function toggleStyle(style: string) {
   else travelStyle.value.push(style)
 }
 
-// `null` covers both "left blank" and "typed something that isn't a headcount".
-// The bounds mirror PARTY_SIZE_MIN/MAX in server/lib/party-size.ts — the server
-// rejects anything outside them, so catch it here rather than on submit.
-const PARTY_SIZE_MIN = 1
-const PARTY_SIZE_MAX = 50
-const partySizeRaw = computed(() => String(partySize.value).trim())
-const parsedPartySize = computed(() => {
-  const raw = partySizeRaw.value
-  if (!raw) return null
-  const n = Number(raw)
-  if (!Number.isInteger(n) || n < PARTY_SIZE_MIN || n > PARTY_SIZE_MAX) return null
-  return n
-})
-const partySizeValid = computed(() => !partySizeRaw.value || parsedPartySize.value !== null)
+const showPreferences = ref(false)
+const preferencesId = useId()
 
-const canSubmit = computed(
-  () => !!countryCode.value && rangeValid.value && partySizeValid.value && !loading.value,
+const attempted = ref(false)
+const problem = computed(() =>
+  attempted.value
+    ? firstMissing({
+        countryCode: countryCode.value,
+        startDate: startDate.value,
+        endDate: endDate.value,
+        partySize: partySize.value,
+      })
+    : null,
 )
+const errorIdFor = (field: NewTripProblem["field"]) =>
+  problem.value?.field === field ? `${field}-error` : undefined
 
 async function handleCreate() {
-  // Enter in a field submits even while the button is disabled.
   if (loading.value) return
   error.value = ""
-  if (!countryCode.value) {
-    error.value = "Please pick a country"
-    return
-  }
-  if (!rangeValid.value) {
-    error.value = "End date must be on or after start date"
-    return
-  }
-  if (!partySizeValid.value) {
-    error.value = `Travellers must be a whole number between ${PARTY_SIZE_MIN} and ${PARTY_SIZE_MAX}, or left blank`
+  attempted.value = true
+  if (problem.value) {
+    const { field } = problem.value
+    if (field === "partySize") showPreferences.value = true
+    await nextTick()
+    document.getElementById(field)?.focus()
     return
   }
   loading.value = true
@@ -146,7 +138,7 @@ async function handleCreate() {
         preferences: {
           budget: budget.value || undefined,
           pace: pace.value || undefined,
-          partySize: parsedPartySize.value ?? undefined,
+          partySize: parsePartySize(partySize.value) ?? undefined,
           travelStyle: travelStyle.value.length ? travelStyle.value : undefined,
         },
       },
@@ -157,7 +149,10 @@ async function handleCreate() {
     await navigateTo(`/trips/${trip!.id}`, { replace: true })
   } catch (e: unknown) {
     const err = e as { data?: { message?: string }; message?: string }
-    error.value = humanMessage(err.data?.message ?? err.message, "Failed to create trip")
+    error.value = humanMessage(
+      err.data?.message ?? err.message,
+      "Could not create the trip. Please try again.",
+    )
     loading.value = false
   }
 }
@@ -165,25 +160,98 @@ async function handleCreate() {
 
 <template>
   <div class="mx-auto max-w-lg rounded-2xl bg-white p-5 shadow-lg sm:p-8">
-    <h1 class="font-display text-2xl text-sand-900">Plan a New Trip</h1>
+    <h1 class="font-display text-2xl text-sand-900">Plan a new trip</h1>
 
-    <form class="mt-8 space-y-5" @submit.prevent="handleCreate">
+    <form class="mt-8 space-y-5" novalidate @submit.prevent="handleCreate">
       <div>
         <label for="country" class="block text-sm font-medium text-sand-700"> Destination </label>
         <div class="mt-1.5">
-          <CountryCombobox id="country" v-model="countryCode" placeholder="Pick a country" />
+          <CountryCombobox
+            id="country"
+            v-model="countryCode"
+            :error-id="errorIdFor('country')"
+            placeholder="Pick a country"
+          />
         </div>
 
-        <div v-if="!showNameInput" class="mt-2">
-          <button
-            type="button"
-            class="inline-flex min-h-11 items-center text-sm font-medium text-terra-600 hover:text-terra-700 focus-ring"
-            @click="showNameInput = true"
+        <p
+          v-if="errorIdFor('country')"
+          id="country-error"
+          role="alert"
+          class="mt-1.5 text-sm text-red-700"
+        >
+          {{ problem?.message }}
+        </p>
+      </div>
+
+      <div class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
+        <div>
+          <label for="startDate" class="block text-sm font-medium text-sand-700">
+            Start date
+          </label>
+          <input
+            id="startDate"
+            v-model="startDate"
+            type="date"
+            required
+            :aria-invalid="!!errorIdFor('startDate')"
+            :aria-describedby="errorIdFor('startDate')"
+            class="form-input"
+          />
+          <p
+            v-if="errorIdFor('startDate')"
+            id="startDate-error"
+            role="alert"
+            class="mt-1.5 text-sm text-red-700"
           >
-            + Add a custom name
-          </button>
+            {{ problem?.message }}
+          </p>
         </div>
-        <div v-else class="mt-2">
+        <div>
+          <label for="endDate" class="block text-sm font-medium text-sand-700"> End date </label>
+          <input
+            id="endDate"
+            v-model="endDate"
+            type="date"
+            required
+            :min="startDate || undefined"
+            :aria-invalid="!!errorIdFor('endDate')"
+            :aria-describedby="errorIdFor('endDate')"
+            class="form-input"
+          />
+          <p
+            v-if="errorIdFor('endDate')"
+            id="endDate-error"
+            role="alert"
+            class="mt-1.5 text-sm text-red-700"
+          >
+            {{ problem?.message }}
+          </p>
+        </div>
+      </div>
+
+      <div class="border-t border-sand-200 pt-2">
+        <button
+          type="button"
+          class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left text-sm font-medium text-sand-800 focus-ring"
+          :aria-expanded="showPreferences"
+          :aria-controls="preferencesId"
+          @click="showPreferences = !showPreferences"
+        >
+          Preferences (optional)
+          <Icon
+            name="lucide:chevron-down"
+            class="h-4 w-4 shrink-0 text-sand-500 transition-transform"
+            :class="{ 'rotate-180': showPreferences }"
+          />
+        </button>
+        <p v-if="!showPreferences" class="text-sm text-sand-600">
+          Name, budget, pace, travellers and style. You can set these later too.
+        </p>
+      </div>
+
+      <div v-show="showPreferences" :id="preferencesId" class="space-y-5">
+        <div>
           <label for="tripName" class="block text-sm font-medium text-sand-700">Trip name</label>
           <input
             id="tripName"
@@ -194,107 +262,92 @@ async function handleCreate() {
             class="form-input"
           />
         </div>
-      </div>
 
-      <div class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
-        <div>
-          <label for="startDate" class="block text-sm font-medium text-sand-700">
-            Start date
-          </label>
-          <input id="startDate" v-model="startDate" type="date" required class="form-input" />
+        <div class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
+          <div>
+            <label for="budget" class="block text-sm font-medium text-sand-700"> Budget </label>
+            <select id="budget" v-model="budget" class="form-input">
+              <option value="">Any</option>
+              <option value="budget">Budget</option>
+              <option value="moderate">Moderate</option>
+              <option value="luxury">Luxury</option>
+            </select>
+          </div>
+          <div>
+            <label for="pace" class="block text-sm font-medium text-sand-700"> Pace </label>
+            <select id="pace" v-model="pace" class="form-input">
+              <option value="">Any</option>
+              <option value="relaxed">Relaxed</option>
+              <option value="moderate">Moderate</option>
+              <option value="packed">Packed</option>
+            </select>
+          </div>
         </div>
+
+        <!-- Travellers -->
         <div>
-          <label for="endDate" class="block text-sm font-medium text-sand-700"> End date </label>
+          <label for="partySize" class="block text-sm font-medium text-sand-700">
+            Travellers
+          </label>
           <input
-            id="endDate"
-            v-model="endDate"
-            type="date"
-            required
-            :min="startDate || undefined"
+            id="partySize"
+            v-model="partySize"
+            type="number"
+            inputmode="numeric"
+            :min="PARTY_SIZE_MIN"
+            :max="PARTY_SIZE_MAX"
+            step="1"
+            placeholder="Leave blank and we'll work it out"
             class="form-input"
+            :aria-invalid="!!errorIdFor('partySize')"
+            :aria-describedby="errorIdFor('partySize') ?? 'partySizeHelp'"
           />
-          <p v-if="!rangeValid && startDate && endDate" class="mt-1 text-xs text-red-700">
-            End date must be on or after start date.
+          <p
+            v-if="errorIdFor('partySize')"
+            id="partySize-error"
+            role="alert"
+            class="mt-1.5 text-sm text-red-700"
+          >
+            {{ problem?.message }}
+          </p>
+          <p v-else id="partySizeHelp" class="mt-1.5 text-sm text-sand-600">
+            Used to size costs, rooms and bookings.
           </p>
         </div>
-      </div>
 
-      <div class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
+        <!-- Currency -->
         <div>
-          <label for="budget" class="block text-sm font-medium text-sand-700"> Budget </label>
-          <select id="budget" v-model="budget" class="form-input">
-            <option value="">Any</option>
-            <option value="budget">Budget</option>
-            <option value="moderate">Moderate</option>
-            <option value="luxury">Luxury</option>
-          </select>
-        </div>
-        <div>
-          <label for="pace" class="block text-sm font-medium text-sand-700"> Pace </label>
-          <select id="pace" v-model="pace" class="form-input">
-            <option value="">Any</option>
-            <option value="relaxed">Relaxed</option>
-            <option value="moderate">Moderate</option>
-            <option value="packed">Packed</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Travellers -->
-      <div>
-        <label for="partySize" class="block text-sm font-medium text-sand-700">
-          Travellers
-          <span class="font-normal text-sand-500">(optional)</span>
-        </label>
-        <input
-          id="partySize"
-          v-model="partySize"
-          type="number"
-          inputmode="numeric"
-          :min="PARTY_SIZE_MIN"
-          :max="PARTY_SIZE_MAX"
-          step="1"
-          placeholder="Leave blank and we'll work it out"
-          class="form-input"
-          aria-describedby="partySizeHelp"
-        />
-        <p v-if="!partySizeValid" class="mt-1 text-xs text-red-700">
-          Enter a whole number between {{ PARTY_SIZE_MIN }} and {{ PARTY_SIZE_MAX }}, or leave it
-          blank.
-        </p>
-        <p v-else id="partySizeHelp" class="mt-1 text-xs text-sand-500">
-          How many people are going. Used to size costs, rooms and bookings — if you leave it blank
-          we'll count the people you invite, and otherwise the AI will say what it assumed.
-        </p>
-      </div>
-
-      <!-- Currency -->
-      <div>
-        <label for="currency" class="block text-sm font-medium text-sand-700">Currency</label>
-        <select id="currency" v-model="currencyCode" class="form-input" @change="onCurrencyChange">
-          <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.label }}</option>
-        </select>
-      </div>
-
-      <!-- Travel style -->
-      <div>
-        <label class="block text-sm font-medium text-sand-700">Travel Style</label>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <button
-            v-for="style in travelStyleOptions"
-            :key="style"
-            type="button"
-            :aria-pressed="travelStyle.includes(style)"
-            class="inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium capitalize transition focus-ring"
-            :class="
-              travelStyle.includes(style)
-                ? 'border-terra-400 bg-terra-50 text-terra-700'
-                : 'border-sand-200 bg-sand-50 text-sand-600 hover:border-sand-300'
-            "
-            @click="toggleStyle(style)"
+          <label for="currency" class="block text-sm font-medium text-sand-700">Currency</label>
+          <select
+            id="currency"
+            v-model="currencyCode"
+            class="form-input"
+            @change="onCurrencyChange"
           >
-            {{ style }}
-          </button>
+            <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.label }}</option>
+          </select>
+        </div>
+
+        <!-- Travel style -->
+        <div>
+          <p id="styleLabel" class="text-sm font-medium text-sand-700">Travel style</p>
+          <div role="group" aria-labelledby="styleLabel" class="mt-2 flex flex-wrap gap-2">
+            <button
+              v-for="style in travelStyleOptions"
+              :key="style"
+              type="button"
+              :aria-pressed="travelStyle.includes(style)"
+              class="inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm font-medium capitalize transition focus-ring"
+              :class="
+                travelStyle.includes(style)
+                  ? 'border-terra-400 bg-terra-50 text-terra-700'
+                  : 'border-sand-200 bg-sand-50 text-sand-600 hover:border-sand-300'
+              "
+              @click="toggleStyle(style)"
+            >
+              {{ style }}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -304,12 +357,12 @@ async function handleCreate() {
 
       <button
         type="submit"
-        :disabled="!canSubmit"
+        :disabled="loading"
         :aria-busy="loading"
         class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-cta-hover focus-ring disabled:opacity-50"
       >
         <Icon v-if="loading" name="lucide:loader" class="h-4 w-4 animate-spin" />
-        {{ loading ? "Creating..." : "Create Trip" }}
+        {{ loading ? "Creating trip" : "Create trip" }}
       </button>
     </form>
   </div>
@@ -323,7 +376,7 @@ async function handleCreate() {
   padding: 0.625rem 0.875rem;
   border: 1px solid var(--color-sand-300);
   border-radius: 0.75rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
   line-height: 1.5;
   color: var(--color-sand-900);
   background-color: var(--color-sand-50);
@@ -338,6 +391,10 @@ async function handleCreate() {
   border-color: var(--color-terra-400);
   box-shadow: 0 0 0 3px rgba(195, 72, 0, 0.15);
   outline: none;
+}
+
+.form-input[aria-invalid="true"] {
+  border-color: var(--color-red-600);
 }
 
 /* Select arrow */

@@ -48,4 +48,10 @@ describe("humanMessage", () => {
       "Couldn't accept the invite.",
     )
   })
+
+  it("replaces the bare status text an unhandled failure sends", () => {
+    for (const raw of ["Server Error", "Internal Server Error", "Bad Request", "fetch failed"]) {
+      assert.equal(humanMessage(raw, "Try again."), "Try again.")
+    }
+  })
 })
