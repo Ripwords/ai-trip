@@ -6,6 +6,11 @@ const { card } = defineProps<{ card: TodayCard }>()
 const note = computed(() =>
   card.note === "none-planned" ? "Nothing planned today" : "Nothing else planned today",
 )
+
+/** A trip page reopens its last tab, which may not be the plan. */
+function openOnPlan() {
+  sessionStorage.setItem(`trip-${card.tripId}-tab`, "itinerary")
+}
 </script>
 
 <template>
@@ -35,6 +40,7 @@ const note = computed(() =>
       look="primary"
       icon="lucide:calendar-days"
       :to="`/trips/${card.tripId}`"
+      @click="openOnPlan"
       class="w-full shrink-0 sm:w-auto"
     >
       Open today

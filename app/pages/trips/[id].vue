@@ -38,6 +38,7 @@ const {
 useKeepLastLoaded(loadedTrip, loadError, () =>
   toastError("Couldn't get the latest version of this trip. Reload the page to try again."),
 )
+const tripGone = computed(() => [403, 404].includes(loadError.value?.statusCode ?? 0))
 
 const {
   heldIds,
@@ -91,10 +92,11 @@ const expenseQuery = ref<ExpenseListParams>({
   limit: String(EXPENSE_PAGE_SIZE_DEFAULT),
 })
 
-const { data: expensePage, refresh: refreshExpensesList } = useLazyFetch(
-  `/api/trips/${tripId}/expenses`,
-  { query: expenseQuery },
-)
+const {
+  data: expensePage,
+  error: expensesError,
+  refresh: refreshExpensesList,
+} = useLazyFetch(`/api/trips/${tripId}/expenses`, { query: expenseQuery })
 
 /** Pages fetched by "Load more"; the first page lives in `expensePage`. */
 type LoadedExpense = NonNullable<typeof expensePage.value>["items"][number]
@@ -163,7 +165,11 @@ async function exportExpensesCsv() {
  * Three components used to each add up their own version of this in the
  * browser and disagree; they now all render these numbers.
  */
-const { data: expenseSummary, refresh: refreshExpenseSummary } = useLazyFetch<TripExpenseSummary>(
+const {
+  data: expenseSummary,
+  error: summaryError,
+  refresh: refreshExpenseSummary,
+} = useLazyFetch<TripExpenseSummary>(
   `/api/trips/${tripId}/expenses/summary`,
   // "Today" has to come from the viewer's own calendar. The server used to
   // derive it from `new Date().toISOString()`, which is UTC, so burn rate and
@@ -171,12 +177,28 @@ const { data: expenseSummary, refresh: refreshExpenseSummary } = useLazyFetch<Tr
   { query: { today: todayCalendarDate() } },
 )
 
+useKeepLastLoaded(expenseSummary, summaryError, () =>
+  toastError("Couldn't update the totals. Reload the page to try again."),
+)
+const expensesFailed = computed(
+  () =>
+    (!!expensesError.value && !expensePage.value) ||
+    (!!summaryError.value && !expenseSummary.value),
+)
+
 /** The list and the summary are two views of the same data; refresh together. */
 async function refreshExpenses() {
   await Promise.all([refreshExpensesList(), refreshExpenseSummary()])
 }
 
-const { data: tripFlights, refresh: refreshFlights } = useLazyFetch(`/api/trips/${tripId}/flights`)
+const {
+  data: tripFlights,
+  error: flightsError,
+  refresh: refreshFlights,
+} = useLazyFetch(`/api/trips/${tripId}/flights`)
+useKeepLastLoaded(tripFlights, flightsError, () =>
+  toastError("Couldn't refresh the flights. Reload the page to try again."),
+)
 
 /** The viewer's calendar day; hydration-safe (`useCalendarToday`). */
 const todayDate = useCalendarToday()
@@ -2169,10 +2191,14 @@ function findDayForActivity(activityId: string): string | null {
          text and the result of any save still running in it. -->
     <SkeletonTripDetail v-if="!trip && status === 'pending'" />
 
-    <!-- Not found -->
-    <div v-else-if="!trip" class="py-24 text-center">
-      <p class="text-sand-600">Trip not found.</p>
-      <AppButton to="/dashboard" class="mt-4">Back to my trips</AppButton>
+    <div v-else-if="!trip" role="alert" class="py-24 text-center">
+      <p class="text-sand-700">
+        {{ tripGone ? "Trip not found." : "Couldn't load this trip." }}
+      </p>
+      <div class="mt-4 flex flex-wrap justify-center gap-2">
+        <AppButton v-if="!tripGone" look="primary" @click="refresh()">Try again</AppButton>
+        <AppButton to="/dashboard">Back to my trips</AppButton>
+      </div>
     </div>
 
     <!-- Trip detail -->
@@ -2348,6 +2374,14 @@ function findDayForActivity(activityId: string): string | null {
       <!-- Itinerary tab -->
       <!-- Overview tab -->
       <div v-if="activeTab === 'overview'" class="mt-6">
+        <div
+          v-if="expensesFailed"
+          role="alert"
+          class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-5"
+        >
+          <p class="min-w-0 text-sm text-sand-700">Couldn't load this trip's expenses.</p>
+          <AppButton @click="refreshExpenses()">Try again</AppButton>
+        </div>
         <TripOverview
           :trip="trip"
           :trip-id="tripId"
@@ -2582,7 +2616,19 @@ function findDayForActivity(activityId: string): string | null {
 
       <!-- Expenses tab -->
       <div v-else-if="activeTab === 'expenses'" class="mt-8 max-w-3xl">
+        <div
+          v-if="expensesFailed"
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-5"
+        >
+          <p class="min-w-0 text-sm text-sand-700">Couldn't load this trip's expenses.</p>
+          <AppButton @click="refreshExpenses()">Try again</AppButton>
+        </div>
+        <div v-else-if="!expenseSummary" role="status" aria-label="Loading expenses">
+          <Skeleton variant="block" height="160px" rounded="16px" />
+        </div>
         <ExpenseTracker
+          v-else
           :trip-id="tripId"
           :trip-name="trip.destination"
           :budget="trip.budget ?? null"
@@ -2635,7 +2681,16 @@ function findDayForActivity(activityId: string): string | null {
         <!-- Add flight form (auto-links to this trip) -->
         <AddFlightForm :trip-id="tripId" @added="refreshFlights" />
 
-        <div v-if="flightListItems.length" class="space-y-3">
+        <div
+          v-if="flightsError && !tripFlights"
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sand-200 bg-white p-5"
+        >
+          <p class="min-w-0 text-sm text-sand-700">Couldn't load this trip's flights.</p>
+          <AppButton @click="refreshFlights()">Try again</AppButton>
+        </div>
+        <SkeletonFlights v-else-if="!tripFlights" />
+        <div v-else-if="flightListItems.length" class="space-y-3">
           <template v-for="(item, idx) in flightListItems" :key="idx">
             <FlightCard
               v-if="item.type === 'flight'"

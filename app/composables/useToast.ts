@@ -27,6 +27,7 @@ let nextId = 0
 
 export function useToast() {
   function dismiss(id: number) {
+    if (held.has(id)) actionOf(id)?.onResume?.()
     const i = toasts.value.findIndex((t) => t.id === id)
     if (i !== -1) toasts.value.splice(i, 1)
     timers.get(id)?.cancel()

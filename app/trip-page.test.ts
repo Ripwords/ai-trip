@@ -76,3 +76,29 @@ describe("the trip header's menus", () => {
     assert.equal(page.match(/Back to my trips/g)?.length, 2)
   })
 })
+
+describe("a trip page that can't load something", () => {
+  const today = read("./components/TodayCard.vue")
+
+  it("only says a trip is not found when the server said so", () => {
+    assert.match(page, /tripGone \? "Trip not found\." : "Couldn't load this trip\."/)
+    assert.match(page, /v-if="!tripGone"[\s\S]{0,120}@click="refresh\(\)"/)
+  })
+
+  it("does not call failed flights or expenses empty", () => {
+    assert.match(page, /v-if="flightsError && !tripFlights"/)
+    assert.match(page, /v-if="expensesFailed"/)
+    assert.match(page, /Couldn't load this trip's flights\./)
+    assert.match(page, /Couldn't load this trip's expenses\./)
+  })
+
+  it("keeps the last flights and totals when a refresh fails", () => {
+    assert.match(page, /useKeepLastLoaded\(tripFlights, flightsError/)
+    assert.match(page, /useKeepLastLoaded\(expenseSummary, summaryError/)
+  })
+
+  it("opens on the plan from Open today, whatever tab was open last", () => {
+    assert.match(today, /sessionStorage\.setItem\(`trip-\$\{card\.tripId\}-tab`, "itinerary"\)/)
+    assert.match(today, /@click="openOnPlan"/)
+  })
+})

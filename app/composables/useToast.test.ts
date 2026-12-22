@@ -10,6 +10,26 @@ beforeEach(() => {
 })
 
 describe("messages", () => {
+  test("closing a message that was being read lets its delete go ahead", () => {
+    const calls: string[] = []
+    const id = toast.withAction("Deleted.", {
+      label: "Undo",
+      onClick: () => {},
+      onPause: () => calls.push("held"),
+      onResume: () => calls.push("released"),
+    })
+    toast.pause(id)
+    toast.dismiss(id)
+    expect(calls).toEqual(["held", "released"])
+  })
+
+  test("closing a message nobody was reading leaves its clock alone", () => {
+    const calls: string[] = []
+    const onResume = () => calls.push("released")
+    toast.dismiss(toast.withAction("Deleted.", { label: "Undo", onClick: () => {}, onResume }))
+    expect(calls).toEqual([])
+  })
+
   test("a message stays while it is being read, then leaves", async () => {
     const id = toast.notify("Saved.", "info", 40)
     toast.pause(id)
