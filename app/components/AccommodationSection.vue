@@ -161,22 +161,31 @@ async function change(steps: { dayIds: string[]; fields: StayFields }[], done: s
   )
   isSaving.value = true
   problem.value = ""
-  try {
-    for (const step of work) await putStay(step.dayIds, step.fields)
+  const result = await runStaySteps(
+    work,
+    (step) => putStay(step.dayIds, step.fields),
+    () => putBack(before),
+  )
+  isSaving.value = false
+  emit("updated")
+  if (result === "saved") {
     await close()
     withAction(done, { label: "Undo", onClick: () => undo(before) })
-  } catch (e: unknown) {
-    console.error("Failed to change the stay:", e)
-    problem.value = "That didn't save. Check your connection and try again."
-  } finally {
-    isSaving.value = false
-    emit("updated")
+    return
   }
+  problem.value =
+    result === "partial"
+      ? "Only part of that saved. Check which nights have a stay, then try again."
+      : "That didn't save. Check your connection and try again."
+}
+
+async function putBack(before: ReturnType<typeof stayGroups>) {
+  for (const { dayIds, ...fields } of before) await putStay(dayIds, fields)
 }
 
 async function undo(before: ReturnType<typeof stayGroups>) {
   try {
-    for (const { dayIds, ...fields } of before) await putStay(dayIds, fields)
+    await putBack(before)
   } catch (e: unknown) {
     console.error("Failed to undo the stay change:", e)
     toastError("Couldn't put the stay back. Set it again from the day.")

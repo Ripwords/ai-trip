@@ -59,9 +59,17 @@ const uid = useId()
 const dialogRef = ref<HTMLElement | null>(null)
 const searchRef = ref<HTMLInputElement | null>(null)
 
+let ownAsOpened = ""
+const ownAsTyped = () => JSON.stringify([own.value, ownType.value])
+const { asking, tryClose, keep, discard } = useCloseGuard({
+  isDirty: () => writingOwn.value && ownAsTyped() !== ownAsOpened,
+  isSaving: () => ownSaving.value,
+  close: () => emit("close"),
+})
+
 useModalA11y(dialogRef, {
   isOpen: () => props.open,
-  onClose: () => emit("close"),
+  onClose: () => tryClose("escape"),
 })
 useBodyScrollLock(() => props.open)
 
@@ -84,6 +92,7 @@ watch(
     writingOwn.value = false
     own.value = { ...BLANK }
     ownType.value = "attraction"
+    asking.value = false
     await nextTick()
     searchRef.value?.focus()
   },
@@ -164,6 +173,7 @@ function savePlace(place: PlaceResult) {
 
 async function openOwn() {
   own.value = { ...BLANK, name: typed.value }
+  ownAsOpened = ownAsTyped()
   problem.value = null
   ownFailure.value = ""
   lastAdded.value = ""
@@ -225,7 +235,7 @@ const mainButton =
       v-if="open"
       class="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
     >
-      <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
+      <div class="fixed inset-0 bg-black/40" @mousedown.prevent @click="tryClose('backdrop')" />
       <!-- A fixed height, so the search field stays put as results come and go. -->
       <div
         ref="dialogRef"
@@ -436,7 +446,9 @@ const mainButton =
             <p v-if="ownFailure" role="alert" class="text-sm text-red-700">{{ ownFailure }}</p>
           </div>
 
+          <UnsavedBar v-if="asking" @keep="keep" @discard="discard" />
           <div
+            v-else
             class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
           >
             <button type="button" :class="quietButton" @click="backToSearch">Back to search</button>

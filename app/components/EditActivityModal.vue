@@ -46,9 +46,15 @@ const dialogRef = ref<HTMLElement | null>(null)
 const titleRef = ref<HTMLElement | null>(null)
 const timeRef = ref<HTMLInputElement | null>(null)
 
+const { asking, tryClose, keep, discard } = useCloseGuard({
+  isDirty: () => JSON.stringify(form.value) !== JSON.stringify(saved.value),
+  isSaving: () => props.saving,
+  close: () => emit("close"),
+})
+
 useModalA11y(dialogRef, {
   isOpen: () => props.open,
-  onClose: () => emit("close"),
+  onClose: () => tryClose("escape"),
 })
 useBodyScrollLock(() => props.open)
 
@@ -61,6 +67,7 @@ watch(
     form.value = { ...saved.value }
     problem.value = null
     moreOpen.value = false
+    asking.value = false
     await nextTick()
     // The title, not the first field: a phone would cover the sheet with its keyboard.
     ;(props.focusTime ? timeRef.value : titleRef.value)?.focus()
@@ -91,7 +98,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
       v-if="open"
       class="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
     >
-      <div class="fixed inset-0 bg-black/40" @click="emit('close')" />
+      <div class="fixed inset-0 bg-black/40" @mousedown.prevent @click="tryClose('backdrop')" />
       <div
         ref="dialogRef"
         role="dialog"
@@ -248,7 +255,9 @@ const labelClass = "block text-sm font-medium text-sand-700"
             </div>
           </div>
 
+          <UnsavedBar v-if="asking" @keep="keep" @discard="discard" />
           <div
+            v-else
             class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
           >
             <button

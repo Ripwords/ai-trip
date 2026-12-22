@@ -131,6 +131,7 @@ function onFocusOut(event: FocusEvent) {
             :key="option.value"
             type="button"
             role="menuitemradio"
+            tabindex="-1"
             :aria-checked="mode === option.value"
             class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-sand-700 transition hover:bg-sand-100 focus-ring"
             :class="{ 'font-medium text-sand-900': mode === option.value }"
