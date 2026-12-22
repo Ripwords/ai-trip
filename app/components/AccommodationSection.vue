@@ -50,7 +50,7 @@ const nights = ref(1)
 const search = ref<{ focus: () => void } | null>(null)
 const nightsHeading = ref<HTMLElement | null>(null)
 const editor = ref<HTMLElement | null>(null)
-const opener = ref<HTMLElement | null>(null)
+const opener = ref<{ focus: () => void } | null>(null)
 
 const sameHotel = computed(
   () => !!stay.value && picked.value?.accommodationName === stay.value.accommodationName,
@@ -276,15 +276,10 @@ defineExpose({ openEditor })
           <template v-else>No stay set for tonight</template>
         </p>
       </div>
-      <button
-        ref="opener"
-        type="button"
-        class="shrink-0 min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50"
-        @click="openEditor"
-      >
+      <AppButton ref="opener" look="quiet" class="shrink-0" @click="openEditor">
         {{ stay ? "Edit" : "Set stay" }}
         <span class="sr-only">{{ stay ? "stay" : "" }}</span>
-      </button>
+      </AppButton>
     </div>
 
     <div
@@ -301,14 +296,9 @@ defineExpose({ openEditor })
         >
           {{ picked ? picked.accommodationName : "Where are you staying?" }}
         </h3>
-        <button
-          type="button"
-          class="shrink-0 min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50"
-          :disabled="isSaving"
-          @click="close"
-        >
+        <AppButton look="quiet" class="shrink-0" :disabled="isSaving" @click="close">
           Cancel
-        </button>
+        </AppButton>
       </div>
 
       <PlaceSearchInput
@@ -323,38 +313,27 @@ defineExpose({ openEditor })
         <p v-if="picked.accommodationAddress" class="text-sm text-sand-600">
           {{ picked.accommodationAddress }}
         </p>
-        <button
-          type="button"
-          class="-ml-3 min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50"
-          :disabled="isSaving"
-          @click="changeHotel"
-        >
+        <AppButton look="quiet" class="-ml-4" :disabled="isSaving" @click="changeHotel">
           Change hotel
-        </button>
+        </AppButton>
 
         <div>
           <div class="flex items-center gap-3">
-            <button
-              type="button"
-              class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-sand-300 bg-white text-sand-700 hover:bg-sand-50 disabled:cursor-not-allowed disabled:opacity-40 focus-ring"
+            <AppButton
+              icon="lucide:minus"
               :disabled="nights <= 1 || isSaving"
-              aria-label="One night fewer"
+              label="One night fewer"
               @click="nights--"
-            >
-              <Icon name="lucide:minus" class="h-4 w-4" />
-            </button>
+            />
             <span class="min-w-16 text-center text-sm font-medium text-sand-900">
               {{ nightsWord(nights) }}
             </span>
-            <button
-              type="button"
-              class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-sand-300 bg-white text-sand-700 hover:bg-sand-50 disabled:cursor-not-allowed disabled:opacity-40 focus-ring"
+            <AppButton
+              icon="lucide:plus"
               :disabled="nights >= maxNights || isSaving"
-              aria-label="One night more"
+              label="One night more"
               @click="nights++"
-            >
-              <Icon name="lucide:plus" class="h-4 w-4" />
-            </button>
+            />
           </div>
           <div aria-live="polite" class="mt-2 space-y-1 text-sm text-sand-700">
             <p>{{ nightsLabel(days, targetIds) }}</p>
@@ -371,49 +350,35 @@ defineExpose({ openEditor })
           aria-label="Which nights to remove"
         >
           <p class="w-full text-sm text-sand-700">Remove {{ stay?.accommodationName }} from</p>
-          <button
-            type="button"
-            class="min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50 border border-sand-300"
-            :disabled="isSaving"
-            @click="remove([dayId])"
-          >
+          <AppButton :disabled="isSaving" @click="remove([dayId])">
             {{ nightsLabel(days, [dayId]).replace("Night of ", "") }} only
-          </button>
-          <button
-            type="button"
-            class="min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50 border border-sand-300"
-            :disabled="isSaving"
-            @click="remove(run)"
-          >
+          </AppButton>
+          <AppButton :disabled="isSaving" @click="remove(run)">
             All {{ nightsWord(run.length) }}
-          </button>
-          <button
-            type="button"
-            class="min-h-11 rounded-lg px-3 text-sm font-medium text-sand-700 hover:bg-sand-100 focus-ring disabled:opacity-50"
-            :disabled="isSaving"
-            @click="isRemoving = false"
-          >
+          </AppButton>
+          <AppButton look="quiet" :disabled="isSaving" @click="isRemoving = false">
             Keep
-          </button>
+          </AppButton>
         </div>
         <div v-else class="flex items-center justify-between gap-3 border-t border-sand-200 pt-3">
-          <button
+          <AppButton
             v-if="sameHotel"
-            type="button"
-            class="-ml-3 min-h-11 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 focus-ring disabled:opacity-50"
+            look="quiet-danger"
+            class="-ml-4"
             :disabled="isSaving"
             @click="askRemove"
           >
             Remove stay
-          </button>
-          <button
-            type="button"
-            class="ml-auto min-h-11 rounded-xl bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover focus-ring disabled:opacity-50"
-            :disabled="isSaving"
+          </AppButton>
+          <AppButton
+            look="primary"
+            class="ml-auto"
+            :loading="isSaving"
+            loading-text="Saving…"
             @click="save"
           >
-            {{ isSaving ? "Saving…" : "Save stay" }}
-          </button>
+            Save stay
+          </AppButton>
         </div>
       </template>
       <p v-if="problem" role="alert" class="text-sm text-red-700">{{ problem }}</p>

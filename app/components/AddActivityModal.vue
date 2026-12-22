@@ -224,10 +224,6 @@ async function addOwn() {
 const fieldClass =
   "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-sand-300 bg-white px-3 py-2 text-base text-sand-900 sm:text-sm input-focus"
 const labelClass = "block text-sm font-medium text-sand-700"
-const quietButton =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-sand-300 px-4 text-sm font-medium text-sand-700 hover:bg-sand-50 focus-ring"
-const mainButton =
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50 focus-ring"
 </script>
 
 <template>
@@ -298,10 +294,9 @@ const mainButton =
               </span>
             </p>
 
-            <button v-if="status === 'failed'" type="button" :class="quietButton" @click="retry">
-              <Icon name="lucide:rotate-cw" class="h-4 w-4" />
+            <AppButton v-if="status === 'failed'" icon="lucide:rotate-cw" @click="retry">
               Try again
-            </button>
+            </AppButton>
 
             <ul v-if="results.length" class="divide-y divide-sand-100">
               <li
@@ -343,34 +338,32 @@ const mainButton =
                   v-if="!rows[place.placeId] || rows[place.placeId]?.step === 'failed'"
                   class="mt-2 flex flex-wrap gap-2"
                 >
-                  <button
-                    type="button"
-                    :class="mainButton"
+                  <AppButton
+                    look="primary"
+                    icon="lucide:plus"
                     :aria-label="`Add ${place.name} to ${dayName}`"
                     @click="addPlace(place)"
                   >
-                    <Icon name="lucide:plus" class="h-4 w-4" />
                     Add
-                  </button>
-                  <button
-                    type="button"
-                    :class="quietButton"
+                  </AppButton>
+                  <AppButton
+                    look="quiet"
                     :aria-label="`Save ${place.name} for later`"
                     @click="savePlace(place)"
                   >
                     Save for later
-                  </button>
+                  </AppButton>
                 </div>
               </li>
             </ul>
 
-            <button
+            <AppButton
               v-if="status !== 'searching'"
-              type="button"
-              class="-ml-2 mt-1 flex min-h-11 max-w-full items-center gap-1.5 rounded-lg px-2 text-left text-sm font-medium text-sand-700 hover:bg-sand-50 focus-ring"
+              look="quiet"
+              icon="lucide:pencil"
+              class="-ml-4 mt-1 max-w-full !text-left"
               @click="openOwn"
             >
-              <Icon name="lucide:pencil" class="h-4 w-4 shrink-0" />
               <span class="min-w-0 break-words">
                 {{
                   status === "done" && !results.length
@@ -378,13 +371,13 @@ const mainButton =
                     : "Add your own stop"
                 }}
               </span>
-            </button>
+            </AppButton>
           </div>
 
           <div
             class="flex justify-end border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
           >
-            <button type="button" :class="quietButton" @click="emit('close')">Done</button>
+            <AppButton @click="emit('close')"> Done </AppButton>
           </div>
         </template>
 
@@ -452,11 +445,10 @@ const mainButton =
             v-else
             class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
           >
-            <button type="button" :class="quietButton" @click="backToSearch">Back to search</button>
-            <button type="submit" :disabled="ownSaving" :class="mainButton">
-              <Icon v-if="ownSaving" name="lucide:loader" class="h-4 w-4 animate-spin" />
-              {{ ownSaving ? "Adding…" : "Add stop" }}
-            </button>
+            <AppButton look="quiet" @click="backToSearch"> Back to search </AppButton>
+            <AppButton look="primary" :loading="ownSaving" loading-text="Adding…" type="submit">
+              Add stop
+            </AppButton>
           </div>
         </form>
       </div>

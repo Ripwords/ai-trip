@@ -62,21 +62,25 @@ async function post() {
 
 <template>
   <div class="mt-2 rounded-xl border border-sand-200 bg-white p-3">
-    <p v-if="status === 'pending'" class="text-xs text-sand-500">Loading comments...</p>
-    <p v-else-if="status === 'error'" class="text-xs text-red-700">
-      Couldn't load comments.
-      <button type="button" class="underline underline-offset-2" @click="refresh()">Retry</button>
-    </p>
+    <p v-if="status === 'pending'" class="text-sm text-sand-600">Loading comments…</p>
+    <div
+      v-else-if="status === 'error'"
+      role="alert"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-red-700"
+    >
+      <p class="min-w-0">Couldn't load comments.</p>
+      <AppButton @click="refresh()"> Try again </AppButton>
+    </div>
     <ul v-else-if="comments.length" class="space-y-2">
       <li v-for="c in comments" :key="c.id" class="text-sm">
-        <p class="text-xs text-sand-500">
+        <p class="text-sm text-sand-600">
           <span class="font-medium text-sand-800">{{ c.user?.name ?? "Someone" }}</span>
           · {{ dayjs(c.createdAt).format("MMM D, h:mm A") }}
         </p>
         <p class="whitespace-pre-wrap break-words text-sand-700">{{ c.text }}</p>
       </li>
     </ul>
-    <p v-else class="text-xs text-sand-500">No comments yet.</p>
+    <p v-else class="text-sm text-sand-600">No comments yet.</p>
 
     <form class="mt-2 flex items-end gap-2" @submit.prevent="post">
       <label :for="inputId" class="sr-only">Add a comment</label>
@@ -85,16 +89,18 @@ async function post() {
         v-model="draft"
         type="text"
         maxlength="1000"
-        placeholder="Add a comment..."
+        placeholder="Add a comment"
         class="block min-h-11 min-w-0 flex-1 rounded-lg border border-sand-300 px-3 text-sm input-focus"
       />
-      <button
+      <AppButton
+        class="shrink-0"
+        :loading="posting"
+        loading-text="Posting…"
         type="submit"
-        :disabled="posting || !draft.trim()"
-        class="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-cta px-3 text-xs font-medium text-white hover:bg-cta-hover disabled:opacity-50"
+        :disabled="!draft.trim()"
       >
-        {{ posting ? "Posting..." : "Post" }}
-      </button>
+        Post
+      </AppButton>
     </form>
   </div>
 </template>

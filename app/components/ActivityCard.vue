@@ -81,7 +81,7 @@ const canAssign = computed(() => (props.members?.length ?? 0) > 1)
 const menuOpen = ref(false)
 const choosingDay = ref(false)
 const menuWrapRef = ref<HTMLElement | null>(null)
-const menuTriggerRef = ref<HTMLButtonElement | null>(null)
+const menuTriggerRef = ref<{ focus: () => void } | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const menuId = useId()
 const pickerWrapRef = ref<HTMLElement | null>(null)
@@ -241,7 +241,7 @@ function formatDuration(minutes: number): string {
                transparent pseudo-element instead of growing the dot. -->
           <button
             v-if="!readonly"
-            class="drag-handle relative flex h-7 w-7 cursor-grab items-center justify-center rounded-full bg-sand-100 text-sand-500 transition before:absolute before:-inset-2 before:content-[''] hover:bg-sand-200 active:cursor-grabbing"
+            class="drag-handle relative flex h-7 w-7 cursor-grab items-center justify-center rounded-full bg-sand-100 text-sand-500 transition before:absolute before:-inset-2 before:content-[''] hover:bg-sand-200 active:cursor-grabbing focus-ring"
             type="button"
             tabindex="-1"
             aria-hidden="true"
@@ -285,18 +285,16 @@ function formatDuration(minutes: number): string {
           @click.stop
           @keydown.stop="onMenuKeydown"
         >
-          <button
+          <AppButton
             ref="menuTriggerRef"
-            type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-400 transition hover:bg-sand-100 hover:text-sand-700 focus-ring"
-            :aria-label="`Actions for ${activity.name}`"
+            look="quiet"
+            icon="lucide:ellipsis"
+            :label="`Actions for ${activity.name}`"
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
             :aria-controls="menuOpen ? menuId : undefined"
             @click="toggleMenu"
-          >
-            <Icon name="lucide:ellipsis" class="h-4 w-4" />
-          </button>
+          />
           <div
             v-if="menuOpen"
             :id="menuId"
@@ -310,7 +308,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="menuAction('edit')"
               >
                 <Icon name="lucide:edit" class="h-4 w-4 text-sand-400" />
@@ -321,7 +319,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="menuAction('up')"
               >
                 <Icon name="lucide:arrow-up" class="h-4 w-4 text-sand-400" />
@@ -332,7 +330,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="menuAction('down')"
               >
                 <Icon name="lucide:arrow-down" class="h-4 w-4 text-sand-400" />
@@ -343,7 +341,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="showDays(true)"
               >
                 <Icon name="lucide:calendar-days" class="h-4 w-4 text-sand-400" />
@@ -353,7 +351,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="menuAction('pin')"
               >
                 <Icon
@@ -367,7 +365,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="menuAction('assign')"
               >
                 <Icon name="lucide:user-plus" class="h-4 w-4 text-sand-400" />
@@ -377,7 +375,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-red-700 hover:bg-red-50 focus:bg-red-50 focus-ring"
                 @click="menuAction('delete')"
               >
                 <Icon name="lucide:trash-2" class="h-4 w-4" />
@@ -391,7 +389,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="moveTo(d.id)"
               >
                 <Icon name="lucide:calendar-days" class="h-4 w-4 text-sand-400" />
@@ -401,7 +399,7 @@ function formatDuration(minutes: number): string {
                 type="button"
                 role="menuitem"
                 tabindex="-1"
-                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+                class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50 focus:bg-sand-50 focus-ring"
                 @click="showDays(false)"
               >
                 <Icon name="lucide:arrow-left" class="h-4 w-4 text-sand-400" />
@@ -547,7 +545,7 @@ function formatDuration(minutes: number): string {
           <span
             v-for="p in (participants ?? []).slice(0, 5)"
             :key="p.userId"
-            class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white bg-cta text-[8px] font-bold text-white"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white bg-cta text-sm font-medium text-white"
             :title="p.name"
           >
             {{ getInitials(p.name) }}
@@ -567,7 +565,7 @@ function formatDuration(minutes: number): string {
             :key="m.userId"
             type="button"
             :aria-pressed="isParticipant(m.userId)"
-            class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm transition hover:bg-sand-50 focus:bg-sand-50 focus:outline-none"
+            class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm transition hover:bg-sand-50 focus:bg-sand-50 focus-ring"
             @click.stop="
               () => {
                 emit('toggleParticipant', activity.id, m.userId)
@@ -576,8 +574,8 @@ function formatDuration(minutes: number): string {
             "
           >
             <span
-              class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[8px] font-bold text-white"
-              :class="isParticipant(m.userId) ? 'bg-terra-500' : 'bg-sand-400'"
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-medium"
+              :class="isParticipant(m.userId) ? 'bg-cta text-white' : 'bg-sand-200 text-sand-700'"
             >
               {{ getInitials(m.user.name) }}
             </span>
@@ -608,23 +606,20 @@ function formatDuration(minutes: number): string {
           <span class="min-w-0">{{ finding.line }}</span>
         </p>
         <div class="-ml-2 flex items-center">
-          <button
+          <AppButton
             v-if="canSuggestFix"
-            type="button"
-            class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-medium underline-offset-4 hover:underline focus-ring"
+            icon="lucide:sparkles"
             @click="emit('suggestFix', finding.problem)"
           >
-            <Icon name="lucide:sparkles" class="h-4 w-4" />
             Suggest a fix
-          </button>
-          <button
-            type="button"
-            class="inline-flex min-h-11 items-center rounded-lg px-2 underline-offset-4 hover:underline focus-ring"
+          </AppButton>
+          <AppButton
+            look="quiet"
             :aria-label="`Hide: ${finding.line}`"
             @click="emit('hideFinding', finding.problem)"
           >
             Hide
-          </button>
+          </AppButton>
         </div>
       </div>
 

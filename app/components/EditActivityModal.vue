@@ -281,21 +281,10 @@ const labelClass = "block text-sm font-medium text-sand-700"
             v-else
             class="flex justify-end gap-3 border-t border-sand-100 px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6"
           >
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-lg border border-sand-300 px-4 text-sm font-medium text-sand-700 hover:bg-sand-50 focus-ring"
-              @click="emit('close')"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              :disabled="saving"
-              class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white hover:bg-cta-hover disabled:opacity-50 focus-ring"
-            >
-              <Icon v-if="saving" name="lucide:loader" class="h-4 w-4 animate-spin" />
-              {{ saving ? "Saving…" : "Save" }}
-            </button>
+            <AppButton look="quiet" @click="emit('close')"> Cancel </AppButton>
+            <AppButton look="primary" :loading="saving" loading-text="Saving…" type="submit">
+              Save stop
+            </AppButton>
           </div>
         </form>
       </div>
