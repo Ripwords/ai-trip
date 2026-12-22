@@ -12,7 +12,10 @@ export function discussErrorText(
     const seconds = Math.ceil(rateLimitWaitMs({ response: { headers } }, now) / 1000)
     return `You're sending messages quickly. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`
   }
-  return humanMessage(body?.message, "The planner isn't available right now. Please try again.")
+  return humanMessage(
+    status >= 500 ? null : body?.message,
+    "The planner isn't available right now. Please try again.",
+  )
 }
 
 /** A finished reply as a screen reader should say it: plain words, once. */

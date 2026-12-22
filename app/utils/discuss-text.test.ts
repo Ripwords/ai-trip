@@ -23,6 +23,7 @@ describe("discussErrorText", () => {
     expect(discussErrorText(500, headers(), { message: "Server Error" })).toBe(fallback)
     expect(discussErrorText(400, headers(), { message: '[{"code":"x"}]' })).toBe(fallback)
     expect(discussErrorText(502, headers(), null)).toBe(fallback)
+    expect(discussErrorText(500, headers(), { message: "connect ECONNREFUSED db" })).toBe(fallback)
   })
 })
 
