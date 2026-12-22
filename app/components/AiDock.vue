@@ -831,7 +831,7 @@ function onDismissGroup(message: ChatMessage, g: ProposalGroup) {
       aria-modal="true"
       :aria-labelledby="dialogHeadingId"
       tabindex="-1"
-      class="dock-sheet pointer-events-auto z-[70] flex flex-col focus:outline-none md:fixed md:inset-x-auto md:bottom-4 md:right-4 md:top-4 md:max-h-[calc(100dvh-2rem)] md:w-[400px] md:rounded-3xl"
+      class="dock-sheet pointer-events-auto z-[65] flex flex-col focus:outline-none md:fixed md:inset-x-auto md:bottom-4 md:right-4 md:top-4 md:max-h-[calc(100dvh-2rem)] md:w-[400px] md:rounded-3xl"
       :style="layerStyle"
     >
       <!-- No drag handle below md any more. A handle promises a draggable sheet

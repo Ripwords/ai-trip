@@ -264,7 +264,7 @@ function formatDuration(minutes: number): string {
         <h4 class="min-w-0 text-[17px] font-bold leading-tight text-sand-900 sm:text-base">
           <button
             type="button"
-            class="rounded text-left [overflow-wrap:anywhere] focus-ring"
+            class="relative rounded text-left [overflow-wrap:anywhere] before:absolute before:inset-x-0 before:-bottom-5 before:-top-1 before:content-[''] focus-ring"
             @click.stop="emit('click', activity)"
           >
             {{ activity.name }}

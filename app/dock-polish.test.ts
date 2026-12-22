@@ -60,4 +60,13 @@ describe("the AI panel", () => {
     expect(toasts).toContain("sm:bottom-20")
     expect(toasts).not.toContain("sm:right-4")
   })
+
+  it("sits under every dialog, so it never covers a dialog's buttons", () => {
+    const layer = (source: string, opener: RegExp) => Number(source.match(opener)?.[1])
+    const panel = layer(dock, /class="dock-sheet[^"]*z-\[(\d+)\]/)
+    for (const name of ["AddActivityModal", "EditActivityModal", "GenerateSheet"]) {
+      const dialog = layer(read(`./components/${name}.vue`), /class="fixed inset-0 z-\[(\d+)\]/)
+      expect(dialog, name).toBeGreaterThan(panel)
+    }
+  })
 })

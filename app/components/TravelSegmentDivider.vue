@@ -40,7 +40,7 @@ const showEmpty = computed(
     :href="mapsUrl ?? undefined"
     target="_blank"
     rel="noopener noreferrer"
-    class="group flex items-center gap-2 py-2 pl-7 text-sm text-sand-500 transition hover:text-terra-600"
+    class="group flex min-h-11 items-center gap-2 py-2 pl-7 text-sm text-sand-500 transition hover:text-terra-600"
   >
     <div class="h-5 border-l border-dashed border-sand-300" />
     <Icon name="lucide:train" class="h-3.5 w-3.5 text-sand-400" />
