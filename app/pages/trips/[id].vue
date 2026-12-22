@@ -2508,21 +2508,18 @@ function findDayForActivity(activityId: string): string | null {
                 @refresh="handleIdeasRefresh"
               />
 
-              <!-- Leaves room on its right for the AI button, which floats there below lg.
-                   Floating it over a waiting draft would cover the draft's own buttons. -->
+              <!-- On a phone it floats, clear of the bottom bar and the AI button. It never
+                   floats over a waiting draft, where it would cover the draft's own buttons. -->
               <div
                 v-if="!isViewer && activeDay.activities.length && !stayEditorOpen"
-                class="mr-25 sm:mr-46 lg:mr-0"
+                class="mr-25 pointer-events-none flex sm:static sm:mr-46 lg:mr-0"
                 :class="
-                  !activeDraft &&
-                  'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 sm:bottom-6'
+                  !activeDraft && 'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20'
                 "
               >
                 <AppButton
-                  look="primary"
                   icon="lucide:plus"
-                  class="shadow-lg"
-                  block
+                  class="pointer-events-auto"
                   :disabled="aiMutating"
                   @click="handleAddActivity(activeDay.id)"
                 >

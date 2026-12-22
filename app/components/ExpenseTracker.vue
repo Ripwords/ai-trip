@@ -482,7 +482,7 @@ async function submitExpense() {
   try {
     const body: Record<string, unknown> = {
       description: formDescription.value,
-      amount: formAmount.value,
+      amount: String(formAmount.value),
       currencyCode: formCurrency.value || undefined,
       category: formCategory.value,
       paidAt: formDate.value || undefined,

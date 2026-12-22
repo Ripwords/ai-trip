@@ -16,7 +16,7 @@ describe("the AI panel", () => {
 
   it("leaves the Add button uncovered at every width", () => {
     expect(dock).toContain('Ask<span class="hidden sm:inline"> about {{ dayName }}</span>')
-    expect(page).toContain('class="mr-25 sm:mr-46 lg:mr-0"')
+    expect(page).toContain('class="mr-25 pointer-events-none flex sm:static sm:mr-46 lg:mr-0"')
   })
 
   it("writes errors in normal case", () => {

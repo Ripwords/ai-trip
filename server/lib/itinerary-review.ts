@@ -87,6 +87,8 @@ export interface ItineraryReviewFinding {
     | "late-ending"
     | "missing-activity-coordinates"
     | "activity-before-flight-arrival"
+    | "activity-soon-after-flight-arrival"
+    | "activity-close-to-flight-departure"
     | "activity-after-flight-departure"
     | "evening-activity-far-from-stay"
     | "pace-mismatch"
@@ -186,6 +188,10 @@ const VERY_LONG_TRAVEL_SECONDS = 90 * 60
 // leave for the airport 3h before departure.
 const ARRIVAL_BUFFER_MINUTES = 90
 const DEPARTURE_CUTOFF_MINUTES = 180
+// The allowance above is an estimate, so a stop a few minutes short of it is fine.
+const ARRIVAL_TOLERANCE_MINUTES = 15
+// Gates close about this long before departure, whatever the airport.
+const BOARDING_MINUTES = 60
 // An activity starting at/after this hour should be near where the traveler
 // sleeps that night — otherwise it forces a long out-and-back after dark.
 const EVENING_START_MINUTES = 18 * 60
@@ -439,45 +445,75 @@ function addFlightFindings(
     const skipArrival = sameDay && day.date === tripBounds.lastTripDate
 
     if (arrivalMinutes != null && !skipArrival) {
-      const readyMinutes = arrivalMinutes + ARRIVAL_BUFFER_MINUTES
-      const tooEarly = day.activities.filter((a) => {
+      const starts = day.activities.flatMap((a) => {
         const start = parseClockTime(a.suggestedTime)
-        return start != null && start < readyMinutes
+        return start == null ? [] : [{ id: a.id, name: a.name, gap: start - arrivalMinutes }]
       })
+      const landing = formatClockTime(arrivalMinutes)
+      const tooEarly = starts.filter((a) => a.gap < 0)
+      const tight = starts.filter(
+        (a) => a.gap >= 0 && a.gap < ARRIVAL_BUFFER_MINUTES - ARRIVAL_TOLERANCE_MINUTES,
+      )
       if (tooEarly.length > 0) {
         addFinding(findings, {
           code: "activity-before-flight-arrival",
           severity: "critical",
-          title: "Activities start before the flight lands",
-          message: `${tooEarly.map((a) => a.name).join(", ")} start${tooEarly.length === 1 ? "s" : ""} before the ${flight.departureAirport ?? "?"} → ${flight.arrivalAirport ?? "?"} flight clears the airport (~${formatClockTime(readyMinutes)} after landing, immigration, and transfer).`,
-          recommendation:
-            "Move these activities after the arrival window, or to another day — nothing fits before the traveler leaves the airport.",
+          title: "Starts before your flight lands",
+          message: `${tooEarly.map((a) => a.name).join(", ")} start${tooEarly.length === 1 ? "s" : ""} before your flight lands at ${landing}.`,
+          recommendation: `Move ${tooEarly.length === 1 ? "it" : "them"} to about ${formatClockTime(arrivalMinutes + ARRIVAL_BUFFER_MINUTES)} or later, or to another day.`,
           dayId: day.id,
           dayNumber: day.dayNumber,
           activityIds: tooEarly.map((a) => a.id),
         })
       }
+      if (tight.length > 0) {
+        addFinding(findings, {
+          code: "activity-soon-after-flight-arrival",
+          severity: "warning",
+          title: "Tight after your flight lands",
+          message: `${tight.map((a) => `${a.name} starts ${formatDuration(a.gap * 60)}`).join(", ")} after your flight lands at ${landing}.`,
+          recommendation: `Immigration, bags and the ride into town often take about ${formatDuration(ARRIVAL_BUFFER_MINUTES * 60)}.`,
+          dayId: day.id,
+          dayNumber: day.dayNumber,
+          activityIds: tight.map((a) => a.id),
+        })
+      }
     }
 
     if (departureMinutes != null && !skipDeparture) {
-      const cutoffMinutes = departureMinutes - DEPARTURE_CUTOFF_MINUTES
-      const tooLate = day.activities.filter((a) => {
+      const ends = day.activities.flatMap((a) => {
         const start = parseClockTime(a.suggestedTime)
-        if (start == null) return false
+        if (start == null) return []
         const end = start + (a.estimatedDurationMinutes ?? 0)
-        return end > cutoffMinutes
+        return [{ id: a.id, name: a.name, gap: departureMinutes - end }]
       })
+      const leaving = formatClockTime(departureMinutes)
+      const tooLate = ends.filter((a) => a.gap < BOARDING_MINUTES)
+      const tight = ends.filter(
+        (a) => a.gap >= BOARDING_MINUTES && a.gap < DEPARTURE_CUTOFF_MINUTES,
+      )
       if (tooLate.length > 0) {
         addFinding(findings, {
           code: "activity-after-flight-departure",
           severity: "critical",
-          title: "Activities run past the airport cutoff",
-          message: `${tooLate.map((a) => a.name).join(", ")} end${tooLate.length === 1 ? "s" : ""} after ${formatClockTime(cutoffMinutes)}, when the traveler must leave for the ${flight.departureAirport ?? "?"} → ${flight.arrivalAirport ?? "?"} departure.`,
-          recommendation:
-            "End the day by the airport cutoff — move or shorten these activities, or shift them to an earlier day.",
+          title: "Too late to make your flight",
+          message: `${tooLate.map((a) => a.name).join(", ")} end${tooLate.length === 1 ? "s" : ""} too late to board your flight at ${leaving}.`,
+          recommendation: `Finish by about ${formatClockTime(Math.max(0, departureMinutes - DEPARTURE_CUTOFF_MINUTES))}, or move ${tooLate.length === 1 ? "it" : "them"} to an earlier day.`,
           dayId: day.id,
           dayNumber: day.dayNumber,
           activityIds: tooLate.map((a) => a.id),
+        })
+      }
+      if (tight.length > 0) {
+        addFinding(findings, {
+          code: "activity-close-to-flight-departure",
+          severity: "warning",
+          title: "Tight before your flight leaves",
+          message: `${tight.map((a) => `${a.name} ends ${formatDuration(a.gap * 60)}`).join(", ")} before your flight leaves at ${leaving}.`,
+          recommendation: `Getting to the airport, checking in and security often take about ${formatDuration(DEPARTURE_CUTOFF_MINUTES * 60)}.`,
+          dayId: day.id,
+          dayNumber: day.dayNumber,
+          activityIds: tight.map((a) => a.id),
         })
       }
     }
