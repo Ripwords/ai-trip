@@ -135,7 +135,10 @@ function createMap() {
     mapTypeId: mapMode.value === "satellite" ? "hybrid" : "roadmap",
     colorScheme: mapMode.value === "dark" ? "DARK" : "LIGHT",
     disableDefaultUI: false,
+    // Bottom left: the AI button and the filter list use the right-hand side.
     zoomControl: true,
+    zoomControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM },
+    cameraControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM },
     mapTypeControl: false,
     streetViewControl: false,
     fullscreenControl: false,

@@ -109,7 +109,11 @@ function focusMenuItem(index: number) {
 function openMenu() {
   showParticipantPicker.value = false
   menuOpen.value = true
-  nextTick(() => focusMenuItem(0))
+  nextTick(() => {
+    // Keep the whole menu reachable; the scroll margin clears the phone tab bar.
+    menuRef.value?.scrollIntoView({ block: "nearest" })
+    focusMenuItem(0)
+  })
 }
 
 function closeMenu(returnFocus: boolean) {
@@ -280,7 +284,7 @@ function formatDuration(minutes: number): string {
             ref="menuRef"
             role="menu"
             :aria-label="`Actions for ${activity.name}`"
-            class="absolute right-0 top-full z-20 mt-1 w-44 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
+            class="absolute right-0 top-full z-40 mt-1 w-44 scroll-mb-24 sm:scroll-mb-4 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
           >
             <button
               type="button"

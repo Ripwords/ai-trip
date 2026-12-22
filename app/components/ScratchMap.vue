@@ -180,6 +180,7 @@ function handleWheel(e: WheelEvent) {
 const didDrag = ref(false)
 const pointerOrigin = ref({ x: 0, y: 0 })
 const DRAG_THRESHOLD = 5 // px
+const TOUCH_DRAG_THRESHOLD = 10 // px; fingers wobble more than a mouse
 
 function handlePointerDown(e: PointerEvent) {
   // Skip if a pinch gesture is active (handled by touch events)
@@ -193,12 +194,13 @@ function handlePointerDown(e: PointerEvent) {
 function handlePointerMove(e: PointerEvent) {
   if (isPinching.value) return
   if (!isPanning.value || !svgRef.value) return
-  if (scale.value <= MIN_SCALE) return
 
   const dx = Math.abs(e.clientX - pointerOrigin.value.x)
   const dy = Math.abs(e.clientY - pointerOrigin.value.y)
-  if (!didDrag.value && dx < DRAG_THRESHOLD && dy < DRAG_THRESHOLD) return
+  const threshold = e.pointerType === "touch" ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD
+  if (!didDrag.value && dx < threshold && dy < threshold) return
   didDrag.value = true
+  if (scale.value <= MIN_SCALE) return
 
   const rect = svgRef.value.getBoundingClientRect()
   const movX = ((e.clientX - panStart.value.x) / rect.width) * 960
@@ -209,27 +211,15 @@ function handlePointerMove(e: PointerEvent) {
   panStart.value = { x: e.clientX, y: e.clientY }
 }
 
-function handlePointerUp(e: PointerEvent) {
-  if (isPinching.value) return
-  const wasDrag = didDrag.value
+function handlePointerUp() {
   isPanning.value = false
-  didDrag.value = false
+}
 
-  // If it wasn't a drag, treat as a click — find country under cursor
-  if (!wasDrag) {
-    // Use elementsFromPoint to find the path under the cursor
-    const els = document.elementsFromPoint(e.clientX, e.clientY)
-    for (const el of els) {
-      const cid = (el as HTMLElement).dataset?.cid
-      if (cid) {
-        const country = countryPaths.value.find((c) => c.id === cid)
-        if (country?.info) {
-          handleClick(country.info)
-          break
-        }
-      }
-    }
-  }
+// A tap opens a country through the browser's own click, the only path that
+// ends after the touch does. Opening on pointerup or touchend put the sheet's
+// backdrop under the finger, and the click that followed closed it again.
+function handleCountryClick(info: CountryInfo | undefined) {
+  if (!didDrag.value) handleClick(info)
 }
 
 // ── Touch: Pinch-to-Zoom ───────────────────────────────────────────
@@ -250,9 +240,6 @@ function getTouchCenter(t1: Touch, t2: Touch): { x: number; y: number } {
   }
 }
 
-const touchStartPos = ref({ x: 0, y: 0 })
-const TAP_THRESHOLD = 10 // px — max movement to count as a tap
-
 function handleTouchStart(e: TouchEvent) {
   if (e.touches.length === 2) {
     e.preventDefault()
@@ -262,8 +249,6 @@ function handleTouchStart(e: TouchEvent) {
     lastPinchDist.value = getTouchDistance(e.touches[0]!, e.touches[1]!)
     const center = getTouchCenter(e.touches[0]!, e.touches[1]!)
     lastPinchCenter.value = center
-  } else if (e.touches.length === 1) {
-    touchStartPos.value = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
   }
 }
 
@@ -296,31 +281,7 @@ function handleTouchMove(e: TouchEvent) {
 }
 
 function handleTouchEnd(e: TouchEvent) {
-  const wasPinching = isPinching.value
-  if (e.touches.length < 2) {
-    isPinching.value = false
-  }
-
-  // Single-finger tap detection: touch-action:none suppresses click events,
-  // so we detect taps here and trigger the country click manually.
-  if (e.touches.length === 0 && !wasPinching && e.changedTouches.length === 1) {
-    const touch = e.changedTouches[0]!
-    const dx = Math.abs(touch.clientX - touchStartPos.value.x)
-    const dy = Math.abs(touch.clientY - touchStartPos.value.y)
-    if (dx < TAP_THRESHOLD && dy < TAP_THRESHOLD) {
-      const els = document.elementsFromPoint(touch.clientX, touch.clientY)
-      for (const el of els) {
-        const cid = (el as HTMLElement).dataset?.cid
-        if (cid) {
-          const country = countryPaths.value.find((c) => c.id === cid)
-          if (country?.info) {
-            handleClick(country.info)
-            break
-          }
-        }
-      }
-    }
-  }
+  if (e.touches.length < 2) isPinching.value = false
 }
 
 onMounted(() => {
@@ -372,8 +333,8 @@ function resetZoom() {
         @wheel="handleWheel"
         @pointerdown="handlePointerDown"
         @pointermove="handlePointerMove"
-        @pointerup="handlePointerUp($event)"
-        @pointercancel="handlePointerUp($event)"
+        @pointerup="handlePointerUp"
+        @pointercancel="handlePointerUp"
         @touchstart.passive="handleTouchStart"
         @touchmove="handleTouchMove"
         @touchend.passive="handleTouchEnd"
@@ -408,7 +369,7 @@ function resetZoom() {
                 : '',
             ]"
             :stroke-width="0.5 / scale"
-            @click="handleClick(country.info)"
+            @click="handleCountryClick(country.info)"
             @mouseenter="handleMouseEnter(country.id, country.info)"
             @mouseleave="handleMouseLeave"
           />

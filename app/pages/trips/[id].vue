@@ -349,6 +349,7 @@ function handleNavigateToDay(dayId: string) {
   }
 }
 
+const stayEditorOpen = ref(false)
 const accommodationSectionRef = ref<{ openEditor: () => void } | null>(null)
 
 async function handleReviewFix(finding: ReviewFinding) {
@@ -2276,6 +2277,7 @@ async function recomputeSegments(dayId: string) {
                 :arrival-flight="activeDayArrivalFlight"
                 :departure-flight="activeDayDepartureFlight"
                 @focus-map="handleAccommodationFocus"
+                @editing="stayEditorOpen = $event"
                 :days="
                   sortedDays.map((d) => ({
                     id: d.id,
@@ -2497,6 +2499,7 @@ async function recomputeSegments(dayId: string) {
       :starters="aiStarters"
       :day-labels="dayLabels"
       :days="trip.days"
+      :button-hidden="stayEditorOpen"
       :thinking="thinkingEnabled"
       :thinking-available="aiUsage?.thinkingAvailable ?? false"
       @update:thinking="toggleThinking"

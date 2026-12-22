@@ -122,6 +122,8 @@ const props = defineProps<{
   days: (CardDay & { id: string })[]
   thinking: boolean
   thinkingAvailable: boolean
+  /** Hides the closed button while an editor on the page needs the space. */
+  buttonHidden?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -757,10 +759,11 @@ const proposalKindMeta: Record<
   <!-- Collapsed FAB (original style) -->
   <Transition name="fab-pop">
     <button
-      v-if="!expanded"
+      v-if="!expanded && !buttonHidden"
       type="button"
-      class="pointer-events-auto fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-[70] flex h-12 w-12 items-center justify-center rounded-full bg-cta text-white shadow-lg transition-colors hover:bg-cta-hover sm:bottom-6 sm:right-6"
+      class="pointer-events-auto fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-cta text-white shadow-lg transition-colors hover:bg-cta-hover sm:bottom-6 sm:right-6"
       title="Discuss with AI"
+      aria-label="Discuss with AI"
       @click="expand"
     >
       <Icon name="lucide:sparkles" class="h-5 w-5" />

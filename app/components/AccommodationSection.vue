@@ -33,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   updated: []
   focusMap: [point: { lat: number; lng: number }]
+  editing: [open: boolean]
 }>()
 
 const { confirm } = useConfirm()
@@ -96,6 +97,7 @@ const conflictDays = computed(() =>
 )
 
 watch(isEditing, (val) => {
+  emit("editing", val)
   if (!val) {
     pendingPlace.value = null
     nights.value = 1
@@ -188,6 +190,10 @@ async function handleClear() {
     isSaving.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  if (isEditing.value) emit("editing", false)
+})
 
 defineExpose({
   openEditor() {
