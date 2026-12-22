@@ -470,9 +470,11 @@ export default defineNuxtConfig({
         rateLimiter: { tokensPerInterval: 5, interval: 60000 },
       },
     },
+    // Generate drafts a whole trip through here one day after another, so this
+    // has to stay above that pace. Monthly AI credits cap the spend.
     "/api/trips/*/days/*/ai": {
       security: {
-        rateLimiter: { tokensPerInterval: 5, interval: 60000 },
+        rateLimiter: { tokensPerInterval: 15, interval: 60000 },
       },
     },
     // The deep (AI judgment) review runs a DeepSeek agent loop with Places and

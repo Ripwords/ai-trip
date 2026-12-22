@@ -87,4 +87,17 @@ describe("stripDays", () => {
     ])
     expect(strip.map((d) => d.isToday)).toEqual([false, true, false])
   })
+
+  it("marks a day whose draft is waiting, in the picture and in words", () => {
+    const strip = stripDays(
+      [day("2027-01-10", 1), day("2027-01-11")],
+      "",
+      new Set(["2027-01-10", "2027-01-11"]),
+    )
+    expect(strip.map((d) => d.hasDraft)).toEqual([true, true])
+    expect(strip.map((d) => d.label)).toEqual([
+      "Sun 10 Jan, 1 stop, draft waiting",
+      "Mon 11 Jan, draft waiting",
+    ])
+  })
 })

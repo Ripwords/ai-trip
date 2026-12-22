@@ -39,6 +39,7 @@ const BLANK: StopForm = {
   description: "",
   cost: "",
   notes: "",
+  pinned: false,
 }
 
 const toDayId = ref(props.dayId)

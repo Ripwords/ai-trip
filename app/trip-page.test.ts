@@ -41,3 +41,13 @@ describe("whole-trip generation is named for what it does (U1)", () => {
     assert.doesNotMatch(second ?? "", /bg-cta/)
   })
 })
+
+describe("undoing an added draft", () => {
+  it("saves it as waiting before offering it again, so adding it is not refused", () => {
+    const undo = page.slice(page.indexOf("async function markUndone("))
+    const save = undo.indexOf('saveCardState(message.id, proposal.id, "pending")')
+    assert.ok(save > -1)
+    assert.ok(undo.indexOf("withCardUndone(") > save)
+    assert.doesNotMatch(page, /(?<!await |function )markUndone\(/)
+  })
+})

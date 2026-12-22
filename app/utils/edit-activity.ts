@@ -5,6 +5,7 @@ interface EditableStop {
   estimatedDurationMinutes: number | null
   costEstimate: string | null
   notes: string | null
+  locked: boolean
 }
 
 export interface StopForm {
@@ -17,6 +18,7 @@ export interface StopForm {
   description: string
   cost: string
   notes: string
+  pinned: boolean
 }
 
 export type StopFormCheck =
@@ -33,6 +35,7 @@ export function stopForm(stop: EditableStop, dayId: string): StopForm {
     description: stop.description ?? "",
     cost: stop.costEstimate ?? "",
     notes: stop.notes ?? "",
+    pinned: stop.locked,
   }
 }
 
@@ -57,5 +60,6 @@ export function checkStopForm(before: StopForm, after: StopForm): StopFormCheck 
   }
   if (after.cost !== before.cost) changes.costEstimate = cost || null
   if (after.notes !== before.notes) changes.notes = after.notes.trim() || null
+  if (after.pinned !== before.pinned) changes.locked = after.pinned
   return { ok: true, changes, toDayId: after.dayId === before.dayId ? null : after.dayId }
 }

@@ -372,6 +372,13 @@
       "when": 1797906746436,
       "tag": "0052_activity_source",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797909375810,
+      "tag": "0053_activity_locked",
+      "breakpoints": true
     }
   ]
 }

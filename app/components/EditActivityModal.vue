@@ -35,6 +35,7 @@ const EMPTY: StopForm = {
   description: "",
   cost: "",
   notes: "",
+  pinned: false,
 }
 const saved = ref<StopForm>({ ...EMPTY })
 const form = ref<StopForm>({ ...EMPTY })
@@ -188,6 +189,26 @@ const labelClass = "block text-sm font-medium text-sand-700"
                 :class="fieldClass"
               />
             </div>
+
+            <label class="flex min-h-11 cursor-pointer items-center gap-3">
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium text-sand-900">Pin this stop</span>
+                <span :id="`${uid}-pin`" class="block text-sm text-sand-600">
+                  AI can't move or remove it.
+                </span>
+              </span>
+              <input
+                v-model="form.pinned"
+                type="checkbox"
+                role="switch"
+                class="peer sr-only"
+                :aria-describedby="`${uid}-pin`"
+              />
+              <span
+                aria-hidden="true"
+                class="flex h-7 w-12 shrink-0 items-center rounded-full bg-sand-300 p-1 transition-colors after:h-5 after:w-5 after:rounded-full after:bg-stone-50 after:shadow-sm after:transition-transform after:content-[''] peer-checked:bg-cta peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-terra-500 peer-focus-visible:ring-offset-2"
+              />
+            </label>
 
             <div>
               <button

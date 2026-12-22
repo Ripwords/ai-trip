@@ -4,6 +4,8 @@ import type { GenerationRunStartResponse } from "#shared/utils/generation-run-co
 import { uuidParamsSchema } from "../../../utils/schemas"
 import { getAiUsage, refundAiCredit } from "../../../utils/ai-limits"
 import { getTripWithRelations } from "../../../lib/trips"
+import { loadChatHistory } from "../../../lib/trip-chat"
+import { draftedDayStops } from "../../../lib/drafted-stops"
 import {
   remainingRunDays,
   startOrResumeRun,
@@ -42,13 +44,15 @@ export default defineEventHandler(async (event): Promise<GenerationRunStartRespo
   const trip = await getTripWithRelations(id)
   if (!trip) throw createError({ statusCode: 404, message: "Trip not found" })
 
+  const drafted = draftedDayStops(await loadChatHistory(id, session.user.id))
   const snapshot: TripDaySnapshot[] = trip.days.map((d) => ({
     dayId: d.id,
     dayNumber: d.dayNumber,
     activityCount: d.activities.length,
+    drafted: drafted.has(d.id),
   }))
   const emptyDays = snapshot
-    .filter((d) => d.activityCount === 0)
+    .filter((d) => d.activityCount === 0 && !d.drafted)
     .toSorted((a, b) => a.dayNumber - b.dayNumber)
     .map((d) => ({ dayId: d.dayId, dayNumber: d.dayNumber }))
 
@@ -59,6 +63,13 @@ export default defineEventHandler(async (event): Promise<GenerationRunStartRespo
   // Nothing to do at all: retire a spent run rather than leaving it holding the
   // trip's single active-run slot, and reject BEFORE any credit is consumed.
   if (activeRemaining.length === 0 && emptyDays.length === 0) {
+    const waiting = snapshot.some((d) => d.activityCount === 0 && d.drafted)
+    if (waiting) {
+      throw createError({
+        statusCode: 400,
+        message: "Every empty day already has a draft waiting for you.",
+      })
+    }
     if (active) await generationRunStore.finishRun(active.id, "completed")
     throw createError({ statusCode: 400, message: "This trip has no empty days to plan." })
   }
@@ -79,7 +90,7 @@ export default defineEventHandler(async (event): Promise<GenerationRunStartRespo
     emptyDays,
     snapshot,
     now,
-    buildOutline: () => buildOutlineForTrip(trip, session.user.id),
+    buildOutline: () => buildOutlineForTrip(trip, session.user.id, drafted),
     consumeCredit: async () => {
       outlineUsageMonth = await tryConsumeAiCredit(session.user.id)
     },

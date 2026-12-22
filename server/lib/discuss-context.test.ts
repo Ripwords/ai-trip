@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { buildTripContext, type DiscussContextTrip } from "./discuss-context"
+import { buildTripContext, openDayLine, type DiscussContextTrip } from "./discuss-context"
 
 const trip: DiscussContextTrip = {
   destination: "Da Nang, Vietnam",
@@ -102,6 +102,21 @@ describe("buildTripContext budget", () => {
 
   it("omits the line entirely when no spend info is supplied", () => {
     assert.doesNotMatch(buildTripContext(trip, null), /Budget:|Spent so far/)
+  })
+})
+
+describe("openDayLine", () => {
+  const days = [
+    { id: "a", dayNumber: 1, date: "2027-01-10" },
+    { id: "b", dayNumber: 2, date: "2027-01-11" },
+  ]
+
+  it("says which day tonight means", () => {
+    assert.match(openDayLine(days, "b"), /Day 2 \(2027-01-11\)\. .*"tonight".* mean Day 2/)
+  })
+
+  it("says nothing with no day open", () => {
+    assert.equal(openDayLine(days, null), "")
   })
 })
 

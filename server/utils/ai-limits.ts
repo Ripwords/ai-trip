@@ -76,6 +76,7 @@ export async function tryConsumeAiCredit(userId: string): Promise<string> {
   throw createError({
     statusCode: 429,
     message: `You've used all your AI credits for this month. They reset on ${getResetDate()}.`,
+    data: { code: "out-of-credits" },
   })
 }
 

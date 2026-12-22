@@ -72,6 +72,12 @@ function onPartySizeChange(event: Event) {
   emit("updatePreference", "partySize", n)
 }
 
+const mustRespect = ref(props.trip.preferences?.mustRespect ?? "")
+watch(
+  () => props.trip.preferences?.mustRespect,
+  (saved) => (mustRespect.value = saved ?? ""),
+)
+
 const transportModes = [
   { value: "driving", label: "Drive / taxi" },
   { value: "walking", label: "Walk" },
@@ -329,7 +335,15 @@ async function commitTripInfo() {
         <!-- Preferences section -->
         <section>
           <h4 class="text-xs font-semibold uppercase tracking-wide text-sand-500">Preferences</h4>
-          <p class="mt-1 text-xs text-sand-500">AI suggestions will respect these preferences.</p>
+          <MustRespectField
+            id="prefMustRespect"
+            v-model="mustRespect"
+            class="mt-3"
+            @commit="emit('updatePreference', 'mustRespect', $event || null)"
+          />
+          <p class="mt-4 text-sm text-sand-600">
+            The AI leans towards the choices below, but may differ.
+          </p>
 
           <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>

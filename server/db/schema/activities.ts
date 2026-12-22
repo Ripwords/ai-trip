@@ -5,6 +5,7 @@ import {
   numeric,
   uuid,
   jsonb,
+  boolean,
   index,
   doublePrecision,
   timestamp,
@@ -47,6 +48,9 @@ export const activities = pgTable(
     // "user" when the traveler added it. Null on rows from before this was kept.
     // Background lookups skip "user": a name like "Lunch with Mei" has no place to find.
     source: text("source").$type<"user" | "ai">(),
+
+    // Pinned by the traveler: AI may not remove it or change its time.
+    locked: boolean("locked").notNull().default(false),
 
     // Tracks last enrichment attempt to avoid retrying too frequently
     lastEnrichAttempt: timestamp("last_enrich_attempt", { withTimezone: true }),

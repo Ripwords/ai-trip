@@ -78,6 +78,8 @@ function undo(activityId: string): boolean {
 /** Whether a request must wait for the held delete, so the server never works from a removed stop. */
 export function needsHeldFlush(url: string, method: string | undefined): boolean {
   if (!url.startsWith("/api/trips/") || sending.has(url)) return false
+  // Checks run by themselves after a change, so they would end every Undo early.
+  if (url.endsWith("/review")) return false
   return (method ?? "GET").toUpperCase() !== "GET"
 }
 

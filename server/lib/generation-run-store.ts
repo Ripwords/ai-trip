@@ -142,6 +142,20 @@ export const generationRunStore: GenerationRunStore = {
       })
   },
 
+  async reopenDays(runId, dayIds) {
+    if (dayIds.length === 0) return
+    await db
+      .update(tripGenerationRunDays)
+      .set({ status: "pending" })
+      .where(
+        and(
+          eq(tripGenerationRunDays.runId, runId),
+          inArray(tripGenerationRunDays.dayId, dayIds),
+          eq(tripGenerationRunDays.status, "succeeded"),
+        ),
+      )
+  },
+
   /**
    * The whole idempotency guarantee lives in this one statement: a single
    * conditional UPDATE whose WHERE mirrors `isClaimable`. Two concurrent

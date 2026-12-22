@@ -8,6 +8,7 @@ const stop = {
   estimatedDurationMinutes: 60,
   costEstimate: "12.50",
   notes: "Bring cash",
+  locked: false,
 }
 const edit = (changes: Partial<ReturnType<typeof stopForm>>, from = stop) => {
   const form = stopForm(from, "day-1")
@@ -23,6 +24,14 @@ describe("editing a stop", () => {
   it("sends nothing when nothing changed, not even a time it cannot show", () => {
     expect(edit({})).toEqual({ ok: true, changes: {}, toDayId: null })
     expect(edit({}, { ...stop, suggestedTime: "Morning" })).toMatchObject({ changes: {} })
+  })
+
+  it("sends a pin only when it is switched", () => {
+    expect(edit({ pinned: true })).toMatchObject({ changes: { locked: true } })
+    expect(edit({ pinned: true }, { ...stop, locked: true })).toMatchObject({ changes: {} })
+    expect(edit({ pinned: false }, { ...stop, locked: true })).toMatchObject({
+      changes: { locked: false },
+    })
   })
 
   it("sends only what changed, and clears what was emptied", () => {

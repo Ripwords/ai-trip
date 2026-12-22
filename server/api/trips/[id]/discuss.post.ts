@@ -9,6 +9,7 @@ import { db } from "../../../db"
 import { expenses, itineraryDays, tripIdeas, trips } from "../../../db/schema"
 import { uuidParamsSchema } from "../../../utils/schemas"
 import { normalizeTransportMode } from "../../../utils/transport"
+import { buildCardsCtx } from "../../../lib/discuss-cards"
 import { DISCUSS_MESSAGE_MAX_CHARS, prepareDiscussHistory } from "../../../lib/discuss-history"
 import { createDiscussTools } from "../../../lib/ai-tools"
 import { scopeDiscussTools, type ScopedDiscussTools } from "../../../lib/discuss-tool-scope"
@@ -29,14 +30,16 @@ import {
   worstCaseThinkingCredits,
 } from "../../../utils/ai-credit-cost"
 import { getTripWithRelations, loadPartySize } from "../../../lib/trips"
-import { buildTripContext } from "../../../lib/discuss-context"
+import { buildFindingsCtx, buildTripContext, openDayLine } from "../../../lib/discuss-context"
+import type { DayRef } from "../../../lib/proposal-targeting"
+import { allFindings } from "../../../lib/itinerary-review"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
 import { aiProviderOptions, thinkingAvailable } from "../../../lib/ai-config"
 import type { FlightPromptInput } from "../../../lib/ai"
 import { stampGroup } from "../../../lib/proposal-targeting"
 import type { Proposal } from "../../../lib/proposals"
-import { mapChunk, toSseFrame } from "../../../lib/discuss-stream"
-import { persistChatTurn } from "../../../lib/trip-chat"
+import { joinStepText, mapChunk, replyText, toSseFrame } from "../../../lib/discuss-stream"
+import { loadChatHistory, persistChatTurn } from "../../../lib/trip-chat"
 
 const discussBodySchema = z.object({
   messages: z
@@ -155,7 +158,7 @@ export default defineEventHandler(async (event) => {
   let cleanMessages: { role: "user" | "assistant"; content: string }[]
   let dayId: string | null
   let transportMode: ReturnType<typeof normalizeTransportMode>
-  let days: { id: string; dayNumber: number }[]
+  let days: DayRef[]
   let proposalCollector: Proposal[]
   // The user's own words for this turn, captured BEFORE the trip context is
   // prefixed onto the last user message below. Persisting the prefixed copy
@@ -190,7 +193,11 @@ export default defineEventHandler(async (event) => {
     // Load the trip with days+activities once — reused for both the injected
     // trip context and the tools' day list, avoiding a redundant second fetch.
     const tripForCtx = await getTripWithRelations(id)
-    days = (tripForCtx?.days ?? []).map((d) => ({ id: d.id, dayNumber: d.dayNumber }))
+    days = (tripForCtx?.days ?? []).map((d) => ({
+      id: d.id,
+      dayNumber: d.dayNumber,
+      date: d.date,
+    }))
 
     // Flight context — arrival/departure times bound what the agent may schedule
     // on those days. Degrades to "no flights" on failure rather than blocking.
@@ -248,17 +255,24 @@ export default defineEventHandler(async (event) => {
     // than the silent guess this replaced.
     const party = await loadPartySize(trip)
 
+    let cards = ""
+    try {
+      cards = buildCardsCtx(await loadChatHistory(id, session.user.id), days)
+    } catch (e: unknown) {
+      console.error("[discuss.post] Card outcomes unavailable, proceeding without:", e)
+    }
+
     // Inject trip context into the latest user message so the agent has it on every turn
     // without needing to call read_day / read_trip_summary.
     const tripContext = tripForCtx
-      ? buildTripContext(
+      ? `${buildTripContext(
           tripForCtx,
           dayId,
           flights,
           { tripNotes: trip.tripNotes, savedIdeas },
           spend,
           party,
-        )
+        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights }), dayId)}\n${cards}`
       : ""
     if (tripContext) {
       const lastUserIdx = cleanMessages.findLastIndex((m) => m.role === "user")
@@ -266,7 +280,7 @@ export default defineEventHandler(async (event) => {
         const original = cleanMessages[lastUserIdx]!
         cleanMessages[lastUserIdx] = {
           role: original.role,
-          content: `[Trip context — current state of the user's plan]\n${tripContext}\n\n[User]\n${original.content}`,
+          content: `[Trip context — current state of the user's plan]\n${tripContext}\n\n${openDayLine(days, dayId)}[User]\n${original.content}`,
         }
       }
     }
@@ -288,6 +302,7 @@ export default defineEventHandler(async (event) => {
           usdRate,
           userId: session.user.id,
           destination: trip.destination,
+          mustRespect: trip.preferences?.mustRespect,
         },
         proposalCollector,
       ),
@@ -400,6 +415,8 @@ export default defineEventHandler(async (event) => {
         abortSignal: controller.signal,
       })
 
+      let newStep = false
+      const steps: { text: string; tools: string[] }[] = [{ text: "", tools: [] }]
       for await (const chunk of result.fullStream) {
         // Mastra enqueues provider/model failures as an ordinary `error` chunk and lets
         // the stream close cleanly rather than rejecting. Without this, the loop
@@ -415,7 +432,12 @@ export default defineEventHandler(async (event) => {
         // Renamed from Mastra's `step-finish`. This counter drives BILLING via
         // creditsForSteps, so a silent miss here would meter every turn as one
         // step and undercharge every research-heavy turn.
-        if (chunk.type === "finish-step") stepsUsed++
+        if (chunk.type === "finish-step") {
+          stepsUsed++
+          newStep = true
+          steps.push({ text: "", tools: [] })
+        }
+        if (chunk.type === "tool-call") steps.at(-1)?.tools.push(chunk.toolName)
         const mapped = mapChunk(chunk)
         if (!mapped) continue
         if (mapped.type === "tool") {
@@ -428,8 +450,12 @@ export default defineEventHandler(async (event) => {
           // is still refunded below.
           await stream.push(toSseFrame({ event: "thinking", data: { delta: mapped.delta } }))
         } else {
-          streamedText += mapped.delta
-          await stream.push(toSseFrame({ event: "text", data: { delta: mapped.delta } }))
+          const delta = joinStepText(streamedText, mapped.delta, newStep)
+          newStep = false
+          streamedText += delta
+          const step = steps.at(-1)
+          if (step) step.text += mapped.delta
+          await stream.push(toSseFrame({ event: "text", data: { delta } }))
         }
       }
 
@@ -453,7 +479,7 @@ export default defineEventHandler(async (event) => {
         return
       }
 
-      const final = fallbackDiscussMessage(streamedText, proposalCollector.length)
+      const final = fallbackDiscussMessage(replyText(steps), proposalCollector.length)
       // shouldRefund is exactly !streamedAny: fallbackDiscussMessage refunds iff
       // text.trim() is empty AND there are no proposals, which is the precise
       // negation of streamedAny's OR above (same trim(), same proposal check) —

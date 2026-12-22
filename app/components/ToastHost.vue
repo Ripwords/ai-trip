@@ -21,7 +21,7 @@ function runAction(t: Toast) {
   <Teleport to="body">
     <!-- aria-live=polite for info/success; individual error toasts use role=alert (assertive) -->
     <div
-      class="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:items-end sm:pb-4"
+      class="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:left-4 sm:bottom-20 sm:items-start sm:pb-4"
       aria-live="polite"
     >
       <TransitionGroup

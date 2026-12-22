@@ -1,349 +1,164 @@
 <script setup lang="ts">
 import type { ReviewFinding } from "~/types/review"
-import type { TripDay } from "~/types/trip"
 
-type ReviewScope = "day" | "trip"
-type ReviewSeverity = "critical" | "warning" | "suggestion"
-
-interface ReviewResult {
-  scope: ReviewScope
-  dayId?: string
-  /** Only present when the deep (AI judgment) review was requested. */
-  judgment?: { ran: boolean; reason?: string }
-  findings: Record<ReviewSeverity, ReviewFinding[]>
-  summary: {
-    checkedDays: number
-    checkedActivities: number
-    totalFindings: number
-    critical: number
-    warning: number
-    suggestion: number
-  }
-}
-
-const props = withDefaults(
-  defineProps<{
-    tripId: string
-    days: TripDay[]
-    initialScope?: ReviewScope
-    initialDayId?: string
-    canEdit?: boolean
-  }>(),
-  {
-    initialScope: "trip",
-    initialDayId: undefined,
-    canEdit: false,
-  },
-)
-
-const emit = defineEmits<{
-  "update:scope": [scope: ReviewScope]
-  "update:dayId": [dayId: string | undefined]
-  reviewed: [result: ReviewResult]
-  fix: [finding: ReviewFinding]
+const props = defineProps<{
+  findings: ReviewFinding[]
+  checked: boolean
+  checking: boolean
+  checkFailed: boolean
+  hasStops: boolean
+  days: { id: string; date: string }[]
+  /** What the paid look added, or null when it hasn't been asked for. */
+  deeper: ReviewFinding[] | null
+  deeperIsOld: boolean
+  deeperLoading: boolean
+  deeperError: string
+  canEdit: boolean
 }>()
 
-const scope = ref<ReviewScope>(props.initialScope)
-const selectedDayId = ref<string | undefined>(props.initialDayId ?? props.days[0]?.id)
-const result = ref<ReviewResult | null>(null)
-const loading = ref(false)
-/** True only while the opt-in AI judgment pass is running (it costs a credit). */
-const deepLoading = ref(false)
-const error = ref("")
+const emit = defineEmits<{
+  fix: [finding: ReviewFinding]
+  check: []
+  askDeeper: []
+}>()
 
-const severityMeta: Record<
-  ReviewSeverity,
-  { label: string; icon: string; badgeClass: string; iconClass: string }
-> = {
-  critical: {
-    label: "Critical",
-    icon: "lucide:circle-alert",
-    badgeClass: "bg-red-50 text-red-700",
-    iconClass: "text-red-700",
-  },
-  warning: {
-    label: "Warnings",
-    icon: "lucide:triangle-alert",
-    badgeClass: "bg-amber-50 text-amber-700",
-    iconClass: "text-amber-600",
-  },
-  suggestion: {
-    label: "Suggestions",
-    icon: "lucide:lightbulb",
-    badgeClass: "bg-ocean-50 text-ocean-700",
-    iconClass: "text-ocean-500",
-  },
+const grouped = computed(() => groupFindings(props.findings))
+const deeperDays = computed(() => groupFindings(props.deeper ?? []).days)
+
+function heading(dayId: string, dayNumber: number): string {
+  const date = props.days.find((d) => d.id === dayId)?.date
+  return date ? `Day ${dayNumber} · ${dayLabel(date)}` : `Day ${dayNumber}`
 }
-
-const severityOrder: ReviewSeverity[] = ["critical", "warning", "suggestion"]
-
-const selectedDay = computed(() => props.days.find((day) => day.id === selectedDayId.value))
-
-const visibleGroups = computed(() => {
-  if (!result.value) return []
-  return severityOrder
-    .map((severity) => ({
-      severity,
-      meta: severityMeta[severity],
-      findings: result.value!.findings[severity],
-    }))
-    .filter((group) => group.findings.length > 0)
-})
-
-watch(scope, (value) => {
-  emit("update:scope", value)
-  if (value === "day" && !selectedDayId.value) selectedDayId.value = props.days[0]?.id
-})
-
-watch(selectedDayId, (value) => {
-  emit("update:dayId", value)
-})
-
-watch(
-  () => props.initialScope,
-  (value) => {
-    scope.value = value
-  },
-)
-
-watch(
-  () => props.initialDayId,
-  (value) => {
-    if (value && props.days.some((day) => day.id === value)) {
-      selectedDayId.value = value
-    }
-  },
-)
-
-watch(
-  () => props.days,
-  (days) => {
-    if (selectedDayId.value && days.some((day) => day.id === selectedDayId.value)) return
-    selectedDayId.value = days[0]?.id
-  },
-)
-
-// Fixing a finding from here edits the trip, so recheck it. A deep review costs a
-// credit, so its result stays until the traveler asks for another.
-watch(
-  () => props.days,
-  () => {
-    if (result.value && !result.value.judgment?.ran && !loading.value) void runReview()
-  },
-)
-
-watch([scope, selectedDayId], () => {
-  if (result.value && !loading.value) void runReview()
-})
-
-async function runReview(options: { judgment?: boolean } = {}) {
-  if (scope.value === "day" && !selectedDayId.value) {
-    error.value = "Choose a day to review."
-    return
-  }
-
-  const judgment = options.judgment ?? false
-  loading.value = true
-  deepLoading.value = judgment
-  error.value = ""
-
-  try {
-    const review = await $fetch<ReviewResult>(`/api/trips/${props.tripId}/review`, {
-      method: "POST",
-      body: {
-        scope: scope.value,
-        dayId: scope.value === "day" ? selectedDayId.value : undefined,
-        judgment,
-      },
-    })
-    result.value = review
-    emit("reviewed", review)
-    if (judgment && review.judgment && !review.judgment.ran) {
-      // The credit was refunded server-side; say so rather than pretending the
-      // deep pass ran and found nothing.
-      error.value = "The deep review couldn't run this time. Showing the standard checks instead."
-    }
-  } catch (e: unknown) {
-    console.error("Failed to review itinerary:", e)
-    error.value = "Review failed. Try again in a moment."
-  } finally {
-    loading.value = false
-    deepLoading.value = false
-  }
-}
-
-onMounted(() => {
-  runReview()
-})
 </script>
 
 <template>
-  <section class="rounded-2xl border border-sand-200 bg-white p-5 sm:p-6">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <div class="flex items-center gap-2">
-          <Icon name="lucide:sparkles" class="h-4 w-4 text-terra-500" />
-          <h2 class="text-base font-semibold text-sand-900">Itinerary Review</h2>
-        </div>
-        <p class="mt-1 text-sm text-sand-500">
-          Checks timing, routing, meals, and missing planning details.
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-sand-300 px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-50 disabled:cursor-not-allowed disabled:opacity-60"
-          :disabled="loading"
-          title="Uses one AI credit to look for pace, routing, opening-hours and interest problems the standard checks can't see."
-          @click="runReview({ judgment: true })"
-        >
-          <Icon name="lucide:brain" class="h-4 w-4" :class="{ 'animate-pulse': deepLoading }" />
-          {{ deepLoading ? "Thinking" : "Deep review" }}
-        </button>
-
-        <button
-          type="button"
-          class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-cta px-3 text-sm font-medium text-white transition hover:bg-cta-hover disabled:cursor-not-allowed disabled:opacity-60"
-          :disabled="loading"
-          @click="runReview()"
-        >
-          <Icon name="lucide:refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': loading }" />
-          {{ loading ? "Reviewing" : "Review" }}
-        </button>
-      </div>
-    </div>
-
-    <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-      <div class="inline-flex w-fit rounded-lg border border-sand-200 bg-sand-50 p-1">
-        <button
-          type="button"
-          class="inline-flex min-h-11 items-center rounded-md px-3 text-sm transition"
-          :class="
-            scope === 'trip' ? 'bg-white font-medium text-sand-900 shadow-sm' : 'text-sand-500'
-          "
-          @click="scope = 'trip'"
-        >
-          Trip
-        </button>
-        <button
-          type="button"
-          class="inline-flex min-h-11 items-center rounded-md px-3 text-sm transition"
-          :class="
-            scope === 'day' ? 'bg-white font-medium text-sand-900 shadow-sm' : 'text-sand-500'
-          "
-          @click="scope = 'day'"
-        >
-          Day
-        </button>
-      </div>
-
-      <select
-        v-if="scope === 'day'"
-        v-model="selectedDayId"
-        aria-label="Day to review"
-        class="h-9 rounded-lg border border-sand-300 bg-white px-3 text-sm text-sand-700 input-focus"
-      >
-        <option v-for="day in days" :key="day.id" :value="day.id">
-          Day {{ day.dayNumber }} - {{ day.date }}
-        </option>
-      </select>
-    </div>
-
-    <div
-      v-if="error"
-      role="alert"
-      class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-    >
-      {{ error }}
-    </div>
-
-    <div v-else-if="result" class="mt-5 space-y-5" :aria-busy="loading ? 'true' : 'false'">
-      <div class="grid gap-2 sm:grid-cols-4">
-        <div class="rounded-lg bg-sand-50 px-3 py-2">
-          <div class="text-xs text-sand-500">Findings</div>
-          <div class="text-lg font-semibold text-sand-900">{{ result.summary.totalFindings }}</div>
-        </div>
-        <div class="rounded-lg bg-sand-50 px-3 py-2">
-          <div class="text-xs text-sand-500">Days</div>
-          <div class="text-lg font-semibold text-sand-900">{{ result.summary.checkedDays }}</div>
-        </div>
-        <div class="rounded-lg bg-sand-50 px-3 py-2">
-          <div class="text-xs text-sand-500">Activities</div>
-          <div class="text-lg font-semibold text-sand-900">
-            {{ result.summary.checkedActivities }}
-          </div>
-        </div>
-        <div class="rounded-lg bg-sand-50 px-3 py-2">
-          <div class="text-xs text-sand-500">Scope</div>
-          <div class="truncate text-sm font-medium text-sand-900">
-            {{
-              result.scope === "trip"
-                ? "Whole trip"
-                : selectedDay
-                  ? `Day ${selectedDay.dayNumber}`
-                  : "Day"
-            }}
-          </div>
-        </div>
-      </div>
+  <div class="space-y-6">
+    <section class="rounded-2xl border border-sand-200 bg-white p-5 sm:p-6">
+      <h2 class="text-base font-semibold text-sand-900">Review</h2>
+      <p class="mt-1 text-sm text-sand-600">
+        Times, travel, opening hours and meals. Checked again whenever your plan changes.
+      </p>
 
       <div
-        v-if="result.summary.totalFindings === 0"
-        class="rounded-xl border border-forest-100 bg-forest-50 p-4"
+        v-if="checkFailed"
+        role="alert"
+        class="mt-4 flex flex-wrap items-center gap-x-3 rounded-xl bg-red-50 px-4 py-1 text-sm text-red-700"
       >
-        <div class="flex items-start gap-3">
-          <Icon name="lucide:check-circle-2" class="mt-0.5 h-5 w-5 text-forest-600" />
-          <div>
-            <h3 class="text-sm font-semibold text-forest-700">No issues found</h3>
-            <p class="mt-1 text-sm text-forest-700/80">
-              The selected itinerary has enough detail for these checks.
-            </p>
-          </div>
+        <p class="min-w-0 flex-1 basis-48 py-2">
+          {{
+            checked
+              ? "Couldn't check your latest changes. This is from before."
+              : "Couldn't check your trip."
+          }}
+        </p>
+        <button
+          type="button"
+          :disabled="checking"
+          class="min-h-11 rounded-lg px-2 font-medium underline-offset-4 hover:underline disabled:opacity-60 focus-ring"
+          @click="emit('check')"
+        >
+          {{ checking ? "Checking" : "Try again" }}
+        </button>
+      </div>
+
+      <div v-if="!checked && !checkFailed" class="mt-5 space-y-2" aria-busy="true">
+        <span class="sr-only">Checking your trip</span>
+        <div class="h-20 animate-pulse rounded-xl bg-sand-100" />
+        <div class="h-20 animate-pulse rounded-xl bg-sand-100" />
+      </div>
+
+      <template v-else-if="checked">
+        <p v-if="!hasStops && findings.length === 0" class="mt-5 text-sm text-sand-700">
+          Nothing to check yet. Add a few places and any problems will show here.
+        </p>
+        <p
+          v-else-if="findings.length === 0"
+          class="mt-5 flex items-center gap-2 rounded-xl bg-forest-50 px-4 py-3 text-sm font-medium text-forest-700"
+        >
+          <Icon name="lucide:check-circle-2" class="h-5 w-5 shrink-0" />
+          No problems found
+        </p>
+
+        <div v-if="grouped.trip.length > 0" class="mt-5">
+          <h3 class="text-sm font-semibold text-sand-600">Whole trip</h3>
+          <ul class="divide-y divide-sand-100">
+            <ReviewFindingRow
+              v-for="item in grouped.trip"
+              :key="item.finding.code"
+              :finding="{
+                ...item.finding,
+                title: item.title,
+                message: item.text,
+                recommendation: item.days,
+              }"
+              :can-edit="canEdit"
+              @fix="emit('fix', item.finding)"
+            />
+          </ul>
+        </div>
+
+        <div v-for="day in grouped.days" :key="day.dayId" class="mt-5">
+          <h3 class="text-sm font-semibold text-sand-600">
+            {{ heading(day.dayId, day.dayNumber) }}
+          </h3>
+          <ul class="divide-y divide-sand-100">
+            <ReviewFindingRow
+              v-for="finding in day.findings"
+              :key="finding.id"
+              :finding="finding"
+              :can-edit="canEdit"
+              @fix="emit('fix', $event)"
+            />
+          </ul>
+        </div>
+      </template>
+    </section>
+
+    <section v-if="hasStops" class="rounded-2xl border border-sand-200 bg-white p-5 sm:p-6">
+      <h2 class="text-base font-semibold text-sand-900">A second opinion</h2>
+      <p class="mt-1 text-sm text-sand-600">
+        AI reads the whole plan for pace, routes and how well it fits your interests. It only
+        comments, and changes nothing.
+      </p>
+
+      <div v-if="deeper" class="mt-4" :aria-busy="deeperLoading">
+        <p v-if="deeperIsOld" class="text-sm text-amber-700">
+          Your plan has changed since this was written.
+        </p>
+        <p v-if="deeper.length === 0" class="text-sm text-sand-700">Nothing more to add.</p>
+        <div v-for="day in deeperDays" :key="day.dayId" class="mt-4">
+          <h3 class="text-sm font-semibold text-sand-600">
+            {{ heading(day.dayId, day.dayNumber) }}
+          </h3>
+          <ul class="divide-y divide-sand-100">
+            <ReviewFindingRow
+              v-for="finding in day.findings"
+              :key="finding.id"
+              :finding="finding"
+              :can-edit="canEdit"
+              @fix="emit('fix', $event)"
+            />
+          </ul>
         </div>
       </div>
 
-      <div v-for="group in visibleGroups" :key="group.severity" class="space-y-2">
-        <div class="flex items-center gap-2">
-          <Icon :name="group.meta.icon" class="h-4 w-4" :class="group.meta.iconClass" />
-          <h3 class="text-sm font-semibold text-sand-800">{{ group.meta.label }}</h3>
-          <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="group.meta.badgeClass">
-            {{ group.findings.length }}
-          </span>
-        </div>
-
-        <div class="divide-y divide-sand-100 rounded-xl border border-sand-200">
-          <article v-for="finding in group.findings" :key="finding.id" class="p-4">
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <h4 class="text-sm font-semibold text-sand-900">{{ finding.title }}</h4>
-                <p class="mt-1 text-sm text-sand-600">{{ finding.message }}</p>
-              </div>
-              <span class="shrink-0 rounded-full bg-sand-100 px-2 py-0.5 text-xs text-sand-600">
-                Day {{ finding.dayNumber }}
-              </span>
-            </div>
-            <p class="mt-3 text-sm text-sand-700">
-              <span class="font-medium">Recommendation:</span>
-              {{ finding.recommendation }}
-            </p>
-            <div v-if="reviewFix(finding, canEdit)" class="mt-3 flex justify-end">
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-lg border border-sand-200 bg-white px-4 text-sm font-medium text-sand-700 transition hover:border-sand-300 hover:bg-sand-50 hover:text-terra-700 focus-ring"
-                @click="emit('fix', finding)"
-              >
-                {{ reviewFix(finding, canEdit)?.label }}
-              </button>
-            </div>
-          </article>
-        </div>
+      <p v-if="deeperError" role="alert" class="mt-3 text-sm text-red-700">{{ deeperError }}</p>
+      <div v-if="!deeper || deeperIsOld" class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          :disabled="deeperLoading"
+          class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-4 text-sm font-medium text-sand-700 transition hover:bg-sand-50 disabled:opacity-60 focus-ring"
+          @click="emit('askDeeper')"
+        >
+          <Icon
+            name="lucide:sparkles"
+            class="h-4 w-4"
+            :class="{ 'animate-pulse': deeperLoading }"
+          />
+          {{ deeperLoading ? "Reading your plan" : "Ask AI to look deeper" }}
+        </button>
+        <span class="text-sm text-sand-600">Uses 1 AI credit</span>
       </div>
-    </div>
-
-    <div v-else class="mt-5 space-y-2">
-      <div class="h-20 animate-pulse rounded-xl bg-sand-100" />
-      <div class="h-20 animate-pulse rounded-xl bg-sand-100" />
-    </div>
-  </section>
+    </section>
+  </div>
 </template>
