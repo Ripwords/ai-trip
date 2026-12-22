@@ -24,6 +24,7 @@ import {
   type ResearchLocation,
 } from "./ai-cache"
 import { filterDuplicateActivities } from "../utils/activity-dedup"
+import { buildMustRespectCtx } from "./must-respect"
 import { buildPartySizeCtx, resolvePartySize, type ResolvedPartySize } from "./party-size"
 
 // ── Schemas ──────────────────────────────────────────────────────────
@@ -233,8 +234,10 @@ MEALS: Default to including lunch and dinner. Skip when the traveler's plan alre
  * ends up with a table for two.
  */
 export function formatPreferences(prefs?: TripPreferences, party?: ResolvedPartySize): string {
-  const partyCtx = buildPartySizeCtx(party ?? resolvePartySize({ partySize: prefs?.partySize }))
-  if (!prefs) return partyCtx
+  const facts =
+    buildPartySizeCtx(party ?? resolvePartySize({ partySize: prefs?.partySize })) +
+    buildMustRespectCtx(prefs?.mustRespect)
+  if (!prefs) return facts
   const parts: string[] = []
 
   if (prefs.budget) {
@@ -277,8 +280,8 @@ export function formatPreferences(prefs?: TripPreferences, party?: ResolvedParty
   }
 
   return parts.length > 0
-    ? `${partyCtx}\nTRAVELER PREFERENCES (soft signals — many come from form defaults the traveler didn't actively pick; lean on them but don't treat any single one as a hard constraint):\n${parts.join("\n")}`
-    : partyCtx
+    ? `${facts}\nTRAVELER PREFERENCES (soft signals — many come from form defaults the traveler didn't actively pick; lean on them but don't treat any single one as a hard constraint):\n${parts.join("\n")}`
+    : facts
 }
 
 // ── Context Builders ─────────────────────────────────────────────────

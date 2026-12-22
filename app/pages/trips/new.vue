@@ -39,6 +39,7 @@ const pace = ref("")
 // and then to the AI naming whatever it assumed, which beats prefilling "2" and
 // having every traveler silently accept a number they never chose.
 const partySize = ref<string | number>("")
+const mustRespect = ref("")
 const currencyCode = ref("USD")
 const userTouchedCurrency = ref(false)
 const travelStyle = ref<string[]>([])
@@ -140,6 +141,7 @@ async function handleCreate() {
           pace: pace.value || undefined,
           partySize: parsePartySize(partySize.value) ?? undefined,
           travelStyle: travelStyle.value.length ? travelStyle.value : undefined,
+          mustRespect: mustRespect.value.trim() || undefined,
         },
       },
     })
@@ -246,7 +248,7 @@ async function handleCreate() {
           />
         </button>
         <p v-if="!showPreferences" class="text-sm text-sand-600">
-          Name, budget, pace, travellers and style. You can set these later too.
+          Name, must respects, budget, pace, travellers and style. You can set these later too.
         </p>
       </div>
 
@@ -262,6 +264,8 @@ async function handleCreate() {
             class="form-input"
           />
         </div>
+
+        <MustRespectField id="mustRespect" v-model="mustRespect" />
 
         <div class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0">
           <div>

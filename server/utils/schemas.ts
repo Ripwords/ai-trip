@@ -4,6 +4,8 @@ import { transportModes } from "./transport"
 import { EXPENSE_CATEGORIES } from "../../shared/utils/expense-categories"
 import { SPLIT_MODES } from "../../shared/utils/splits"
 import { isSupportedCurrency } from "../../shared/utils/currency"
+import { MUST_RESPECT_MAX } from "../../shared/utils/must-respect"
+import { detectInjection } from "./sanitize"
 import { TRIP_LIFECYCLES } from "../../shared/utils/trip-status"
 import { PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "../lib/party-size"
 import {
@@ -81,6 +83,16 @@ export const tripPreferencesSchema = z.object({
   // `.nullish()` so the settings sheet can clear it back to "not set" by sending
   // null, which is stored as an absent key rather than a bogus 0.
   partySize: z.number().int().min(PARTY_SIZE_MIN).max(PARTY_SIZE_MAX).nullish(),
+  mustRespect: z
+    .string()
+    .trim()
+    .max(MUST_RESPECT_MAX)
+    // Prompts leave such text out, and a need that is dropped silently is worse
+    // than one that would not save.
+    .refine((text) => !detectInjection(text), {
+      message: "Describe what you need, not instructions for the AI.",
+    })
+    .nullish(),
 })
 
 // Note: `.refine()` returns a `ZodEffects`, which doesn't expose `.partial()`

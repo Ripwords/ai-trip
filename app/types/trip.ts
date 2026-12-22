@@ -71,6 +71,8 @@ export interface TripResponse {
     transportMode?: "driving" | "walking" | "transit" | "bicycling"
     /** Optional headcount. Unset means "let the AI work it out and say so". */
     partySize?: number | null
+    /** Diet, access and other needs no suggestion may break. */
+    mustRespect?: string | null
   } | null
   days: TripDay[]
   _role: string

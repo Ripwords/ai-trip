@@ -7,6 +7,7 @@ import {
   type FlightPromptInput,
 } from "./ai"
 import { escapeCtx } from "../utils/sanitize"
+import { buildMustRespectCtx } from "./must-respect"
 import { buildPartySizeCtx, type ResolvedPartySize } from "./party-size"
 
 /** The slice of a trip the discuss context needs — structurally satisfied by getTripWithRelations. */
@@ -95,6 +96,9 @@ export function buildTripContext(
     guideWhenUnknown: true,
   })
   if (partyCtx) lines.push(partyCtx.trimStart())
+
+  const mustRespect = buildMustRespectCtx(trip.preferences?.mustRespect)
+  if (mustRespect) lines.push(mustRespect.trimStart())
 
   const prefs = trip.preferences
   if (prefs) {
