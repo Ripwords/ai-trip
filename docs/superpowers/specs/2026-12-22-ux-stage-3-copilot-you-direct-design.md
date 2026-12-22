@@ -53,6 +53,7 @@ A wins on the least new machinery and one consistent way to approve AI work.
 `buildTripContext` gains, for the open day: each stop's opening hours that weekday (or "closed"), coordinates to three decimals, cost, tags already recorded, pinned state, and the day's notes. Other days keep one line per stop. "No stay set" is said outright. Findings from `reviewItinerary` follow, full for the open day and one line each elsewhere, critical first, capped at 20.
 
 Two checks join the free review:
+
 - **Duplicate place**: the same `placeId` on two days, or twice in a day (warning). A stay or transport stop is ignored.
 - **Backtracking**: reordering the day's stops would cut straight-line distance by at least 30% and 2 km, with at least four located stops (suggestion). Meals and pinned stops make the order less free, so it is worded "may".
 
@@ -81,6 +82,7 @@ Your 4 stops stay as they are.
 Unticking a row leaves it out. The button counts what is ticked and is disabled at zero.
 
 **Generate** has two steps.
+
 1. The outline: one row per empty day with an editable theme and a tick. [Cancel] [Draft 3 days].
 2. Days are drafted one at a time. Each draft appears on its day. Progress reads "Drafting Day 3 of 5" with a Cancel that stops after the day in progress. Drafted days are kept. At the end: "3 days drafted. Look them over, then keep what you like" with [Review days] and [Keep all].
 
@@ -129,14 +131,14 @@ The Review tab drops the four count tiles and the Trip/Day switch, and groups by
 
 ## Failure cases that must read well
 
-| Case | What the user sees |
-|---|---|
-| Draft for a day that changed since | "Day 2 has changed since this was suggested." with [Ask again]. Add-only drafts still apply, because they touch nothing that exists |
-| Every suggestion was already on the plan, or could not be located | "Nothing new fits Day 2" and no charge |
-| Generate fails on day 3 | Days 1 and 2 stay as drafts. "Day 3 couldn't be drafted" with [Try again] |
-| Cancel | "Stopped. 2 days drafted." |
-| Viewer role | No Fill, Generate, pins or Suggest a fix. Findings stay visible |
-| Must respect left empty | Nothing is shown anywhere. No "Not set" |
+| Case                                                              | What the user sees                                                                                                                  |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Draft for a day that changed since                                | "Day 2 has changed since this was suggested." with [Ask again]. Add-only drafts still apply, because they touch nothing that exists |
+| Every suggestion was already on the plan, or could not be located | "Nothing new fits Day 2" and no charge                                                                                              |
+| Generate fails on day 3                                           | Days 1 and 2 stay as drafts. "Day 3 couldn't be drafted" with [Try again]                                                           |
+| Cancel                                                            | "Stopped. 2 days drafted."                                                                                                          |
+| Viewer role                                                       | No Fill, Generate, pins or Suggest a fix. Findings stay visible                                                                     |
+| Must respect left empty                                           | Nothing is shown anywhere. No "Not set"                                                                                             |
 
 ## Constraints
 
