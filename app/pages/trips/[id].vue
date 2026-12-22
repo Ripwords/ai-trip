@@ -2370,24 +2370,13 @@ function findDayForActivity(activityId: string): string | null {
                 ref="accommodationSectionRef"
                 :trip-id="tripId"
                 :day-id="activeDay.id"
-                :accommodation-name="activeDay.accommodationName"
-                :accommodation-address="activeDay.accommodationAddress"
-                :accommodation-lat="activeDay.accommodationLat"
-                :accommodation-lng="activeDay.accommodationLng"
-                :accommodation-place-id="activeDay.accommodationPlaceId"
+                :days="sortedDays"
+                :near="searchNear(sortedDays, activeDay.id)"
                 :previous-stay-name="activeDayStartLocation?.name ?? null"
                 :arrival-flight="activeDayArrivalFlight"
                 :departure-flight="activeDayDepartureFlight"
                 @focus-map="handleAccommodationFocus"
                 @editing="stayEditorOpen = $event"
-                :days="
-                  sortedDays.map((d) => ({
-                    id: d.id,
-                    dayNumber: d.dayNumber,
-                    date: d.date,
-                    accommodationName: d.accommodationName,
-                  }))
-                "
                 @updated="refresh"
               />
 

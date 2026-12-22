@@ -1,28 +1,7 @@
 <script setup lang="ts">
 import { placeStyle } from "~/utils/place-colors"
+import type { TripActivity as Activity } from "~/types/trip"
 import type { VoteState } from "~/utils/activity-votes"
-
-interface Activity {
-  id: string
-  name: string
-  type: string
-  description: string | null
-  placeId: string | null
-  lat: number | null
-  lng: number | null
-  address: string | null
-  rating: string | null
-  priceLevel: number | null
-  suggestedTime: string | null
-  estimatedDurationMinutes: number | null
-  costEstimate: string | null
-  notes: string | null
-  actualCost: string | null
-  photos: string[] | null
-  openingHours: string[] | null
-  tags: string[]
-  sortOrder: number
-}
 
 function formatPriceLevel(level: number): string {
   return "$".repeat(Math.min(level, 4))
@@ -462,7 +441,7 @@ function formatDuration(minutes: number): string {
         <span
           v-if="tags.hidden"
           class="rounded-full px-1 py-0.5 text-sm text-sand-600"
-          :title="activity.tags.slice(2).join(', ')"
+          :title="activity.tags?.slice(2).join(', ')"
           >+{{ tags.hidden }}</span
         >
       </div>

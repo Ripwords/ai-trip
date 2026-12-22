@@ -7,6 +7,7 @@ export interface TripActivity {
   lng: number | null
   address: string | null
   rating: string | null
+  priceLevel: number | null
   suggestedTime: string | null
   estimatedDurationMinutes: number | null
   costEstimate: string | null
