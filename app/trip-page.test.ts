@@ -34,11 +34,11 @@ describe("whole-trip generation is named for what it does (U1)", () => {
       /<template v-if="!hasActivities && !isViewer" #empty>[\s\S]*?<\/section>/,
     )
     assert.ok(block, "no empty-itinerary state on the page")
-    const [first, second] = block[0].match(/<button[\s\S]*?<\/button>/g) ?? []
+    const [first, second] = block[0].match(/<AppButton[\s\S]*?<\/AppButton>/g) ?? []
     assert.match(first ?? "", /handleAddActivity\(activeDay\.id\)[\s\S]*Add a place/)
-    assert.match(first ?? "", /bg-cta/)
+    assert.match(first ?? "", /look="primary"/)
     assert.match(second ?? "", /handleGenerateFullItinerary[\s\S]*Let AI draft the trip/)
-    assert.doesNotMatch(second ?? "", /bg-cta/)
+    assert.doesNotMatch(second ?? "", /look="primary"/)
   })
 })
 
@@ -49,5 +49,30 @@ describe("undoing an added draft", () => {
     assert.ok(save > -1)
     assert.ok(undo.indexOf("withCardUndone(") > save)
     assert.doesNotMatch(page, /(?<!await |function )markUndone\(/)
+  })
+})
+
+describe("the trip header's menus", () => {
+  const popover = readFileSync(new URL("./components/PopoverButton.vue", import.meta.url), "utf8")
+  const tabs = readFileSync(new URL("./components/TripDetailTabs.vue", import.meta.url), "utf8")
+
+  it("close on Escape, and put focus back on the button that opened them", () => {
+    assert.match(popover, /@keydown\.esc="onEscape"/)
+    assert.match(popover, /opener\.value\?\.focus\(\)/)
+    assert.match(tabs, /@keydown\.esc/)
+  })
+
+  it("stop listening to the page once the trip is closed", () => {
+    assert.match(popover, /removeEventListener\("pointerdown"/)
+    assert.doesNotMatch(page, /document\.addEventListener\("click"/)
+  })
+
+  it("keep one share button whether or not the trip is shared, so focus survives the change", () => {
+    assert.equal(page.match(/<PopoverButton/g)?.length, 2)
+  })
+
+  it("call the list of trips by its name", () => {
+    assert.doesNotMatch(page, /Back to dashboard/)
+    assert.equal(page.match(/Back to my trips/g)?.length, 2)
   })
 })

@@ -2074,18 +2074,9 @@ function handleTripUpdated(updated: unknown) {
   trip.value = { ...(updated as TripResponse), _role: role ?? "owner" }
 }
 
-// Close menus on click outside
-if (import.meta.client) {
-  document.addEventListener("click", (e) => {
-    const target = e.target as HTMLElement
-    if (showMoreMenu.value && !target.closest(".relative")) {
-      showMoreMenu.value = false
-    }
-    if ((showShareMenu.value || showShareChoice.value) && !target.closest(".relative")) {
-      showShareMenu.value = false
-      showShareChoice.value = false
-    }
-  })
+function exportTrip(run: () => unknown) {
+  showMoreMenu.value = false
+  void run()
 }
 
 const shareLoading = ref(false)
@@ -2104,7 +2095,6 @@ const shareExpiryLabel = computed(() => {
     : "Link works until you revoke it"
 })
 
-const showShareChoice = ref(false)
 const shareUrl = computed(() =>
   import.meta.client && shareActive.value && trip.value?.shareToken
     ? `${window.location.origin}/shared/${trip.value.shareToken}`
@@ -2118,7 +2108,7 @@ watch(showShareMenu, (open) => {
 
 async function handleToggleShare(expiry: "30d" | "never" = "30d") {
   shareLoading.value = true
-  showShareChoice.value = false
+  showShareMenu.value = false
   const wasActive = shareActive.value
   let createdToken: string | null = null
   try {
@@ -2182,12 +2172,7 @@ function findDayForActivity(activityId: string): string | null {
     <!-- Not found -->
     <div v-else-if="!trip" class="py-24 text-center">
       <p class="text-sand-600">Trip not found.</p>
-      <NuxtLink
-        to="/dashboard"
-        class="mt-4 inline-block text-sm font-medium text-terra-600 underline decoration-terra-300 transition hover:text-terra-700"
-      >
-        Back to dashboard
-      </NuxtLink>
+      <AppButton to="/dashboard" class="mt-4">Back to my trips</AppButton>
     </div>
 
     <!-- Trip detail -->
@@ -2207,13 +2192,13 @@ function findDayForActivity(activityId: string): string | null {
            prompt moved below the row so it cannot reintroduce the offset. -->
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 flex-1 items-center gap-1">
-          <NuxtLink
+          <AppButton
             to="/dashboard"
-            aria-label="Back to dashboard"
-            class="-ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-sand-400 transition hover:bg-sand-100 hover:text-sand-700"
-          >
-            <Icon name="lucide:arrow-left" class="h-5 w-5" />
-          </NuxtLink>
+            look="quiet"
+            icon="lucide:arrow-left"
+            label="Back to my trips"
+            class="-ml-2"
+          />
           <div class="min-w-0">
             <h1 class="truncate font-display text-2xl text-sand-900 sm:text-3xl">
               {{ tripDisplayName }}
@@ -2225,198 +2210,114 @@ function findDayForActivity(activityId: string): string | null {
         </div>
 
         <div class="flex shrink-0 items-center gap-0.5">
-          <button
+          <AppButton
             v-if="!isViewer"
-            type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-800 focus-ring"
-            title="Trip settings"
-            aria-label="Trip settings"
+            look="quiet"
+            icon="lucide:sliders-horizontal"
+            label="Trip settings"
             @click="showSettingsSheet ? (showSettingsSheet = false) : openSettings()"
+          />
+
+          <PopoverButton
+            v-if="tripRole === 'owner'"
+            v-model:open="showShareMenu"
+            :icon="shareCopied ? 'lucide:check' : shareActive ? 'lucide:link' : 'lucide:share-2'"
+            :label="
+              shareCopied ? 'Share link copied' : shareActive ? 'Share options' : 'Share a link'
+            "
+            :loading="shareLoading"
           >
-            <Icon name="lucide:sliders-horizontal" class="h-4 w-4" />
-          </button>
-
-          <template v-if="tripRole === 'owner'">
-            <div v-if="!shareActive" class="relative">
+            <template v-if="!shareActive">
+              <p class="px-3 pb-2 pt-1.5 text-sm text-sand-600">
+                Anyone with the link can view and copy this trip. Notes, costs, hotels and bookings
+                stay private.
+              </p>
               <button
                 type="button"
-                :disabled="shareLoading"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-800 disabled:opacity-50 focus-ring"
-                title="Share a link"
-                aria-label="Share a link"
-                aria-haspopup="menu"
-                :aria-expanded="showShareChoice"
-                @click="showShareChoice = !showShareChoice"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="handleToggleShare('30d')"
               >
-                <Icon
-                  :name="shareLoading ? 'lucide:loader' : 'lucide:share-2'"
-                  class="h-4 w-4"
-                  :class="{ 'animate-spin': shareLoading }"
+                <Icon name="lucide:clock" class="h-4 w-4 text-sand-500" />
+                Share for 30 days
+              </button>
+              <button
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="handleToggleShare('never')"
+              >
+                <Icon name="lucide:infinity" class="h-4 w-4 text-sand-500" />
+                Share until I revoke it
+              </button>
+            </template>
+            <template v-else>
+              <p v-if="shareExpiryLabel" class="px-3 pb-2 pt-1.5 text-sm text-sand-600">
+                {{ shareExpiryLabel }}
+              </p>
+              <div v-if="shareCopyBlocked" class="px-3 pb-2">
+                <label for="share-link" class="block text-sm text-sand-700">
+                  {{ shareCopyBlocked }}
+                </label>
+                <input
+                  id="share-link"
+                  type="text"
+                  readonly
+                  :value="shareUrl"
+                  class="mt-2 min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 text-base text-sand-900 focus-ring"
+                  @focus="($event.target as HTMLInputElement).select()"
                 />
-              </button>
-              <div
-                v-if="showShareChoice"
-                role="menu"
-                class="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
-              >
-                <p class="border-b border-sand-100 px-3 pb-2 pt-1.5 text-sm text-sand-600">
-                  Anyone with the link can view and copy this trip. Notes, costs, hotels and
-                  bookings stay private.
-                </p>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50"
-                  @click="handleToggleShare('30d')"
-                >
-                  <Icon name="lucide:clock" class="h-4 w-4 text-sand-400" />
-                  Share for 30 days
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-sand-700 hover:bg-sand-50"
-                  @click="handleToggleShare('never')"
-                >
-                  <Icon name="lucide:infinity" class="h-4 w-4 text-sand-400" />
-                  Share until I revoke it
-                </button>
               </div>
-            </div>
-            <div v-else class="relative">
               <button
                 type="button"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-ocean-600 transition hover:bg-ocean-50 focus-ring"
-                :title="shareCopied ? 'Copied!' : 'Share options'"
-                :aria-label="shareCopied ? 'Share link copied' : 'Share options'"
-                aria-haspopup="menu"
-                :aria-expanded="showShareMenu"
-                @click="showShareMenu = !showShareMenu"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+                @click="copyShareLink('Your browser blocked copying. Copy it here:')"
               >
-                <Icon :name="shareCopied ? 'lucide:check' : 'lucide:link'" class="h-4 w-4" />
+                <Icon name="lucide:copy" class="h-4 w-4 text-sand-500" />
+                Copy link
               </button>
-              <Transition
-                enter-active-class="duration-150 ease-out"
-                enter-from-class="opacity-0 scale-95"
-                enter-to-class="opacity-100 scale-100"
-                leave-active-class="duration-100 ease-in"
-                leave-from-class="opacity-100 scale-100"
-                leave-to-class="opacity-0 scale-95"
+              <button
+                type="button"
+                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-red-700 hover:bg-red-50"
+                @click="handleToggleShare()"
               >
-                <div
-                  v-if="showShareMenu"
-                  class="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
-                >
-                  <p
-                    v-if="shareExpiryLabel"
-                    class="border-b border-sand-100 px-3 pb-2 pt-1.5 text-sm text-sand-500"
-                  >
-                    {{ shareExpiryLabel }}
-                  </p>
-                  <div v-if="shareCopyBlocked" class="border-b border-sand-100 px-3 py-2">
-                    <label for="share-link" class="block text-sm text-sand-700">
-                      {{ shareCopyBlocked }}
-                    </label>
-                    <input
-                      id="share-link"
-                      type="text"
-                      readonly
-                      :value="shareUrl"
-                      class="mt-2 min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 text-base text-sand-900 focus-ring"
-                      @focus="($event.target as HTMLInputElement).select()"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-sand-700 hover:bg-sand-50"
-                    @click="copyShareLink('Your browser blocked copying. Copy it here:')"
-                  >
-                    <Icon name="lucide:copy" class="h-4 w-4 text-sand-400" />
-                    Copy link
-                  </button>
-                  <button
-                    type="button"
-                    class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
-                    @click="
-                      () => {
-                        handleToggleShare()
-                        showShareMenu = false
-                      }
-                    "
-                  >
-                    <Icon name="lucide:link-2-off" class="h-4 w-4" />
-                    Revoke link
-                  </button>
-                </div>
-              </Transition>
-            </div>
-          </template>
+                <Icon name="lucide:link-2-off" class="h-4 w-4" />
+                Revoke link
+              </button>
+            </template>
+          </PopoverButton>
 
-          <div class="relative">
+          <PopoverButton
+            v-model:open="showMoreMenu"
+            icon="lucide:more-horizontal"
+            label="More options"
+          >
             <button
               type="button"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sand-500 transition hover:bg-sand-100 hover:text-sand-800 focus-ring"
-              title="More options"
-              aria-label="More options"
-              aria-haspopup="menu"
-              :aria-expanded="showMoreMenu"
-              @click="showMoreMenu = !showMoreMenu"
+              class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+              @click="exportTrip(handleExportKml)"
             >
-              <Icon name="lucide:more-horizontal" class="h-4 w-4" />
+              <Icon name="lucide:map" class="h-4 w-4 text-sand-500" />
+              Export KML
             </button>
-            <Transition
-              enter-active-class="duration-150 ease-out"
-              enter-from-class="opacity-0 scale-95"
-              enter-to-class="opacity-100 scale-100"
-              leave-active-class="duration-100 ease-in"
-              leave-from-class="opacity-100 scale-100"
-              leave-to-class="opacity-0 scale-95"
+            <button
+              type="button"
+              class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
+              @click="exportTrip(handleExportPdf)"
             >
-              <div
-                v-if="showMoreMenu"
-                class="absolute right-0 top-full z-20 mt-1 w-44 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
-              >
-                <button
-                  type="button"
-                  class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-sand-700 hover:bg-sand-50"
-                  @click="
-                    () => {
-                      handleExportKml()
-                      showMoreMenu = false
-                    }
-                  "
-                >
-                  <Icon name="lucide:map" class="h-4 w-4 text-sand-400" />
-                  Export KML
-                </button>
-                <button
-                  type="button"
-                  class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-sand-700 hover:bg-sand-50"
-                  @click="
-                    () => {
-                      handleExportPdf()
-                      showMoreMenu = false
-                    }
-                  "
-                >
-                  <Icon name="lucide:file-down" class="h-4 w-4 text-sand-400" />
-                  Export PDF
-                </button>
-              </div>
-            </Transition>
-          </div>
+              <Icon name="lucide:file-down" class="h-4 w-4 text-sand-500" />
+              Export PDF
+            </button>
+          </PopoverButton>
         </div>
       </div>
 
-      <button
+      <AppButton
         v-if="!trip.countryCode && !isViewer"
-        type="button"
-        class="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-sand-200 bg-white px-2.5 text-xs font-medium text-sand-700 transition hover:bg-sand-50"
+        icon="lucide:map-pin"
+        class="mt-2"
         @click="openSettings('country')"
       >
-        <Icon name="lucide:map-pin" class="h-3.5 w-3.5 text-red-600" />
         Set a destination
-      </button>
+      </AppButton>
 
       <!-- Tabs. Tighter on mobile: mt-6 left a conspicuous band of dead space
            between the title and the tab row on a phone. -->
@@ -2574,24 +2475,21 @@ function findDayForActivity(activityId: string): string | null {
                           change.
                         </p>
                         <div class="mt-4 flex flex-wrap gap-2">
-                          <button
-                            type="button"
+                          <AppButton
+                            look="primary"
+                            icon="lucide:plus"
                             :disabled="aiMutating"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
                             @click="handleAddActivity(activeDay.id)"
                           >
-                            <Icon name="lucide:plus" class="h-4 w-4" />
                             Add a place
-                          </button>
-                          <button
-                            type="button"
+                          </AppButton>
+                          <AppButton
+                            icon="lucide:wand-2"
                             :disabled="draftingDays || aiMutating"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-5 text-sm font-medium text-sand-800 transition hover:bg-sand-100 disabled:opacity-50 focus-ring"
                             @click="handleGenerateFullItinerary"
                           >
-                            <Icon name="lucide:wand-2" class="h-4 w-4" />
                             Let AI draft the trip
-                          </button>
+                          </AppButton>
                         </div>
                       </section>
                     </template>
@@ -2619,15 +2517,16 @@ function findDayForActivity(activityId: string): string | null {
                   'sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 sm:bottom-6'
                 "
               >
-                <button
-                  type="button"
+                <AppButton
+                  look="primary"
+                  icon="lucide:plus"
+                  class="shadow-lg"
+                  block
                   :disabled="aiMutating"
-                  class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 text-sm font-medium text-white shadow-lg transition hover:bg-cta-hover disabled:bg-sand-300 focus-ring"
                   @click="handleAddActivity(activeDay.id)"
                 >
-                  <Icon name="lucide:plus" class="h-4 w-4" />
                   Add to {{ dayLabel(activeDay.date) }}
-                </button>
+                </AppButton>
               </div>
             </div>
 
