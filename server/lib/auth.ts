@@ -6,6 +6,7 @@ import { eq, and } from "drizzle-orm"
 import { db } from "../db"
 import { admin, jwt } from "better-auth/plugins"
 import { activityLog, tripMembers, user as userTable } from "../db/schema"
+import { joinedMember } from "./trip-members"
 
 if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set")
 
@@ -155,11 +156,7 @@ export const auth = betterAuth({
               // Auto-accept
               await db
                 .update(tripMembers)
-                .set({
-                  userId: session.userId,
-                  status: "active",
-                  inviteToken: null,
-                })
+                .set(joinedMember(session.userId))
                 .where(eq(tripMembers.id, invite.id))
 
               await db.insert(activityLog).values({

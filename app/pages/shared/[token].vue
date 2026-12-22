@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { authClient } from "../../lib/auth-client"
 import { RETURN_TO_PARAM } from "../../utils/auth-redirect"
+import { openingDay } from "../../utils/first-day"
 definePageMeta({ layout: "default" })
 
 interface SharedActivity {
@@ -37,7 +38,13 @@ interface SharedTrip {
 const route = useRoute()
 const token = route.params.token as string
 
-const { data: trip, error } = useLazyFetch<SharedTrip>(`/api/shared/${token}`)
+const {
+  data: trip,
+  error,
+  status: loadStatus,
+  refresh,
+} = useLazyFetch<SharedTrip>(`/api/shared/${token}`)
+const linkIsDead = computed(() => [400, 404, 410].includes(error.value?.statusCode ?? 0))
 
 // Copying needs an account. Signed-out visitors sign in and come back with
 // ?copy=1, which reopens the dialog so they land where they left off.
@@ -81,12 +88,14 @@ useSchemaOrg([
 
 const activeDayId = ref<string | null>(null)
 const highlightedActivityId = ref<string | null>(null)
+const mapBox = ref<HTMLElement | null>(null)
 const tripMapRef = ref<{ centerOnActivity: (a: SharedActivity) => void } | null>(null)
 
 function handleActivityClick(activity: SharedActivity) {
   highlightedActivityId.value = activity.id
   if (tripMapRef.value && activity.lat != null && activity.lng != null) {
     tripMapRef.value.centerOnActivity(activity)
+    mapBox.value?.scrollIntoView({ behavior: "smooth", block: "nearest" })
   }
 }
 
@@ -103,16 +112,33 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
+const today = useCalendarToday()
+
 // Derive the current day from data so SSR and client agree on first render —
 // Vue does not rectify hydration class mismatches in production.
 const currentDayId = computed(() => {
   if (activeDayId.value && sortedDays.value.some((d) => d.id === activeDayId.value)) {
     return activeDayId.value
   }
-  return sortedDays.value[0]?.id ?? null
+  return openingDay(sortedDays.value, today.value)
 })
 
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === currentDayId.value) ?? null)
+
+const onMap = (a: SharedActivity) => a.lat != null && a.lng != null
+const mappable = computed(() => activeDay.value?.activities.some(onMap) ?? false)
+
+const dayStrip = ref<HTMLElement | null>(null)
+watch(
+  currentDayId,
+  async () => {
+    await nextTick()
+    const strip = dayStrip.value
+    const tab = strip?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (strip && tab) strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2
+  },
+  { flush: "post" },
+)
 
 function mapsLinkFor(activity: SharedActivity): string {
   const base = "https://www.google.com/maps/search/?api=1&query="
@@ -130,9 +156,28 @@ function mapsLinkFor(activity: SharedActivity): string {
 
 <template>
   <div class="mx-auto max-w-6xl px-4 py-8">
-    <div v-if="error" role="alert" class="text-center">
-      <h1 class="font-display text-2xl text-sand-900">Trip Not Found</h1>
-      <p class="mt-2 text-sand-600">This shared link may have expired or been removed.</p>
+    <div v-if="error" role="alert" class="mx-auto max-w-md py-12 text-center">
+      <template v-if="linkIsDead">
+        <h1 class="font-display text-2xl text-sand-900">This link doesn't work any more</h1>
+        <p class="mt-2 text-sand-600">
+          It may have expired, or the owner stopped sharing. Ask them for a new one.
+        </p>
+        <AppButton look="primary" :to="signedIn ? '/dashboard' : '/'" class="mt-6">
+          {{ signedIn ? "Go to my trips" : "Go home" }}
+        </AppButton>
+      </template>
+      <template v-else>
+        <h1 class="font-display text-2xl text-sand-900">Couldn't load this trip</h1>
+        <p class="mt-2 text-sand-600">Check your connection and try again.</p>
+        <AppButton
+          look="primary"
+          class="mt-6"
+          :loading="loadStatus === 'pending'"
+          @click="refresh()"
+        >
+          Try again
+        </AppButton>
+      </template>
     </div>
 
     <!-- Loading skeleton -->
@@ -159,7 +204,7 @@ function mapsLinkFor(activity: SharedActivity): string {
       <!-- Header -->
       <div class="text-center">
         <h1 class="font-display text-3xl text-sand-900">{{ trip.destination }}</h1>
-        <p class="mt-1 flex items-center justify-center gap-1 text-sm text-sand-500">
+        <p class="mt-1 flex items-center justify-center gap-1 text-sm text-sand-600">
           <Icon name="lucide:calendar" class="h-3.5 w-3.5" />
           <NuxtTime
             :datetime="trip.startDate + 'T00:00:00Z'"
@@ -179,29 +224,23 @@ function mapsLinkFor(activity: SharedActivity): string {
           />
         </p>
         <span
-          class="mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium"
+          class="mt-2 inline-block rounded-full px-2.5 py-0.5 text-sm font-medium"
           :class="getTripStatus(trip.startDate, trip.endDate, trip.status).badgeClass"
         >
           {{ getTripStatus(trip.startDate, trip.endDate, trip.status).label }}
         </span>
         <div class="mt-4 flex justify-center">
-          <button
+          <AppButton
             v-if="signedIn"
-            type="button"
-            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+            look="primary"
+            icon="lucide:copy-plus"
             @click="copyOpen = true"
           >
-            <Icon name="lucide:copy-plus" class="h-4 w-4" />
             Copy this trip
-          </button>
-          <NuxtLink
-            v-else
-            :to="signInToCopy"
-            class="flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
-          >
-            <Icon name="lucide:copy-plus" class="h-4 w-4" />
+          </AppButton>
+          <AppButton v-else look="primary" icon="lucide:copy-plus" :to="signInToCopy">
             Sign in to copy this trip
-          </NuxtLink>
+          </AppButton>
         </div>
         <CopyTripModal
           :open="copyOpen"
@@ -213,29 +252,36 @@ function mapsLinkFor(activity: SharedActivity): string {
       </div>
 
       <!-- Day tabs -->
-      <div class="mt-8 flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
+      <div
+        ref="dayStrip"
+        role="group"
+        aria-label="Days"
+        class="relative mt-8 flex gap-2 overflow-x-auto px-1 py-1 scrollbar-thin"
+      >
         <button
           v-for="day in sortedDays"
           :key="day.id"
           type="button"
           :aria-pressed="day.id === currentDayId"
-          class="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-full px-4 py-2.5 text-sm font-medium transition active:scale-95"
+          class="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 py-2 text-sm font-medium transition active:scale-95"
           :class="
             day.id === currentDayId
-              ? 'bg-cta text-white shadow-sm'
-              : 'bg-sand-100 text-sand-600 hover:bg-sand-200'
+              ? 'border-terra-400 bg-terra-50 text-terra-700'
+              : 'border-sand-200 bg-white text-sand-700 hover:border-sand-300'
           "
           @click="activeDayId = day.id"
         >
-          Day {{ day.dayNumber }} &middot;
-          <NuxtTime
-            :datetime="day.date + 'T00:00:00Z'"
-            time-zone="UTC"
-            locale="en-US"
-            weekday="short"
-            month="short"
-            day="numeric"
-          />
+          <span>
+            Day {{ day.dayNumber }} &middot;
+            <NuxtTime
+              :datetime="day.date + 'T00:00:00Z'"
+              time-zone="UTC"
+              locale="en-US"
+              weekday="short"
+              month="short"
+              day="numeric"
+            />
+          </span>
         </button>
       </div>
 
@@ -247,34 +293,39 @@ function mapsLinkFor(activity: SharedActivity): string {
             v-for="(activity, index) in activeDay.activities"
             :id="`shared-activity-${activity.id}`"
             :key="activity.id"
-            role="button"
-            tabindex="0"
-            :aria-label="`Show ${activity.name} on map`"
-            class="focus-ring cursor-pointer rounded-2xl border bg-white p-5 transition"
-            :class="
+            class="relative rounded-2xl border bg-white p-4 transition sm:p-5"
+            :class="[
               highlightedActivityId === activity.id
                 ? 'border-terra-400 ring-2 ring-terra-200'
-                : 'border-sand-200 hover:border-terra-300'
-            "
-            @click="handleActivityClick(activity)"
-            @keydown.enter.prevent="handleActivityClick(activity)"
-            @keydown.space.prevent="handleActivityClick(activity)"
+                : 'border-sand-200',
+              onMap(activity) && 'hover:border-terra-300',
+            ]"
           >
             <div class="flex items-start gap-3">
               <span
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cta text-xs font-bold text-white"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cta text-sm font-bold text-white"
               >
                 {{ index + 1 }}
               </span>
               <div class="min-w-0">
-                <h4 class="text-base font-semibold text-sand-900">{{ activity.name }}</h4>
+                <h2 class="text-base font-semibold text-sand-900">
+                  <button
+                    v-if="onMap(activity)"
+                    type="button"
+                    class="focus-ring rounded text-left after:absolute after:inset-0 after:rounded-2xl"
+                    @click="handleActivityClick(activity)"
+                  >
+                    {{ activity.name }}<span class="sr-only">, show on map</span>
+                  </button>
+                  <template v-else>{{ activity.name }}</template>
+                </h2>
                 <p v-if="activity.description" class="mt-1 text-sm text-sand-600">
                   {{ activity.description }}
                 </p>
                 <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-sand-500">
                   <span
                     v-if="activity.suggestedTime"
-                    class="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-xs font-semibold text-sand-700"
+                    class="inline-flex items-center gap-1 rounded-full bg-sand-100 px-2.5 py-0.5 text-sm font-semibold text-sand-700"
                   >
                     <Icon name="lucide:clock" class="h-3 w-3" />
                     {{ formatTime12h(activity.suggestedTime) }}
@@ -284,9 +335,8 @@ function mapsLinkFor(activity: SharedActivity): string {
                     :href="mapsLinkFor(activity)"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="-my-3 inline-flex min-w-0 max-w-full items-center gap-1.5 py-3 text-ocean-600 transition hover:text-terra-600"
+                    class="focus-ring relative z-10 -my-3 inline-flex min-w-0 max-w-full items-center gap-1.5 py-3 text-ocean-600 transition hover:text-terra-600"
                     :title="activity.address"
-                    @click.stop
                   >
                     <Icon name="lucide:map-pin" class="h-3.5 w-3.5 shrink-0" />
                     <span
@@ -299,13 +349,20 @@ function mapsLinkFor(activity: SharedActivity): string {
               </div>
             </div>
           </div>
-          <p v-if="!activeDay.activities.length" class="text-center text-sm text-sand-500 py-8">
-            No activities planned for this day.
+          <p
+            v-if="!activeDay.activities.length"
+            class="rounded-2xl border border-dashed border-sand-300 px-4 py-10 text-center text-sm text-sand-600"
+          >
+            Nothing planned for this day.
           </p>
         </div>
 
         <!-- Right: map -->
-        <div class="order-first lg:order-none lg:w-[420px] lg:shrink-0">
+        <div
+          v-if="mappable"
+          ref="mapBox"
+          class="order-first lg:order-none lg:w-[420px] lg:shrink-0"
+        >
           <div
             class="h-[260px] overflow-hidden rounded-2xl shadow-lg sm:h-[320px] lg:sticky lg:top-8 lg:h-[calc(100dvh-200px)]"
           >

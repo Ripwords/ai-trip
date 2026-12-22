@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RETURN_TO_PARAM, SIGN_IN_ROUTE } from "../../utils/auth-redirect"
+
 // better-auth's `onAPIError.errorURL` target (`server/lib/auth.ts`). Arrivals
 // are 302s from `/api/auth/error`, always carrying `?error=<code>` and
 // sometimes `&error_description=`. `auth.global.ts` sends anyone who reaches
@@ -19,6 +21,13 @@ const route = useRoute()
 const code = computed(() => {
   const raw = route.query.error
   return typeof raw === "string" && raw ? raw : "UNKNOWN"
+})
+
+const tryAgain = computed(() => {
+  const target = route.query[RETURN_TO_PARAM]
+  return typeof target === "string"
+    ? { path: SIGN_IN_ROUTE, query: { [RETURN_TO_PARAM]: target } }
+    : SIGN_IN_ROUTE
 })
 
 /**
@@ -60,24 +69,26 @@ const message = computed(
     </NuxtLink>
 
     <div class="w-full max-w-sm rounded-2xl border border-sand-200 bg-white p-6 text-center">
-      <Icon name="lucide:circle-alert" class="h-8 w-8 text-red-600" aria-hidden="true" />
+      <Icon name="lucide:circle-alert" class="mx-auto h-8 w-8 text-red-700" aria-hidden="true" />
       <h1 class="mt-3 font-display text-xl text-sand-900">We couldn't sign you in</h1>
       <p class="mt-2 text-sm leading-relaxed text-sand-600">{{ message }}</p>
 
-      <NuxtLink
-        to="/sign-in"
-        class="focus-ring mt-6 flex min-h-11 w-full items-center justify-center rounded-xl bg-cta px-5 text-sm font-medium text-white shadow-sm transition-all hover:bg-cta-hover hover:shadow-md"
-      >
-        Try again
-      </NuxtLink>
-      <NuxtLink
-        to="/"
-        class="focus-ring mt-2 flex min-h-11 w-full items-center justify-center rounded-xl px-5 text-sm font-medium text-sand-600 transition-colors hover:text-sand-900"
-      >
-        Back to home
-      </NuxtLink>
+      <AppButton look="primary" :to="tryAgain" block class="mt-6">Try again</AppButton>
+      <AppButton look="quiet" to="/" block class="mt-2">Go home</AppButton>
 
-      <p class="mt-4 font-mono text-xs text-sand-400">{{ code }}</p>
+      <details class="group mt-2 text-sm text-sand-600">
+        <summary
+          class="focus-ring inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-full px-3 [&::-webkit-details-marker]:hidden"
+        >
+          Technical details
+          <Icon
+            name="lucide:chevron-down"
+            class="h-4 w-4 transition group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <p class="break-all font-mono">{{ code }}</p>
+      </details>
     </div>
   </div>
 </template>

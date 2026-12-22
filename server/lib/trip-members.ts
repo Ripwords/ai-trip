@@ -52,6 +52,15 @@ export async function softRemoveTripMember(
 }
 
 /**
+ * What a member row becomes when its invite is accepted. The token stays, so the
+ * link in the email keeps leading that person to the trip; removing or leaving
+ * clears it.
+ */
+export function joinedMember(userId: string) {
+  return { userId, status: "active" } as const
+}
+
+/**
  * Idempotently move a (tripId, invitee) pair into the "pending" invite state.
  *
  * Preferred lookup is by `invitedUserId` when the invitee is a registered user;

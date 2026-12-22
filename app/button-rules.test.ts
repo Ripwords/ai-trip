@@ -21,6 +21,10 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   "components/TravelHistory.vue": { count: 2, why: "year chips" },
   "components/TripPickerModal.vue": { count: 1, why: "trips to pick from" },
   "layouts/app.vue": { count: 2, why: "the account pill and a row in its menu" },
+  "pages/shared/[token].vue": {
+    count: 2,
+    why: "day tabs, and a stop that shows itself on the map",
+  },
   "pages/settings.vue": { count: 1, why: "the three themes, one of them on" },
 }
 
@@ -59,12 +63,8 @@ const NOT_YET = new Set<string>([
   "components/TripOverviewMap.vue",
   "components/TripSettingsSheet.vue",
   "components/TripStats.vue",
-  "pages/auth/error.vue",
   "pages/index.vue",
-  "pages/oauth/consent.vue",
   "pages/recap/[year].vue",
-  "pages/shared/[token].vue",
-  "pages/sign-in.vue",
   "pages/trips/[id].vue",
   "pages/trips/new.vue",
 ])
