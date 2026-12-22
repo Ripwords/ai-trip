@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { after, before, describe, it } from "node:test"
 import {
+  bookingZone,
+  toLocalInput,
   isDerivedBooking,
   bookingOriginHint,
   needsDetails,
@@ -152,22 +154,22 @@ describe("editableBookingFields", () => {
   })
 })
 
-describe("buildBookingBody", () => {
-  function values(over: Partial<BookingFormValues> = {}): BookingFormValues {
-    return {
-      type: "accommodation",
-      status: "confirmed",
-      name: "Hotel Nikko",
-      confirmationNumber: "ABC123",
-      provider: "Booking.com",
-      notes: "",
-      startDate: "2026-03-22T15:00",
-      endDate: "2026-03-25T10:00",
-      amount: "900.00",
-      ...over,
-    }
+function values(over: Partial<BookingFormValues> = {}): BookingFormValues {
+  return {
+    type: "accommodation",
+    status: "confirmed",
+    name: "Hotel Nikko",
+    confirmationNumber: "ABC123",
+    provider: "Booking.com",
+    notes: "",
+    startDate: "2026-03-22T15:00",
+    endDate: "2026-03-25T10:00",
+    amount: "900.00",
+    ...over,
   }
+}
 
+describe("buildBookingBody", () => {
   it("sends every field when adding a new booking", () => {
     const body = buildBookingBody(values(), null)
     assert.deepEqual(Object.keys(body).toSorted(), [
@@ -231,5 +233,34 @@ describe("buildBookingBody", () => {
     // behaviour under test, the ISO round-trip is.
     assert.match(String(body.startDate), /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/)
     assert.equal(new Date(String(body.startDate)).getTime(), new Date("2026-03-22T15:00").getTime())
+  })
+})
+
+describe("booking times", () => {
+  const zone = process.env.TZ
+  before(() => {
+    process.env.TZ = "Asia/Kuala_Lumpur"
+  })
+  after(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+
+  it("come back from the server as they were typed, however often they are saved", () => {
+    let typed = "2027-01-10T06:00"
+    for (let i = 0; i < 3; i++) {
+      const body = buildBookingBody(values({ startDate: typed }), null)
+      typed = toLocalInput(String(body.startDate))
+    }
+    assert.equal(typed, "2027-01-10T06:00")
+  })
+
+  it("leave an empty field empty", () => {
+    assert.equal(toLocalInput(null), "")
+  })
+
+  it("keep a date without a time on its own day, and show others where the reader is", () => {
+    assert.equal(bookingZone("2027-01-12T00:00:00.000Z"), "UTC")
+    assert.equal(bookingZone("2027-01-09T22:00:00.000Z"), undefined)
   })
 })

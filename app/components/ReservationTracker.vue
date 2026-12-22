@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
   bookingOriginHint,
+  bookingZone,
   buildBookingBody,
   editableBookingFields,
   isDerivedBooking,
   missingFieldsSummary,
   needsDetails,
+  toLocalInput,
   type BookingField,
   type BookingRow as Reservation,
 } from "~/utils/booking-rows"
@@ -116,8 +118,8 @@ function startEdit(r: Reservation) {
   formConfirmation.value = r.confirmationNumber ?? ""
   formProvider.value = r.provider ?? ""
   formNotes.value = r.notes ?? ""
-  formStartDate.value = r.startDate ? new Date(r.startDate).toISOString().slice(0, 16) : ""
-  formEndDate.value = r.endDate ? new Date(r.endDate).toISOString().slice(0, 16) : ""
+  formStartDate.value = toLocalInput(r.startDate)
+  formEndDate.value = toLocalInput(r.endDate)
   formAmount.value = r.amount ?? ""
   showAddForm.value = true
 }
@@ -192,12 +194,6 @@ function formatCurrency(amount: string): string {
   return formatCurrencyRaw(amount)
 }
 
-// Every `NuxtTime` below passes `time-zone="UTC"` deliberately. `start_date`
-// and `end_date` are `timestamptz`, but a check-in has no time of day: both the
-// manual create route and the stay mirror store the calendar date at UTC
-// midnight. Rendered in the viewer's zone, anyone west of UTC saw check-in a
-// day early — `stays.ts#addCalendarDays` goes to the same trouble for the same
-// reason.
 const showEndDate = computed(
   () => formType.value === "accommodation" || formType.value === "car_rental",
 )
@@ -258,7 +254,7 @@ const dateGridClass = computed(() => {
                 <NuxtTime
                   :datetime="editingRow.startDate"
                   locale="en-US"
-                  time-zone="UTC"
+                  :time-zone="bookingZone(editingRow.startDate)"
                   month="short"
                   day="numeric"
                 />
@@ -267,7 +263,7 @@ const dateGridClass = computed(() => {
                   <NuxtTime
                     :datetime="editingRow.endDate"
                     locale="en-US"
-                    time-zone="UTC"
+                    :time-zone="bookingZone(editingRow.endDate)"
                     month="short"
                     day="numeric"
                   />
@@ -459,7 +455,7 @@ const dateGridClass = computed(() => {
                     <NuxtTime
                       :datetime="r.startDate"
                       locale="en-US"
-                      time-zone="UTC"
+                      :time-zone="bookingZone(r.startDate)"
                       month="short"
                       day="numeric"
                     />
@@ -468,7 +464,7 @@ const dateGridClass = computed(() => {
                       <NuxtTime
                         :datetime="r.endDate"
                         locale="en-US"
-                        time-zone="UTC"
+                        :time-zone="bookingZone(r.endDate)"
                         month="short"
                         day="numeric"
                     /></template>
