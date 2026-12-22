@@ -5,6 +5,7 @@ const { open: keyboardOpen } = useKeyboardOpen()
 
 <template>
   <nav
+    data-bottom-bar
     v-show="!keyboardOpen"
     aria-label="Main"
     class="fixed bottom-0 left-0 z-50 w-full border-t border-sand-200/50 bg-sand-50 sm:hidden"

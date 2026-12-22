@@ -6,6 +6,23 @@ const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const opener = ref<{ focus: () => void } | null>(null)
 
+const upward = ref(false)
+
+watch(
+  open,
+  (isOpen) => {
+    if (!isOpen || !root.value || !panel.value) return
+    const bar = document.querySelector("[data-bottom-bar]")?.getBoundingClientRect()
+    upward.value = opensUpward({
+      opener: root.value.getBoundingClientRect(),
+      panelHeight: panel.value.offsetHeight + 8,
+      top: document.querySelector("header")?.getBoundingClientRect().bottom ?? 0,
+      bottom: bar?.height ? bar.top : window.innerHeight,
+    })
+  },
+  { flush: "post" },
+)
+
 // Runs before the panel leaves the page, while it still holds the focus.
 watch(open, (isOpen) => {
   if (!isOpen && panel.value?.contains(document.activeElement)) opener.value?.focus()
@@ -52,7 +69,8 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
       <div
         v-if="open"
         ref="panel"
-        class="absolute right-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-sand-200 bg-white p-1 shadow-lg"
+        class="absolute right-0 z-20 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-sand-200 bg-white p-1 shadow-lg"
+        :class="upward ? 'bottom-full mb-1' : 'top-full mt-1'"
       >
         <slot />
       </div>

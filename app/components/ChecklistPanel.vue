@@ -64,7 +64,7 @@ const templateDialog = ref<HTMLElement | null>(null)
 const templateHeadingId = useId()
 useModalA11y(templateDialog, {
   isOpen: () => templateTarget.value !== null,
-  onClose: () => (templateTarget.value = null),
+  onClose: closeTemplates,
 })
 useBodyScrollLock(() => templateTarget.value !== null)
 
@@ -170,6 +170,12 @@ function patchListName(checklistId: string, name: string) {
   )
 }
 
+function closeTemplates() {
+  const listId = templateTarget.value?.id
+  templateTarget.value = null
+  if (listId) nextTick(() => document.getElementById(`list-${listId}`)?.focus())
+}
+
 /** Closes the field and puts focus back on the control that opened it. */
 function stopEditing(returnTo: string) {
   editingListId.value = null
@@ -227,6 +233,7 @@ async function addItem(checklistId: string) {
       body: { text, category },
     })
     newItemTexts.value[checklistId] = ""
+    document.getElementById(`new-item-${checklistId}`)?.focus()
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to add item:", e)
@@ -319,7 +326,7 @@ async function loadTemplate(templateId: string) {
       method: "POST",
       body: { templateId },
     })
-    templateTarget.value = null
+    closeTemplates()
     expandedLists.value.add(target.id)
     await refresh()
   } catch (e: unknown) {
@@ -416,7 +423,7 @@ function checkedCount(checklist: Checklist): number {
             type="text"
             aria-label="List name"
             class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1"
-            @keydown.enter="(saveListName(checklist), stopEditing(`list-${checklist.id}`))"
+            @keydown.enter.prevent="(saveListName(checklist), stopEditing(`list-${checklist.id}`))"
             @keydown.esc.stop="stopEditing(`list-${checklist.id}`)"
             @blur="saveListName(checklist)"
           />
@@ -526,7 +533,7 @@ function checkedCount(checklist: Checklist): number {
                 type="text"
                 aria-label="Item"
                 class="min-h-11 min-w-0 rounded-lg border border-sand-300 px-3 py-2 text-sm input-focus flex-1"
-                @keydown.enter="
+                @keydown.enter.prevent="
                   (saveItemText(checklist.id, item), stopEditing(`edit-item-${item.id}`))
                 "
                 @keydown.esc.stop="stopEditing(`edit-item-${item.id}`)"
@@ -541,7 +548,7 @@ function checkedCount(checklist: Checklist): number {
                   type="checkbox"
                   :checked="item.checked"
                   :disabled="readonly"
-                  class="h-5 w-5 shrink-0 rounded border-sand-300 text-terra-500 focus:ring-terra-500"
+                  class="h-5 w-5 shrink-0 accent-(--color-cta) focus-ring"
                   @change="toggleItem(checklist.id, item)"
                 />
                 <span
@@ -575,6 +582,7 @@ function checkedCount(checklist: Checklist): number {
             @submit.prevent="addItem(checklist.id)"
           >
             <input
+              :id="`new-item-${checklist.id}`"
               v-model="newItemTexts[checklist.id]"
               type="text"
               :aria-label="`New item for ${checklist.name}`"
@@ -626,7 +634,7 @@ function checkedCount(checklist: Checklist): number {
         <div
           v-if="templateTarget"
           class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
-          @click.self="templateTarget = null"
+          @click.self="closeTemplates"
         >
           <div
             ref="templateDialog"
@@ -647,12 +655,7 @@ function checkedCount(checklist: Checklist): number {
                   Its items join “{{ templateTarget.name }}”. What's there already stays.
                 </p>
               </div>
-              <AppButton
-                look="quiet"
-                icon="lucide:x"
-                label="Close"
-                @click="templateTarget = null"
-              />
+              <AppButton look="quiet" icon="lucide:x" label="Close" @click="closeTemplates" />
             </div>
 
             <div class="min-h-0 space-y-2 overflow-y-auto p-4">

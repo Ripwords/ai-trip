@@ -47,4 +47,20 @@ describe("the checklist panel", () => {
     expect(panel).toContain("useModalA11y(")
     expect(panel).toContain('role="dialog"')
   })
+
+  it("does not let the Enter that saves a name also press the button that takes the focus", () => {
+    expect(panel).toContain('@keydown.enter.prevent="(saveListName(')
+    expect(panel).toMatch(/@keydown\.enter\.prevent="\s*\(saveItemText\(/)
+    expect(panel).not.toContain("@keydown.enter=")
+  })
+
+  it("puts the cursor back in the item box after an item is added", () => {
+    expect(fn("addItem")).toContain("`new-item-${checklistId}`")
+    expect(panel).toContain(':id="`new-item-${checklist.id}`"')
+  })
+
+  it("hands the focus back to the list when the template picker closes", () => {
+    expect(fn("closeTemplates")).toContain("`list-${")
+    expect(panel).not.toContain('"templateTarget = null"')
+  })
 })
