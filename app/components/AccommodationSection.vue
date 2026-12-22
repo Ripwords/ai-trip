@@ -240,7 +240,7 @@ defineExpose({ openEditor })
       <div
         v-for="flight in flights"
         :key="flight.kind"
-        class="flex min-h-16 items-center gap-3 px-4 py-2.5"
+        class="flex min-h-16 items-center gap-3 px-4 py-3.5 lg:py-2.5"
       >
         <span :class="TILE"><Icon :name="flight.icon" class="h-5 w-5" /></span>
         <div class="min-w-0 flex-1">
@@ -257,7 +257,7 @@ defineExpose({ openEditor })
           class="shrink-0 text-base font-semibold whitespace-nowrap text-sand-900 tabular-nums"
         />
       </div>
-      <div v-if="!isEditing" class="flex min-h-16 items-center gap-3 px-4 py-2.5">
+      <div v-if="!isEditing" class="flex min-h-16 items-center gap-3 px-4 py-3.5 lg:py-2.5">
         <span :class="TILE"><Icon name="lucide:bed-double" class="h-5 w-5" /></span>
         <div class="min-w-0 flex-1">
           <template v-if="stay">

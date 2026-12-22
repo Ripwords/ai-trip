@@ -2420,7 +2420,7 @@ function findDayForActivity(activityId: string): string | null {
           v-if="activeDay"
           ref="dayPanelRef"
           tabindex="-1"
-          class="mt-3 scroll-mt-20 focus:outline-none"
+          class="mt-6 scroll-mt-20 focus:outline-none lg:mt-3"
         >
           <DayHeading
             v-model:view="dayView"
@@ -2432,7 +2432,7 @@ function findDayForActivity(activityId: string): string | null {
             @update:mode="handleTransportModeChange"
           />
 
-          <div class="mt-3 lg:flex lg:gap-6">
+          <div class="mt-5 lg:mt-3 lg:flex lg:gap-6">
             <!-- Left: stay, stops, notes, saved ideas -->
             <div class="min-w-0 flex-1 space-y-4 lg:block" :class="{ hidden: dayView === 'map' }">
               <DayDraft
@@ -2568,7 +2568,8 @@ function findDayForActivity(activityId: string): string | null {
                   :disabled="aiMutating"
                   @click="handleAddActivity(activeDay.id)"
                 >
-                  Add to {{ dayLabel(activeDay.date) }}
+                  <span class="sm:hidden">Add a stop</span>
+                  <span class="hidden sm:inline">Add to {{ dayLabel(activeDay.date) }}</span>
                 </AppButton>
               </div>
             </div>
