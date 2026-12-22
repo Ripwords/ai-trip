@@ -70,6 +70,10 @@ const modeIcons: Record<string, string> = {
       </div>
     </div>
 
+    <InstallApp />
+
+    <NotificationSettings />
+
     <!-- Calendar feed -->
     <div class="rounded-2xl border border-sand-200 bg-white p-6">
       <h2 class="text-sm font-semibold text-sand-900">Calendar</h2>

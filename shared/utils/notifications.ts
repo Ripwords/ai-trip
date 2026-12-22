@@ -27,6 +27,7 @@ export type NotificationSettings =
 
 const PUSH_SERVICES = [
   "fcm.googleapis.com",
+  "jmt17.google.com", // Google, for some Chrome builds
   "push.services.mozilla.com",
   "push.apple.com",
   "notify.windows.com",

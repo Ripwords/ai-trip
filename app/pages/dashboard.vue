@@ -16,7 +16,7 @@ import {
 import { todayCard } from "../utils/today-card"
 import type { PassportFlight, PassportVisitedCountry } from "#shared/utils/passport-history"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", keepalive: true })
 useSeoMeta({
   title: "Trips",
   description: "Today's plan, your next trip and every trip you've made.",
@@ -38,6 +38,11 @@ const { data: passports } = useLazyFetch<DashboardPassport[]>("/api/user/passpor
 useKeepLastLoaded(trips, tripsError, () =>
   toast.error("Couldn't refresh your trips. Showing the last loaded list."),
 )
+
+useFreshOnReturn(() => {
+  void refresh()
+  void refreshFlights()
+})
 
 const today = useCalendarToday()
 const todayDate = computed(() => new Date(`${today.value}T00:00:00`))
@@ -294,6 +299,8 @@ const briefing = computed(() =>
         </span>
       </NuxtLink>
     </div>
+
+    <NotificationPrompt v-if="briefing || nextTrip" />
 
     <div
       v-if="flightsError && !flights"

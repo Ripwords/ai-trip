@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url"
 import tailwindcss from "@tailwindcss/vite"
 // Single source of truth for the function timeout. The AI endpoints' wall-clock
 // guards (TURN_TIME_BUDGET_MS, GENERATION_MODEL_BUDGET_MS) are sized against
@@ -141,6 +142,10 @@ export default defineNuxtConfig({
     "@nuxtjs/seo",
     "@vercel/analytics",
   ],
+  // In the build, so icons are there offline and never pop in after the page.
+  icon: {
+    clientBundle: { scan: { globInclude: ["app/**/*.{vue,ts}", "shared/**/*.ts"] } },
+  },
   vite: {
     plugins: [tailwindcss()],
     optimizeDeps: {
@@ -180,27 +185,36 @@ export default defineNuxtConfig({
 
   // PWA Configuration
   pwa: {
-    registerType: "autoUpdate",
-    // TEMPORARY kill-switch: ships a service worker that unregisters itself and
-    // clears all caches on every client, to recover browsers stranded on a
-    // stale cached worker (broken CSS / stale JS). Remove to re-enable the PWA
-    // once clients have recovered.
-    selfDestroying: true,
+    // Our own worker, built from service-worker/sw.ts. It precaches nothing:
+    // pages always come from the network when there is one, so a deploy can never
+    // strand anyone on old files. "prompt" stops the plugin from reloading the
+    // page when a new worker takes over, which would interrupt whoever is typing.
+    registerType: "prompt",
+    strategies: "injectManifest",
+    srcDir: fileURLToPath(new URL("./service-worker", import.meta.url)),
+    filename: "sw.ts",
+    injectManifest: { injectionPoint: undefined },
     pwaAssets: {
       config: true,
       includeHtmlHeadLinks: true,
       overrideManifestIcons: true,
+      injectThemeColor: false, // app/plugins/dark-mode.ts follows the theme
     },
     manifest: {
       name: "Plantrip — AI Travel Planner",
       short_name: "Plantrip",
       description: "AI-powered travel itinerary planner with real places verified by Google Maps",
-      theme_color: "#ffffff",
+      theme_color: "#f8f4ec",
       background_color: "#f8f4ec",
       display: "standalone",
       orientation: "portrait",
+      id: "/dashboard",
       start_url: "/dashboard",
       scope: "/",
+      shortcuts: [
+        { name: "Plan a trip", url: "/trips/new" },
+        { name: "Flights", url: "/flights" },
+      ],
       icons: [
         {
           src: "pwa-64x64.png",
@@ -222,33 +236,6 @@ export default defineNuxtConfig({
           sizes: "512x512",
           type: "image/png",
           purpose: "maskable",
-        },
-      ],
-    },
-    workbox: {
-      // No navigateFallback — this is an SSR app, not SPA.
-      // Navigation requests should go to the server for proper auth redirects.
-      navigateFallback: null,
-      globPatterns: ["**/*.{js,css,png,svg,ico,woff2}"],
-      globIgnores: ["**/apple-splash-*.png"],
-      runtimeCaching: [
-        {
-          urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-          handler: "CacheFirst",
-          options: {
-            cacheName: "google-fonts-css",
-            expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
-            cacheableResponse: { statuses: [0, 200] },
-          },
-        },
-        {
-          urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-          handler: "CacheFirst",
-          options: {
-            cacheName: "google-fonts-webfonts",
-            expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-            cacheableResponse: { statuses: [0, 200] },
-          },
         },
       ],
     },
@@ -296,6 +283,7 @@ export default defineNuxtConfig({
           "https://accounts.google.com",
           "https://*.public.blob.vercel-storage.com",
         ],
+        "worker-src": ["'self'"],
         "frame-src": ["https://maps.googleapis.com", "https://accounts.google.com"],
       },
     },

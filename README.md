@@ -117,7 +117,11 @@ The result is a **JSON-driven itinerary** you can drag, edit, split costs on, an
 
 ### Progressive Web App
 
-Installable on iOS and Android, offline-capable via service worker, with periodic background sync.
+- **Install** — on Android and desktop Chrome or Edge, choose **Install** under Settings. On iPhone and iPad, tap **Share**, then **Add to Home Screen**
+- **Notifications** — off until you choose **Turn on notifications** under Settings › Notifications, once per device. On iPhone and iPad they only work after Plantrip is added to the Home Screen and opened from there. Each kind has its own switch, which applies to your account on every device: trip invites, travel companions (someone joins, or comments on a stop), trip reminders (a week before and the day before), flights (the day before) and passport expiry (6, 3 and 1 month before). Reminders go out once a day
+- **Offline** — trips, flights and travels you have opened before stay readable without a connection, with a bar saying you're offline. Changes need a connection. Signing out removes the saved copies
+- **App gestures** — Back, or a swipe down on the handle, closes an open sheet before leaving the page. Tapping the tab you are already on scrolls to the top
+- **Send link** — on phones, sharing a trip opens the phone's own share menu
 
 ## Tech Stack
 
@@ -188,6 +192,10 @@ NUXT_PRIVATE_GOOGLE_MAPS_API_KEY=your-server-maps-key
 # Email
 RESEND_API_KEY=re_xxxxx
 RESEND_FROM_EMAIL=Plantrip <noreply@yourdomain.com>
+
+# Notifications — optional; off while empty. bunx web-push generate-vapid-keys
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
 
 # Encryption for passports and confirmation numbers
 ENCRYPTION_KEY=                  # openssl rand -base64 32
@@ -411,10 +419,11 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 
 ## Scheduled Tasks
 
-| Schedule             | Task                  | Description                            |
-| -------------------- | --------------------- | -------------------------------------- |
-| Jan 1 & Jul 1, 03:00 | Visa data import      | Refresh cached visa requirements       |
-| Daily, 09:00         | Passport expiry check | Email reminders for expiring passports |
+| Schedule             | Task                      | Description                                                                        |
+| -------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| Jan 1 & Jul 1, 03:00 | Visa data import          | Refresh cached visa requirements                                                   |
+| Daily, 09:00 UTC     | Passport expiry check     | Email and notification reminders for expiring passports                            |
+| Daily, 09:00 UTC     | Trip and flight reminders | Notifications a week before and the day before a trip, and the day before a flight |
 
 ## Contributing
 

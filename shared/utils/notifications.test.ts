@@ -5,6 +5,7 @@ import { isPushServiceUrl } from "./notifications"
 describe("isPushServiceUrl", () => {
   it("accepts the push services browsers use", () => {
     for (const url of [
+      "https://jmt17.google.com/fcm/send/abc",
       "https://fcm.googleapis.com/fcm/send/abc",
       "https://updates.push.services.mozilla.com/wpush/v2/abc",
       "https://web.push.apple.com/abc",

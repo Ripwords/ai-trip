@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SAVED_CACHE } from "#shared/utils/saved-copies"
 import { authClient } from "../lib/auth-client"
 
 const route = useRoute()
@@ -20,6 +21,8 @@ const menuRef = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
 
 async function logout() {
+  // While still signed in, or the server can't tell whose device this was.
+  await Promise.allSettled([forgetThisDevice(), window.caches?.delete(SAVED_CACHE)])
   try {
     await authClient.signOut()
   } catch {
@@ -62,8 +65,11 @@ onUnmounted(() => {
 <template>
   <div class="min-h-dvh bg-sand-50">
     <SkipLink />
+    <OfflineBar />
     <header class="glass sticky top-0 z-50 border-b border-sand-200/50">
-      <nav class="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+      <nav
+        class="mx-auto flex max-w-7xl items-center justify-between py-3.5 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))]"
+      >
         <NuxtLink to="/dashboard" class="flex min-h-11 items-center gap-2">
           <NuxtImg src="/image.png" alt="Plantrip" class="h-8 w-8 rounded-lg" loading="eager" />
           <span class="font-display text-lg text-sand-900">Plantrip</span>
@@ -177,7 +183,7 @@ onUnmounted(() => {
     <main
       id="main"
       tabindex="-1"
-      class="app-main outline-none mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-8"
+      class="app-main outline-none mx-auto max-w-7xl py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:py-8 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))]"
     >
       <slot />
     </main>
