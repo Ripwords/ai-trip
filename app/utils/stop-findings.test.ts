@@ -60,6 +60,12 @@ describe("findingForStop", () => {
     }
   })
 
+  it("words a tight landing or departure as tight, not as missed", () => {
+    const line = (code: string) => stopLine(finding({ code }), "2027-01-10")
+    expect(line("activity-soon-after-flight-arrival")).toBe("Tight after your flight lands")
+    expect(line("activity-close-to-flight-departure")).toBe("Tight before your flight leaves")
+  })
+
   it("marks every stop that starts before the flight lands", () => {
     const f = finding({ code: "activity-before-flight-arrival", activityIds: ["s1", "s2"] })
     expect(findingForStop([f], "s1", NONE)).toBe(f)

@@ -163,7 +163,8 @@ export function buildBookingBody(
     notes: blank(values.notes),
     startDate: instant(values.startDate),
     endDate: instant(values.endDate),
-    amount: blank(values.amount),
+    // Vue hands back a number from a type="number" field; the server takes only text.
+    amount: blank(String(values.amount)),
   }
 
   const fields = row ? editableBookingFields(row) : [...MANUAL_FIELDS]

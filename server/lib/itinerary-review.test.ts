@@ -337,6 +337,45 @@ describe("flight findings", () => {
     assert.ok(!codes.has("activity-after-flight-departure"))
   })
 
+  const onDay = (day: 0 | 1, suggestedTime: string, estimatedDurationMinutes: number) => {
+    const picked = flightTrip.days[day]!
+    const stop = { ...picked.activities[0]!, suggestedTime, estimatedDurationMinutes }
+    const { findings } = reviewItinerary(
+      {
+        ...flightTrip,
+        days: flightTrip.days.map((d) => (d.id === picked.id ? { ...d, activities: [stop] } : d)),
+      },
+      { scope: "day", dayId: picked.id },
+    )
+    return (["critical", "warning"] as const).flatMap((severity) =>
+      findings[severity].filter((f) => /flight/.test(f.code)).map((f) => ({ ...f, severity })),
+    )
+  }
+
+  it("never says a stop after the landing starts before it", () => {
+    const [found, ...rest] = onDay(0, "12:00", 60)
+    assert.equal(rest.length, 0)
+    assert.equal(found?.code, "activity-soon-after-flight-arrival")
+    assert.equal(found?.severity, "warning")
+    assert.match(found?.message ?? "", /55 minutes after your flight lands at 11:05/)
+  })
+
+  it("lets a stop a few minutes short of the airport allowance pass", () => {
+    assert.deepEqual(onDay(0, "12:30", 60), [])
+  })
+
+  it("keeps the red warning for a stop that truly starts before the landing", () => {
+    assert.equal(onDay(0, "11:00", 60)[0]?.code, "activity-before-flight-arrival")
+  })
+
+  it("only says you miss the flight when the stop leaves no time to board", () => {
+    const close = onDay(1, "14:00", 90)[0]
+    assert.equal(close?.code, "activity-close-to-flight-departure")
+    assert.equal(close?.severity, "warning")
+    assert.match(close?.message ?? "", /2 hours 30 minutes before your flight leaves at 18:00/)
+    assert.equal(onDay(1, "16:00", 90)[0]?.code, "activity-after-flight-departure")
+  })
+
   it("ignores flights whose local date doesn't match the day", () => {
     const result = reviewItinerary(flightTrip, { scope: "day", dayId: "day-1" })
     const codes = result.findings.critical.map((f) => f.code)
