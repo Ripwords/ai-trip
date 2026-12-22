@@ -59,22 +59,6 @@ const emit = defineEmits<{
   toggleParticipant: [activityId: string, userId: string]
 }>()
 
-// Day notes. The textarea edits a local draft; the prop is only the last saved
-// value. A blur that changed nothing must not save, or a stale draft could
-// write an old note back over a newer one.
-const notesDraft = ref(props.day.notes ?? "")
-watch(
-  () => props.day.notes,
-  (saved) => {
-    notesDraft.value = saved ?? ""
-  },
-)
-
-function saveNotes() {
-  if (!noteChanged(props.day.notes, notesDraft.value)) return
-  emit("updateNotes", props.day.id, normalizeNote(notesDraft.value))
-}
-
 const toast = useToast()
 
 // ── Group feedback: votes and comments (group trips only) ────────────
@@ -183,20 +167,6 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
 
 <template>
   <div>
-    <div v-if="!readonly" class="mb-3">
-      <textarea
-        v-model="notesDraft"
-        placeholder="Day notes... (dietary needs, booking confirmations, reminders)"
-        aria-label="Day notes"
-        rows="2"
-        class="block w-full resize-none rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm text-sand-600 placeholder:text-sand-400 input-focus"
-        @blur="saveNotes"
-      />
-    </div>
-    <p v-else-if="day.notes" class="mb-3 text-sm text-sand-600 italic">
-      {{ day.notes }}
-    </p>
-
     <div v-if="day.activities.length" class="pl-3 sm:pl-5 border-l-2 border-sand-200">
       <VueDraggable
         v-model="localActivities"
@@ -276,22 +246,30 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
           />
         </div>
       </VueDraggable>
-
-      <button
-        v-if="!readonly"
-        class="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-sand-300 text-sm text-sand-600 transition hover:border-terra-400 hover:text-terra-500 focus-ring"
-        @click="emit('addActivity', day.id)"
-      >
-        <Icon name="lucide:plus" class="h-3 w-3" />
-        Add activity
-      </button>
     </div>
 
-    <div
-      v-else
-      class="rounded-xl border border-dashed border-sand-200 p-6 text-center text-sm text-sand-500"
-    >
-      No activities planned for this day
-    </div>
+    <slot v-else name="empty">
+      <div class="flex flex-col items-center gap-3 rounded-2xl border border-sand-200 px-4 py-8">
+        <p class="text-center text-sm text-sand-700">
+          Nothing planned for {{ dayLabel(day.date) }}
+        </p>
+        <button
+          v-if="!readonly"
+          type="button"
+          class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover focus-ring"
+          @click="emit('addActivity', day.id)"
+        >
+          <Icon name="lucide:plus" class="h-4 w-4" />
+          Add a place
+        </button>
+      </div>
+    </slot>
+
+    <DayNotes
+      class="mt-4"
+      :notes="day.notes"
+      :readonly="readonly"
+      @save="emit('updateNotes', day.id, $event)"
+    />
   </div>
 </template>

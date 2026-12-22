@@ -29,12 +29,15 @@ describe("whole-trip generation is named for what it does (U1)", () => {
     assert.ok(/label: "Generate whole trip"/.test(dock), "dock chip is not 'Generate whole trip'")
   })
 
-  it("offers it as the primary action while no day has activities", () => {
-    const block = page.match(/<!-- Empty itinerary -->[\s\S]*?<\/section>/)
+  it("offers it beside adding a place yourself, which leads, while no day has activities", () => {
+    const block = page.match(
+      /<template v-if="!hasActivities && !isViewer" #empty>[\s\S]*?<\/section>/,
+    )
     assert.ok(block, "no empty-itinerary state on the page")
-    assert.ok(/v-if="!hasActivities && !isViewer"/.test(block[0]), "empty state not gated")
-    assert.ok(/@click="handleGenerateFullItinerary"/.test(block[0]), "button does not generate")
-    assert.ok(/Generate whole trip/.test(block[0]), "button is not labelled")
-    assert.ok(/bg-cta/.test(block[0]), "button is not styled as the primary action")
+    const [first, second] = block[0].match(/<button[\s\S]*?<\/button>/g) ?? []
+    assert.match(first ?? "", /handleAddActivity\(activeDay\.id\)[\s\S]*Add a place/)
+    assert.match(first ?? "", /bg-cta/)
+    assert.match(second ?? "", /handleGenerateFullItinerary[\s\S]*Let AI draft the trip/)
+    assert.doesNotMatch(second ?? "", /bg-cta/)
   })
 })

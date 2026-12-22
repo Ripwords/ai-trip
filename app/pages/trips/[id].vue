@@ -18,15 +18,6 @@ import type { ExpenseListParams } from "#shared/utils/expense-list"
 
 definePageMeta({ layout: "app" })
 
-type TransportMode = "driving" | "walking" | "transit" | "bicycling"
-
-const transportModeOptions: { value: TransportMode; label: string; icon: string }[] = [
-  { value: "driving", label: "Drive", icon: "lucide:car" },
-  { value: "walking", label: "Walk", icon: "lucide:person-standing" },
-  { value: "transit", label: "Transit", icon: "lucide:train" },
-  { value: "bicycling", label: "Bike", icon: "lucide:bike" },
-]
-
 const route = useRoute()
 const tripId = route.params.id as string
 
@@ -517,67 +508,17 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
-const dayWeeks = computed(() => {
-  const groups: (typeof sortedDays.value)[] = []
-  for (let i = 0; i < sortedDays.value.length; i += 7) {
-    groups.push(sortedDays.value.slice(i, i + 7))
-  }
-  return groups
-})
-
-const dayStripRef = ref<HTMLElement | null>(null)
-
-async function scrollActiveDayIntoView() {
-  await nextTick()
-  if (!activeDayId.value || !dayStripRef.value) return
-  const el = dayStripRef.value.querySelector<HTMLElement>(`[data-day-id="${activeDayId.value}"]`)
-  el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" })
-}
-
-watch([activeDayId, activeTab], () => {
-  if (activeTab.value === "itinerary") scrollActiveDayIntoView()
-})
-
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === activeDayId.value) ?? null)
 
 const activeDayActivities = computed(() => activeDay.value?.activities ?? [])
 
-const activeTransportMode = computed<TransportMode>(
+const activeTransportMode = computed<TravelMode>(
   () => trip.value?.preferences?.transportMode ?? "driving",
 )
 
 const transportUpdating = ref(false)
 
-// Compact transport picker (mobile only — see the itinerary controls row).
-const showTransportMenu = ref(false)
-const transportMenuRef = ref<HTMLElement | null>(null)
-const activeTransportOption = computed(
-  () =>
-    transportModeOptions.find((m) => m.value === activeTransportMode.value) ??
-    transportModeOptions[0]!,
-)
-const activeTransportIcon = computed(() => activeTransportOption.value.icon)
-const activeTransportLabel = computed(() => activeTransportOption.value.label)
-
-function closeTransportMenuOnOutsideClick(e: MouseEvent) {
-  if (!showTransportMenu.value) return
-  if (!transportMenuRef.value?.contains(e.target as Node)) showTransportMenu.value = false
-}
-function closeTransportMenuOnEscape(e: KeyboardEvent) {
-  if (e.key === "Escape") showTransportMenu.value = false
-}
-onMounted(() => {
-  if (!import.meta.client) return
-  document.addEventListener("click", closeTransportMenuOnOutsideClick)
-  document.addEventListener("keydown", closeTransportMenuOnEscape)
-})
 onBeforeUnmount(() => void flushDelete())
-onUnmounted(() => {
-  if (!import.meta.client) return
-  document.removeEventListener("click", closeTransportMenuOnOutsideClick)
-  document.removeEventListener("keydown", closeTransportMenuOnEscape)
-})
-
 async function recomputeSegmentsForAllDays() {
   await Promise.all(
     sortedDays.value
@@ -736,7 +677,7 @@ const tripAirports = computed<AirportMarker[]>(() => {
 
 const activeDayAirports = computed<AirportMarker[]>(() => airportMarkers(activeDayFlights.value))
 
-async function handleTransportModeChange(mode: TransportMode) {
+async function handleTransportModeChange(mode: TravelMode) {
   if (mode === activeTransportMode.value || transportUpdating.value) return
   transportUpdating.value = true
   try {
@@ -1543,7 +1484,10 @@ async function handleAiClear() {
 
 // The day id travels with the event: by the time a blur fires, the open day
 // may already be a different one.
+let notesErrorToast: number | null = null
 async function handleUpdateDayNotes(dayId: string, notes: string | null) {
+  if (notesErrorToast !== null) dismissToast(notesErrorToast)
+  notesErrorToast = null
   try {
     await $fetch(`/api/trips/${tripId}/days/${dayId}/notes`, {
       method: "PUT",
@@ -1556,7 +1500,7 @@ async function handleUpdateDayNotes(dayId: string, notes: string | null) {
     await refresh()
   } catch (e: unknown) {
     console.error("Failed to update day notes:", e)
-    toastError("Could not save the day notes. Please try again.")
+    notesErrorToast = toastError("Could not save the day notes. Please try again.")
   }
 }
 
@@ -1716,32 +1660,53 @@ function handleDeleteActivity(activity: TripActivity) {
   )
 }
 
-function handleActivityClick(activity: TripActivity) {
+const wideScreen = useWideScreen()
+
+// Below lg the day shows as a list or a map, never both.
+const dayView = ref<"list" | "map">("list")
+// Loading a map is billed, so a phone loads it on the first look and then keeps it.
+const mapWanted = ref(false)
+watchEffect(() => {
+  if (wideScreen.value || dayView.value === "map") mapWanted.value = true
+})
+
+const dayPanelRef = ref<HTMLElement | null>(null)
+watch(
+  dayView,
+  (view) => {
+    if (view === "map" && !wideScreen.value) {
+      dayPanelRef.value?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  },
+  { flush: "post" },
+)
+
+async function handleActivityClick(activity: TripActivity) {
   highlightedActivityId.value = activity.id
   // Below lg the map is not beside the list, so a tap there would seem to do nothing.
-  const mapBesideList = window.matchMedia("(min-width: 1024px)").matches
-  if (!mapBesideList && !isViewer.value && !aiMutating.value) {
+  if (!wideScreen.value && !isViewer.value && !aiMutating.value) {
     handleEditActivity(activity)
     return
   }
-  if (tripMapRef.value && activity.lat && activity.lng) {
-    tripMapRef.value.centerOnActivity(activity)
-  }
+  if (activity.lat == null || activity.lng == null) return
+  dayView.value = "map"
+  await nextTick()
+  tripMapRef.value?.centerOnActivity(activity)
 }
 
-function handleAccommodationFocus(point: { lat: number; lng: number }) {
-  if (tripMapRef.value) {
-    tripMapRef.value.centerOnPoint(point)
-  }
+async function handleAccommodationFocus(point: { lat: number; lng: number }) {
+  dayView.value = "map"
+  await nextTick()
+  tripMapRef.value?.centerOnPoint(point)
 }
 
-function handleMarkerClick(activity: TripActivity) {
+async function handleMarkerClick(activity: TripActivity) {
   highlightedActivityId.value = activity.id
-
-  const el = document.getElementById(`activity-${activity.id}`)
-  if (el) {
-    el.scrollIntoView({ behavior: "smooth", block: "center" })
-  }
+  dayView.value = "list"
+  await nextTick()
+  document
+    .getElementById(`activity-${activity.id}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "center" })
 }
 
 function handleAddActivity(dayId: string) {
@@ -2138,179 +2103,28 @@ function findDayForActivity(activityId: string): string | null {
       </div>
 
       <div v-else-if="activeTab === 'itinerary'" class="mt-3 sm:mt-6">
-        <!-- Day strip + controls in one band -->
-        <div class="flex items-center gap-2 sm:gap-3">
-          <ClientOnly>
-            <div
-              ref="dayStripRef"
-              class="-mx-1 min-w-0 flex-1 overflow-x-auto px-1 pb-1 scrollbar-hide"
-            >
-              <div class="flex min-w-max items-center gap-1">
-                <template v-for="(week, weekIdx) in dayWeeks" :key="weekIdx">
-                  <div
-                    v-if="weekIdx > 0"
-                    class="mx-1.5 h-8 w-px shrink-0 bg-sand-200/70 dark:bg-white/10"
-                    aria-hidden="true"
-                  />
-                  <button
-                    v-for="day in week"
-                    :key="day.id"
-                    :data-day-id="day.id"
-                    type="button"
-                    class="relative flex h-12 w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terra-400"
-                    :class="
-                      day.id === activeDayId
-                        ? 'bg-cta text-white shadow-sm'
-                        : day.date === todayDate
-                          ? 'text-terra-600 hover:bg-sand-100'
-                          : 'text-sand-600 hover:bg-sand-100'
-                    "
-                    @click="activeDayId = day.id"
-                  >
-                    <NuxtTime
-                      class="font-display text-base leading-none tabular-nums"
-                      :datetime="day.date + 'T00:00:00Z'"
-                      time-zone="UTC"
-                      locale="en-US"
-                      day="numeric"
-                    />
-                    <NuxtTime
-                      class="text-[9px] font-medium uppercase tracking-[0.12em] opacity-70"
-                      :datetime="day.date + 'T00:00:00Z'"
-                      time-zone="UTC"
-                      locale="en-US"
-                      weekday="short"
-                    />
-                    <span
-                      v-if="day.date === todayDate && day.id !== activeDayId"
-                      class="absolute bottom-1 h-1 w-1 rounded-full bg-terra-500"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </template>
-              </div>
-            </div>
-          </ClientOnly>
-
-          <div class="h-8 w-px shrink-0 bg-sand-200/70 dark:bg-white/10" aria-hidden="true" />
-
-          <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-            <!-- Mobile: the four-way segmented control ate ~180px of a 390px
-                 row, leaving only about three dates visible. Dates are the
-                 primary control here, so on small screens this collapses to a
-                 single button that opens the same options with real labels. -->
-            <div ref="transportMenuRef" class="relative sm:hidden">
-              <button
-                type="button"
-                :disabled="transportUpdating"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg bg-sand-100/60 px-2 text-sand-700 transition disabled:opacity-50 focus-ring dark:bg-white/[0.04]"
-                aria-haspopup="menu"
-                :aria-expanded="showTransportMenu"
-                :aria-label="`Travel times: ${activeTransportLabel}. Change mode`"
-                @click.stop="showTransportMenu = !showTransportMenu"
-              >
-                <Icon :name="activeTransportIcon" class="h-4 w-4" />
-                <Icon name="lucide:chevron-down" class="h-3 w-3 text-sand-500" />
-              </button>
-              <Transition
-                enter-active-class="duration-150 ease-out"
-                enter-from-class="opacity-0 scale-95"
-                enter-to-class="opacity-100 scale-100"
-                leave-active-class="duration-100 ease-in"
-                leave-from-class="opacity-100 scale-100"
-                leave-to-class="opacity-0 scale-95"
-              >
-                <div
-                  v-if="showTransportMenu"
-                  role="menu"
-                  class="absolute right-0 top-full z-30 mt-1 w-44 origin-top-right rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
-                >
-                  <button
-                    v-for="mode in transportModeOptions"
-                    :key="mode.value"
-                    type="button"
-                    role="menuitemradio"
-                    :aria-checked="activeTransportMode === mode.value"
-                    class="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm transition hover:bg-sand-50 focus-ring"
-                    :class="
-                      activeTransportMode === mode.value
-                        ? 'font-medium text-sand-900'
-                        : 'text-sand-700'
-                    "
-                    @click="
-                      () => {
-                        handleTransportModeChange(mode.value)
-                        showTransportMenu = false
-                      }
-                    "
-                  >
-                    <Icon :name="mode.icon" class="h-4 w-4 text-sand-500" />
-                    {{ mode.label }}
-                    <Icon
-                      v-if="activeTransportMode === mode.value"
-                      name="lucide:check"
-                      class="ml-auto h-3.5 w-3.5 text-terra-500"
-                    />
-                  </button>
-                </div>
-              </Transition>
-            </div>
-
-            <div
-              class="hidden items-center gap-0.5 rounded-lg bg-sand-100/60 p-0.5 sm:flex dark:bg-white/[0.04]"
-            >
-              <button
-                v-for="mode in transportModeOptions"
-                :key="mode.value"
-                type="button"
-                :disabled="transportUpdating"
-                :title="`${mode.label} travel time`"
-                :aria-label="`Use ${mode.label.toLowerCase()} travel times`"
-                :aria-pressed="activeTransportMode === mode.value"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md transition disabled:opacity-50 focus-ring"
-                :class="
-                  activeTransportMode === mode.value
-                    ? 'bg-cta text-white shadow-sm'
-                    : 'text-sand-500 hover:bg-sand-200/60 hover:text-sand-700'
-                "
-                @click="handleTransportModeChange(mode.value)"
-              >
-                <Icon :name="mode.icon" class="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <a
-              v-if="activeDayMapsUrl"
-              :href="activeDayMapsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="hidden items-center gap-1.5 text-xs font-medium text-sand-500 transition hover:text-terra-600 md:inline-flex"
-              title="Open this day's route in Google Maps"
-            >
-              <Icon name="lucide:navigation" class="h-3.5 w-3.5" />
-              Open in Maps
-            </a>
-            <a
-              v-if="activeDayMapsUrl"
-              :href="activeDayMapsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-sand-500 transition hover:bg-sand-100 hover:text-terra-600 md:hidden focus-ring"
-              :title="`Open this day's route in Google Maps`"
-              :aria-label="`Open this day's route in Google Maps`"
-            >
-              <Icon name="lucide:navigation" class="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </div>
+        <DayStrip
+          :days="sortedDays"
+          :active-day-id="activeDayId"
+          :today="todayDate"
+          @select="activeDayId = $event"
+        />
 
         <!-- Active day content -->
-        <div v-if="activeDay" class="mt-4">
-          <div class="flex flex-col gap-6 lg:flex-row">
-            <!-- Left: Ideas + Accommodation + Activities -->
-            <div
-              class="flex-1 space-y-4 pb-24 lg:max-h-[calc(100dvh-320px)] lg:overflow-y-auto lg:pr-4 lg:pb-6 scrollbar-thin"
-            >
+        <div v-if="activeDay" ref="dayPanelRef" class="mt-3 scroll-mt-20">
+          <DayHeading
+            v-model:view="dayView"
+            :day="activeDay"
+            :mode="activeTransportMode"
+            :saving-mode="transportUpdating"
+            :readonly="isViewer"
+            :directions-url="activeDayMapsUrl"
+            @update:mode="handleTransportModeChange"
+          />
+
+          <div class="mt-3 lg:flex lg:gap-6">
+            <!-- Left: stay, stops, notes, saved ideas -->
+            <div class="min-w-0 flex-1 space-y-4 lg:block" :class="{ hidden: dayView === 'map' }">
               <GeneratedStopsBar
                 v-if="generatedStops.ids.length > 0 && !generatingItinerary"
                 :stops="generatedStops.ids.length"
@@ -2319,42 +2133,6 @@ function findDayForActivity(activityId: string): string | null {
                 :locked="aiMutating"
                 @undo="handleUndoGenerated"
                 @keep="clearGeneratedStops"
-              />
-
-              <!-- Empty itinerary -->
-              <section
-                v-if="!hasActivities && !isViewer"
-                class="flex flex-col items-start gap-3 rounded-2xl border border-sand-200 bg-white p-5"
-              >
-                <div>
-                  <h2 class="text-sm font-semibold text-sand-900">Nothing planned yet</h2>
-                  <p class="mt-1 text-sm text-sand-600">
-                    Let the AI plan every day of this trip, then refine it day by day.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  :disabled="generatingItinerary || aiMutating"
-                  class="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-cta px-4 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
-                  @click="handleGenerateFullItinerary"
-                >
-                  <Icon
-                    :name="generatingItinerary ? 'lucide:loader-2' : 'lucide:wand-2'"
-                    class="h-4 w-4"
-                    :class="{ 'animate-spin': generatingItinerary }"
-                  />
-                  Generate whole trip
-                </button>
-              </section>
-
-              <!-- Ideas bucket (hidden for viewers) -->
-              <IdeasBucket
-                v-if="!isViewer"
-                :trip-id="tripId"
-                :ideas="ideas ?? []"
-                :days="sortedDays"
-                :active-day-id="activeDay.id"
-                @refresh="handleIdeasRefresh"
               />
 
               <!-- Accommodation (hidden for viewers) -->
@@ -2380,7 +2158,7 @@ function findDayForActivity(activityId: string): string | null {
               <div class="relative">
                 <div
                   v-if="aiMutating"
-                  class="pointer-events-none absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-sand-900/85 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.14em] text-sand-50"
+                  class="pointer-events-none absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-sand-900/85 px-2.5 py-1 text-sm font-medium text-sand-50"
                 >
                   <Icon name="lucide:loader-2" class="h-3 w-3 animate-spin" />
                   Updating
@@ -2414,17 +2192,78 @@ function findDayForActivity(activityId: string): string | null {
                     @reordered="handleReordered"
                     @update-notes="handleUpdateDayNotes"
                     @toggle-participant="handleToggleParticipant"
-                  />
+                  >
+                    <template v-if="!hasActivities && !isViewer" #empty>
+                      <section class="rounded-2xl border border-sand-200 bg-white p-5">
+                        <h3 class="text-base font-semibold text-sand-900">Start with one place</h3>
+                        <p class="mt-1 text-sm text-sand-600">
+                          Add somewhere you already want to go, or let AI draft every day for you to
+                          change.
+                        </p>
+                        <div class="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            :disabled="aiMutating"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white transition hover:bg-cta-hover disabled:opacity-50 focus-ring"
+                            @click="handleAddActivity(activeDay.id)"
+                          >
+                            <Icon name="lucide:plus" class="h-4 w-4" />
+                            Add a place
+                          </button>
+                          <button
+                            type="button"
+                            :disabled="generatingItinerary || aiMutating"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sand-300 px-5 text-sm font-medium text-sand-800 transition hover:bg-sand-100 disabled:opacity-50 focus-ring"
+                            @click="handleGenerateFullItinerary"
+                          >
+                            <Icon
+                              :name="generatingItinerary ? 'lucide:loader-2' : 'lucide:wand-2'"
+                              class="h-4 w-4"
+                              :class="{ 'animate-spin': generatingItinerary }"
+                            />
+                            Let AI draft the trip
+                          </button>
+                        </div>
+                      </section>
+                    </template>
+                  </DaySection>
                 </div>
+              </div>
+
+              <!-- Ideas bucket (hidden for viewers) -->
+              <IdeasBucket
+                v-if="!isViewer"
+                :trip-id="tripId"
+                :ideas="ideas ?? []"
+                :days="sortedDays"
+                :active-day-id="activeDay.id"
+                @refresh="handleIdeasRefresh"
+              />
+
+              <!-- Leaves room on its right for the AI button, which floats there below lg. -->
+              <div
+                v-if="!isViewer && activeDay.activities.length && !stayEditorOpen"
+                class="sticky bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 mr-14 sm:bottom-6 lg:mr-0"
+              >
+                <button
+                  type="button"
+                  :disabled="aiMutating"
+                  class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 text-sm font-medium text-white shadow-lg transition hover:bg-cta-hover disabled:bg-sand-300 focus-ring"
+                  @click="handleAddActivity(activeDay.id)"
+                >
+                  <Icon name="lucide:plus" class="h-4 w-4" />
+                  Add to {{ dayLabel(activeDay.date) }}
+                </button>
               </div>
             </div>
 
             <!-- Right: Map -->
-            <div class="order-first lg:order-none lg:w-[480px] lg:shrink-0">
+            <div class="lg:block lg:w-[480px] lg:shrink-0" :class="{ hidden: dayView !== 'map' }">
               <div
-                class="h-[250px] overflow-hidden rounded-2xl shadow-lg sm:h-[300px] lg:sticky lg:top-8 lg:h-[calc(100dvh-320px)]"
+                class="h-[60dvh] min-h-80 overflow-hidden rounded-2xl shadow-lg lg:sticky lg:top-24 lg:h-[calc(100dvh-26rem)] lg:min-h-112"
               >
                 <TripMap
+                  v-if="mapWanted"
                   ref="tripMapRef"
                   :activities="activeDayActivities"
                   :start-accommodation="activeDayStartLocation"

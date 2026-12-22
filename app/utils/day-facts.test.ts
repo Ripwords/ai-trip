@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { dayLabel, daySummary, monthLabel, overlapsPrevious } from "./day-facts"
+import { dayLabel, daySummary, monthLabel, overlapsPrevious, stripDays } from "./day-facts"
 
 const stop = (
   id: string,
@@ -60,5 +60,31 @@ describe("overlapsPrevious", () => {
   it("is false for the first stop and around untimed stops", () => {
     const stops = [stop("a", "09:00", 60), stop("b", null, 60), stop("c", "09:30", 60)]
     expect([0, 1, 2].map((i) => overlapsPrevious(stops, i))).toEqual([false, false, false])
+  })
+})
+
+describe("stripDays", () => {
+  const day = (date: string, stops = 0) => ({
+    id: date,
+    date,
+    activities: Array.from({ length: stops }),
+  })
+
+  it("names the month at the start and where it changes", () => {
+    const strip = stripDays([day("2027-01-30"), day("2027-01-31"), day("2027-02-01")], "")
+    expect(strip.map((d) => d.month)).toEqual(["Jan", null, "Feb"])
+  })
+
+  it("describes each day in words, today included", () => {
+    const strip = stripDays(
+      [day("2027-01-10", 1), day("2027-01-11", 6), day("2027-01-12")],
+      "2027-01-11",
+    )
+    expect(strip.map((d) => d.label)).toEqual([
+      "Sun 10 Jan, 1 stop",
+      "Mon 11 Jan, today, 6 stops",
+      "Tue 12 Jan, nothing planned",
+    ])
+    expect(strip.map((d) => d.isToday)).toEqual([false, true, false])
   })
 })

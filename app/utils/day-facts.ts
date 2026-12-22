@@ -60,7 +60,7 @@ export function daySummary(
     const start = startMinutes(stop)
     return start === null ? [] : [{ start, duration: stop.estimatedDurationMinutes }]
   })
-  const parts = [`${stops.length} ${stops.length === 1 ? "stop" : "stops"}`]
+  const parts = [stopCount(stops.length)]
   if (timed.length === 0) {
     parts.push("no times yet")
   } else {
@@ -76,4 +76,30 @@ export function daySummary(
     text: parts.join(", "),
     overlaps: stops.filter((_, i) => overlapsPrevious(stops, i, travel)).length,
   }
+}
+
+const stopCount = (n: number) => `${n} ${n === 1 ? "stop" : "stops"}`
+
+/** One entry per day for the day strip. `month` is set only where a new month starts. */
+export function stripDays(
+  days: readonly { id: string; date: string; activities: readonly unknown[] }[],
+  today: string,
+) {
+  return days.map((day, i) => {
+    const month = monthLabel(day.date)
+    const previous = days[i - 1]
+    const isToday = day.date === today
+    const stops = day.activities.length
+    return {
+      id: day.id,
+      weekday: weekdayLabel(day.date),
+      number: dayOfMonth(day.date),
+      month: previous && monthLabel(previous.date) === month ? null : month,
+      hasStops: stops > 0,
+      isToday,
+      label: [dayLabel(day.date), isToday && "today", stops ? stopCount(stops) : "nothing planned"]
+        .filter(Boolean)
+        .join(", "),
+    }
+  })
 }

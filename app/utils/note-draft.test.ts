@@ -35,14 +35,22 @@ describe("noteChanged (B2)", () => {
 
 describe("note editors keep their saved text (B2)", () => {
   const daySection = read("../components/DaySection.vue")
+  const dayNotes = read("../components/DayNotes.vue")
   const tripNotes = read("../components/TripNotesPanel.vue")
   const page = read("../pages/trips/[id].vue")
 
   it("day notes skip unchanged blurs and say which day they belong to", () => {
-    assert.ok(daySection.includes("noteChanged("), "DaySection never compares before saving")
+    assert.ok(dayNotes.includes("noteChanged("), "DayNotes never compares before saving")
     assert.ok(
       /updateNotes: \[dayId: string, notes: string \| null\]/.test(daySection),
       "updateNotes does not carry the day id",
+    )
+  })
+
+  it("a day note that has not saved stays on screen", () => {
+    assert.ok(
+      /editing\.value \|\| noteChanged\(props\.notes, draft\.value\)/.test(dayNotes),
+      "a failed save would fold the editor over the typed text",
     )
   })
 
