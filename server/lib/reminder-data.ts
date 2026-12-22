@@ -18,6 +18,14 @@ export async function peopleWithDevices(): Promise<string[]> {
   return rows.map((r) => r.userId)
 }
 
+export async function ownsDevice(userId: string, endpoint: string): Promise<boolean> {
+  const row = await db.query.pushSubscriptions.findFirst({
+    columns: { id: true },
+    where: and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.userId, userId)),
+  })
+  return row !== undefined
+}
+
 export async function mutedKinds(userId: string) {
   const row = await db.query.notificationPreferences.findFirst({
     where: eq(notificationPreferences.userId, userId),

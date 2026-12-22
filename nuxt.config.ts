@@ -187,9 +187,7 @@ export default defineNuxtConfig({
   pwa: {
     // Our own worker, built from service-worker/sw.ts. It precaches nothing:
     // pages always come from the network when there is one, so a deploy can never
-    // strand anyone on old files. "prompt" stops the plugin from reloading the
-    // page when a new worker takes over, which would interrupt whoever is typing.
-    registerType: "prompt",
+    // strand anyone on old files.
     strategies: "injectManifest",
     srcDir: fileURLToPath(new URL("./service-worker", import.meta.url)),
     filename: "sw.ts",
@@ -239,10 +237,9 @@ export default defineNuxtConfig({
         },
       ],
     },
-    client: {
-      installPrompt: true,
-      periodicSyncForUpdates: 3600, // check for updates every hour
-    },
+    // app/plugins/service-worker.client.ts registers it. The module's own plugin
+    // reloads an open page when a new worker takes over.
+    client: { registerPlugin: false },
     devOptions: {
       enabled: false, // enable for PWA testing in dev
     },

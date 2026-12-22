@@ -24,7 +24,7 @@ describe("PWA launch shell", () => {
 
   it("ships its own worker, and never reloads the page to update it", () => {
     assert.match(nuxtConfigSource, /strategies:\s*"injectManifest"/)
-    assert.match(nuxtConfigSource, /registerType:\s*"prompt"/)
+    assert.match(nuxtConfigSource, /registerPlugin:\s*false/)
     assert.doesNotMatch(nuxtConfigSource, /selfDestroying/)
   })
 

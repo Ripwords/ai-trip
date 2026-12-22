@@ -13,7 +13,7 @@ const { inArray } = await import("drizzle-orm")
 const { db } = await import("../db")
 const schema = await import("../db/schema")
 const { liveDeps } = await import("./push")
-const { mutedKinds, nearbyFlights, upcomingTrips } = await import("./reminder-data")
+const { mutedKinds, nearbyFlights, ownsDevice, upcomingTrips } = await import("./reminder-data")
 
 const RUN = process.env.STAYS_DB_TEST === "1"
 const ana = "push-db-test-ana"
@@ -116,6 +116,12 @@ describe("notifications in a real database", { skip: !RUN }, () => {
     const [flight] = await nearbyFlights(ana, TODAY)
     assert.equal(flight!.date, "2031-03-10")
     assert.equal(flight!.time, "01:10")
+  })
+
+  it("tells one person's device from another's", async () => {
+    const endpoint = `https://web.push.apple.com/${ana}`
+    assert.equal(await ownsDevice(ana, endpoint), true)
+    assert.equal(await ownsDevice(ben, endpoint), false)
   })
 
   it("forgets a device", async () => {

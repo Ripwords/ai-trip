@@ -24,6 +24,9 @@ const addDevice = (await import("../api/user/notifications/devices.post"))
 const removeDevice = (await import("../api/user/notifications/devices.delete"))
   .default as unknown as Handler<unknown>
 
+const isMine = (await import("../api/user/notifications/devices/mine.post"))
+  .default as unknown as Handler<{ mine: boolean }>
+
 const ME = "user-me"
 const original = {
   insert: db.insert,
@@ -103,7 +106,7 @@ describe("devices", () => {
 
   it("needs a signed-in person", async () => {
     const body = device("https://web.push.apple.com/a")
-    for (const route of [settings, save, addDevice, removeDevice])
+    for (const route of [settings, save, addDevice, removeDevice, isMine])
       await assertStatus(route(makeEvent({ userId: null, body })), 401)
   })
 })

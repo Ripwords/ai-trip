@@ -31,9 +31,14 @@ const {
   error: flightsError,
   refresh: refreshFlights,
 } = useLazyFetch<(DashboardFlight & PassportFlight)[]>("/api/flights")
-const { data: visitedCountries, error: visitedError } =
-  useLazyFetch<PassportVisitedCountry[]>("/api/visited-countries")
-const { data: passports } = useLazyFetch<DashboardPassport[]>("/api/user/passports/summary")
+const {
+  data: visitedCountries,
+  error: visitedError,
+  refresh: refreshVisited,
+} = useLazyFetch<PassportVisitedCountry[]>("/api/visited-countries")
+const { data: passports, refresh: refreshPassports } = useLazyFetch<DashboardPassport[]>(
+  "/api/user/passports/summary",
+)
 
 useKeepLastLoaded(trips, tripsError, () =>
   toast.error("Couldn't refresh your trips. Showing the last loaded list."),
@@ -42,6 +47,8 @@ useKeepLastLoaded(trips, tripsError, () =>
 useFreshOnReturn(() => {
   void refresh()
   void refreshFlights()
+  void refreshVisited()
+  void refreshPassports()
 })
 
 const today = useCalendarToday()

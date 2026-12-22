@@ -109,6 +109,32 @@ const problem = computed(() =>
 const errorIdFor = (field: NewTripProblem["field"]) =>
   problem.value?.field === field ? `${field}-error` : undefined
 
+const router = useRouter()
+const { $leaveCopy } = useNuxtApp()
+const { confirm } = useConfirm()
+const leaving = ref(false)
+const unsaved = computed(
+  () =>
+    !leaving.value && Boolean(countryCode.value || name.value.trim() || mustRespect.value.trim()),
+)
+const mayLeave = () =>
+  confirm({
+    title: "Leave without creating this trip?",
+    message: "What you filled in will be lost.",
+    confirmText: "Leave",
+    cancelText: "Keep editing",
+  })
+
+useBackLayer(unsaved, async () => {
+  if (loading.value || !(await mayLeave())) return
+  leaving.value = true
+  await nextTick()
+  if (router.options.history.state.back) return router.back()
+  await $leaveCopy?.()
+  await navigateTo("/dashboard", { replace: true })
+})
+onBeforeRouteLeave(() => !unsaved.value || mayLeave())
+
 async function handleCreate() {
   if (loading.value) return
   error.value = ""
@@ -143,6 +169,8 @@ async function handleCreate() {
 
     // Stay in the loading state on success: the button must not come back
     // while the trip page loads, or a second click creates a second trip.
+    leaving.value = true
+    await $leaveCopy?.()
     await navigateTo(`/trips/${trip!.id}`, { replace: true })
   } catch (e: unknown) {
     const err = e as { data?: { message?: string }; message?: string }

@@ -1,6 +1,7 @@
 import { SAVED_CACHE } from "../shared/utils/saved-copies"
 import { offlinePage } from "./offline-page"
 import { notificationFrom, ruleFor, sameOriginPath } from "./rules"
+import { keep, refused } from "./saved"
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -23,21 +24,16 @@ self.addEventListener("activate", (event) => {
   )
 })
 
-/** Oldest out first. Re-saving moves an entry to the end. */
-async function keep(cacheName: string, request: Request, response: Response, max: number) {
-  const cache = await caches.open(cacheName)
-  await cache.delete(request)
-  await cache.put(request, response)
-  const keys = await cache.keys()
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - max)).map((key) => cache.delete(key)))
-}
-
 async function asset(event: FetchEvent): Promise<Response> {
   const saved = await caches.match(event.request, { cacheName: ASSET_CACHE })
   if (saved) return saved
   const response = await fetch(event.request)
-  if (response.status === 200)
-    event.waitUntil(keep(ASSET_CACHE, event.request, response.clone(), MAX_ASSETS))
+  if (response.status === 200) {
+    const copy = response.clone()
+    event.waitUntil(
+      caches.open(ASSET_CACHE).then((cache) => keep(cache, event.request, copy, MAX_ASSETS)),
+    )
+  }
   return response
 }
 
@@ -47,14 +43,11 @@ async function remember(request: Request, response: Response) {
     await caches.delete(SAVED_CACHE)
     return
   }
-  // Deleted, or no longer shared with this person.
-  if (response.status === 403 || response.status === 404) {
-    await (await caches.open(SAVED_CACHE)).delete(request)
-    return
-  }
+  const cache = await caches.open(SAVED_CACHE)
+  if (response.status === 403 || response.status === 404) return refused(cache, request)
   const type = response.headers.get("content-type") ?? ""
   if (response.status === 200 && /^(text\/html|application\/json)/.test(type))
-    await keep(SAVED_CACHE, request, response, MAX_SAVED)
+    await keep(cache, request, response, MAX_SAVED)
 }
 
 /**
@@ -68,7 +61,8 @@ async function savedElsewhere(request: Request): Promise<Response | null> {
   return other ? Response.redirect(other.url) : null
 }
 
-let reachable = true
+/** Unknown after the browser restarts this worker, so the next answer is always passed on. */
+let reachable: boolean | null = null
 
 async function setReachable(yes: boolean) {
   if (reachable === yes) return
@@ -79,7 +73,7 @@ async function setReachable(yes: boolean) {
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "reachable?")
-    event.source?.postMessage({ type: "reachable", yes: reachable })
+    event.source?.postMessage({ type: "reachable", yes: reachable !== false })
 })
 
 async function saved(event: FetchEvent): Promise<Response> {

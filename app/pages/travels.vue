@@ -47,9 +47,11 @@ watch(nationality, async (value) => {
   toast.error("Couldn't save your nationality. Please try again.")
 })
 
+const defaultPassport = () => passports.value?.find((p) => p.isDefault) ?? passports.value?.[0]
+
 async function settleNationality() {
   nationalitySettled.value = false
-  const saved = passports.value?.find((p) => p.isDefault) ?? passports.value?.[0]
+  const saved = defaultPassport()
   try {
     if (saved) nationality.value = saved.countryCode
     else if (!nationality.value) await fetchNationality()
@@ -107,7 +109,12 @@ function toggleMap() {
 const selected = ref<CountryInfo | null>(null)
 const saving = ref(false)
 watch(view, () => (selected.value = null))
-useFreshOnReturn(() => void refreshVisited())
+useFreshOnReturn(async () => {
+  void refreshVisited()
+  const before = defaultPassport()?.countryCode
+  await refreshPassports()
+  if (!passportsError.value && defaultPassport()?.countryCode !== before) await settleNationality()
+})
 onDeactivated(() => (selected.value = null))
 
 async function setVisitType(country: CountryInfo, type: CountryVisit | null) {

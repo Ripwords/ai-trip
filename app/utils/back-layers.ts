@@ -1,3 +1,5 @@
+import { nextTick } from "vue"
+
 /** Something open on top of the page. `close` may refuse, or ask first. */
 export interface BackLayer {
   close: () => void
@@ -17,6 +19,16 @@ export function removeLayer(layer: BackLayer) {
 export const hasLayers = () => layers.length > 0
 
 export const isTopLayer = (layer: BackLayer) => layers.at(-1) === layer
+
+/** For leaving the page. False when one of them refused, or asked first. */
+export async function closeAllLayers(): Promise<boolean> {
+  for (let top = layers.at(-1); top; top = layers.at(-1)) {
+    top.close()
+    await nextTick()
+    if (layers.includes(top)) return false
+  }
+  return true
+}
 
 /** False when nothing was open, so the press belongs to the page. */
 export function closeTopLayer(): boolean {

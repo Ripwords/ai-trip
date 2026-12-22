@@ -45,3 +45,17 @@ export function readPushDevice(): PushDevice {
     permission: supported ? Notification.permission : "default",
   }
 }
+
+/**
+ * The browser keeps one subscription per device, whoever is signed in. One left
+ * by someone else is ended here, or their trips would keep arriving.
+ */
+export async function subscriptionOf<T extends Pick<PushSubscription, "endpoint" | "unsubscribe">>(
+  subscription: T | null,
+  isMine: (endpoint: string) => Promise<boolean>,
+): Promise<T | null> {
+  if (!subscription) return null
+  if (await isMine(subscription.endpoint).catch(() => true)) return subscription
+  await subscription.unsubscribe()
+  return null
+}

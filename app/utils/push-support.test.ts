@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { keyBytes, pushStanding } from "./push-support"
+import { keyBytes, pushStanding, subscriptionOf } from "./push-support"
 
 const phone = { ios: false, installed: false, supported: true, permission: "default" as const }
 
@@ -32,5 +32,35 @@ describe("pushStanding", () => {
 describe("keyBytes", () => {
   it("decodes the URL-safe key push servers hand out", () => {
     assert.deepEqual([...keyBytes("-_8")], [251, 255])
+  })
+})
+
+describe("a browser that is already subscribed", () => {
+  const subscribed = () => {
+    const calls: string[] = []
+    return {
+      calls,
+      endpoint: "https://push.example/a",
+      unsubscribe: async () => !!calls.push("off"),
+    }
+  }
+
+  it("counts when it is this person's", async () => {
+    const subscription = subscribed()
+    assert.equal(await subscriptionOf(subscription, async () => true), subscription)
+    assert.deepEqual(subscription.calls, [])
+  })
+
+  it("stops when it belongs to whoever used this device before", async () => {
+    const subscription = subscribed()
+    assert.equal(await subscriptionOf(subscription, async () => false), null)
+    assert.deepEqual(subscription.calls, ["off"])
+  })
+
+  it("is left alone when the server can't say", async () => {
+    const subscription = subscribed()
+    const unreachable = async () => Promise.reject(new Error("offline"))
+    assert.equal(await subscriptionOf(subscription, unreachable), subscription)
+    assert.deepEqual(subscription.calls, [])
   })
 })

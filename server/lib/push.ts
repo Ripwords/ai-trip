@@ -23,8 +23,8 @@ export interface PushDeps {
 }
 
 const SEND_TIMEOUT_MS = 5_000
-/** After half a day "tomorrow" is wrong, so an unreachable phone never gets it. */
-const KEEP_TRYING_SECONDS = 12 * 60 * 60
+/** Later than this "tomorrow" may be wrong, so an unreachable phone never gets it. */
+const KEEP_TRYING_SECONDS = 6 * 60 * 60
 
 export const liveDeps: PushDeps = {
   async devices(userIds, kind) {

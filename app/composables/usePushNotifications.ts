@@ -8,6 +8,21 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration?.pushManager?.getSubscription()) ?? null
 }
 
+async function isMine(endpoint: string): Promise<boolean> {
+  const { mine } = await $fetch(`${DEVICES}/mine`, { method: "POST", body: { endpoint } })
+  return mine
+}
+
+/** `ready` waits forever when the worker never registered. */
+async function workerReady(): Promise<ServiceWorkerRegistration> {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error("No service worker")), 10_000)
+    }),
+  ])
+}
+
 /** Whether this device gets notifications, and turning that on and off. */
 export function usePushNotifications(settings: Ref<NotificationSettings | null | undefined>) {
   /** Null until the browser has been asked. */
@@ -16,7 +31,9 @@ export function usePushNotifications(settings: Ref<NotificationSettings | null |
   const toast = useToast()
 
   async function check() {
-    const subscription = await currentSubscription().catch(() => null)
+    const subscription = await currentSubscription()
+      .then((found) => subscriptionOf(found, isMine))
+      .catch(() => null)
     standing.value = pushStanding(readPushDevice(), subscription !== null)
   }
   onMounted(check)
@@ -27,7 +44,7 @@ export function usePushNotifications(settings: Ref<NotificationSettings | null |
     try {
       // First, while the tap still counts: iOS ignores a later request.
       if ((await Notification.requestPermission()) !== "granted") return
-      const registration = await navigator.serviceWorker.ready
+      const registration = await workerReady()
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: keyBytes(settings.value.publicKey),

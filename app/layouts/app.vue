@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SAVED_CACHE } from "#shared/utils/saved-copies"
+import { SAVED_CACHE, SAVED_FOR } from "#shared/utils/saved-copies"
 import { authClient } from "../lib/auth-client"
 
 const route = useRoute()
@@ -19,6 +19,21 @@ const recheckSession = () => authClient.$store.notify("$sessionSignal")
 const showUserMenu = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 const menuButton = ref<HTMLButtonElement | null>(null)
+
+// Someone else signing in after a session ran out must not find the last person's trips.
+onMounted(() =>
+  watch(
+    () => session.value?.user.id,
+    async (id) => {
+      if (!id) return
+      const last = localStorage.getItem(SAVED_FOR)
+      if (last === id) return
+      if (last) await window.caches?.delete(SAVED_CACHE)
+      localStorage.setItem(SAVED_FOR, id)
+    },
+    { immediate: true },
+  ),
+)
 
 async function logout() {
   // While still signed in, or the server can't tell whose device this was.

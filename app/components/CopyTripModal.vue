@@ -69,7 +69,7 @@ async function copy() {
           aria-modal="true"
           aria-labelledby="copy-trip-title"
           tabindex="-1"
-          class="sheet relative z-10 w-full max-w-sm rounded-t-2xl sm:mx-4 sm:rounded-2xl bg-white p-6 [--sheet-pad:1.5rem] shadow-2xl"
+          class="sheet relative z-10 w-full sm:max-w-sm rounded-t-2xl sm:mx-4 sm:rounded-2xl bg-white p-6 [--sheet-pad:1.5rem] shadow-2xl"
           @submit.prevent="copy"
         >
           <h3 id="copy-trip-title" class="font-display text-lg text-sand-900">
