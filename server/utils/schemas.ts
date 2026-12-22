@@ -139,6 +139,12 @@ export const activityIdParamsSchema = z.object({
   activityId: z.string().uuid(),
 })
 
+export const moveActivitySchema = z.object({
+  itineraryDayId: z.string().uuid(),
+  /** Absent: the server places the stop by its time. */
+  index: z.number().int().min(0).optional(),
+})
+
 export const reorderActivitiesSchema = z.object({
   activities: z.array(
     z.object({
