@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { DISMISS_REASONS, type DismissReason } from "../../shared/utils/dismiss-reasons"
-import { and, desc, eq, notInArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm"
 import { db } from "../db"
 import { itineraryDays, tripChatMessages } from "../db/schema"
 import type { Proposal } from "../../shared/utils/discuss-sse"
+import { latestDrafts } from "../../shared/utils/day-drafts"
 
 export type ChatMessageRole = "user" | "assistant"
 
@@ -131,7 +132,8 @@ export interface SetProposalStateArgs {
   userId: string
   messageId: string
   proposalId: string
-  state: PersistedProposalState
+  /** `pending` puts an undone draft back to waiting. */
+  state: ProposalState
   /**
    * The day's `itinerary_days.updated_at` AFTER the apply that this records. Read
    * server-side from the same column it will later be compared against — a
@@ -147,9 +149,12 @@ export interface SetProposalStateArgs {
 export interface ChatStore {
   /** Insert every row in ONE statement — see persistChatTurn. */
   insertMessages: (rows: NewChatRow[]) => Promise<void>
-  /** Delete all but the newest `keep` rows of one thread. Returns rows removed. */
+  /**
+   * Delete all but the newest `keep` rows of one thread, sparing any day draft
+   * still waiting for an answer. Returns rows removed.
+   */
   pruneThread: (tripId: string, userId: string, keep: number) => Promise<number>
-  /** Newest `limit` rows of one thread, oldest-first. */
+  /** Newest `limit` rows of one thread plus its waiting day drafts, oldest-first. */
   listThread: (tripId: string, userId: string, limit: number) => Promise<StoredChatMessage[]>
   /** Delete one thread. Returns rows removed. */
   clearThread: (tripId: string, userId: string) => Promise<number>
@@ -283,12 +288,41 @@ function toStored(row: {
   }
 }
 
+/** Rows holding the draft each day is still waiting on, however old they are. */
+async function waitingDraftRowIds(tripId: string, userId: string): Promise<string[]> {
+  const rows = await db
+    .select({
+      id: tripChatMessages.id,
+      proposals: tripChatMessages.proposals,
+      states: tripChatMessages.proposalStates,
+    })
+    .from(tripChatMessages)
+    .where(
+      and(
+        threadWhere(tripId, userId),
+        sql`${tripChatMessages.proposals} @> '[{"draft": true}]'::jsonb`,
+      ),
+    )
+    .orderBy(asc(tripChatMessages.createdAt), asc(tripChatMessages.id))
+  const drafts = latestDrafts(
+    rows.map(({ id, proposals, states }) => ({
+      id,
+      proposals: proposals as Proposal[],
+      proposalStates: Object.fromEntries(
+        Object.entries(states).map(([key, decision]) => [key, decision.state]),
+      ),
+    })),
+  )
+  return [...drafts.values()].map((draft) => draft.messageId)
+}
+
 export const dbChatStore: ChatStore = {
   insertMessages: async (rows) => {
     if (rows.length === 0) return
     await db.insert(tripChatMessages).values(rows)
   },
   pruneThread: async (tripId, userId, keep) => {
+    const drafts = await waitingDraftRowIds(tripId, userId)
     const survivors = db
       .select({ id: tripChatMessages.id })
       .from(tripChatMessages)
@@ -297,20 +331,35 @@ export const dbChatStore: ChatStore = {
       .limit(keep)
     const removed = await db
       .delete(tripChatMessages)
-      .where(and(threadWhere(tripId, userId), notInArray(tripChatMessages.id, survivors)))
+      .where(
+        and(
+          threadWhere(tripId, userId),
+          notInArray(tripChatMessages.id, survivors),
+          notInArray(tripChatMessages.id, drafts),
+        ),
+      )
       .returning({ id: tripChatMessages.id })
     return removed.length
   },
   listThread: async (tripId, userId, limit) => {
-    // Newest `limit` rows, then flipped to oldest-first for rendering — the
-    // opposite order would return the OLDEST window on a long thread.
-    const rows = await db
-      .select()
+    const newest = db
+      .select({ id: tripChatMessages.id })
       .from(tripChatMessages)
       .where(threadWhere(tripId, userId))
       .orderBy(desc(tripChatMessages.createdAt), desc(tripChatMessages.id))
       .limit(limit)
-    return rows.toReversed().map(toStored)
+    const drafts = await waitingDraftRowIds(tripId, userId)
+    const rows = await db
+      .select()
+      .from(tripChatMessages)
+      .where(
+        and(
+          threadWhere(tripId, userId),
+          or(inArray(tripChatMessages.id, newest), inArray(tripChatMessages.id, drafts)),
+        ),
+      )
+      .orderBy(asc(tripChatMessages.createdAt), asc(tripChatMessages.id))
+    return rows.map(toStored)
   },
   clearThread: async (tripId, userId) => {
     const removed = await db

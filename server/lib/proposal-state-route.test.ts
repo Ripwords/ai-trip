@@ -54,3 +54,21 @@ describe("dismissing a card", () => {
     expect(saved).toEqual([])
   })
 })
+
+describe("an undone draft", () => {
+  beforeEach(() => {
+    saved.length = 0
+    installNitroGlobals()
+    resetHarness({ [TRIP]: { u: "owner" } })
+  })
+
+  it("goes back to waiting", async () => {
+    await send({ state: "pending" })
+    expect(saved).toEqual([expect.objectContaining({ state: "pending" })])
+  })
+
+  it("can still not be stamped applied from outside", async () => {
+    await assertStatus(send({ state: "applied" }), 400)
+    expect(saved).toEqual([])
+  })
+})

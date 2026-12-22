@@ -1,3 +1,4 @@
+import type { DbTx } from "./expense-cap"
 import "zod/compile"
 import { randomUUID } from "node:crypto"
 import { and, asc, eq, inArray } from "drizzle-orm"
@@ -255,6 +256,7 @@ async function resortDayByTime(dayId: string): Promise<void> {
  * (or at the end if no time / no later existing time).
  */
 async function slotNewActivitiesIntoSequence(
+  tx: DbTx,
   dayId: string,
   existing: { id: string; suggestedTime: string | null; sortOrder: number }[],
   inserted: { id: string; suggestedTime: string | null }[],
@@ -279,14 +281,12 @@ async function slotNewActivitiesIntoSequence(
     merged.splice(insertAt, 0, { id: newRow.id })
   }
 
-  await db.transaction(async (tx) => {
-    for (let i = 0; i < merged.length; i++) {
-      await tx
-        .update(activities)
-        .set({ sortOrder: i })
-        .where(and(eq(activities.id, merged[i]!.id), eq(activities.itineraryDayId, dayId)))
-    }
-  })
+  for (let i = 0; i < merged.length; i++) {
+    await tx
+      .update(activities)
+      .set({ sortOrder: i })
+      .where(and(eq(activities.id, merged[i]!.id), eq(activities.itineraryDayId, dayId)))
+  }
 }
 
 function describeActivities(activities: { name: string; suggestedTime?: string }[]): string {
@@ -369,15 +369,11 @@ function newStopValues(
   }
 }
 
-/**
- * Adds a day draft around whatever is on the day at this moment. The day stays
- * locked throughout, so a second tap finds the stops there and adds nothing.
- */
-async function addDraftedStops(
+async function guardedCosts(
   located: EnrichedActivity[],
-  ctx: ApplyContext,
-): Promise<{ added: number; skippedNames: string[]; duplicateNames: string[] }> {
-  const costs = new Map(
+  currencyCode: ApplyContext["currencyCode"],
+): Promise<Map<EnrichedActivity, string | null>> {
+  return new Map(
     await Promise.all(
       located.map(
         async (a) =>
@@ -387,33 +383,72 @@ async function addDraftedStops(
               costEstimate: a.costEstimate,
               type: a.type,
               placeId: a.placeId,
-              currencyCode: ctx.currencyCode,
+              currencyCode,
             }),
           ] as const,
       ),
     ),
   )
+}
+
+/**
+ * The day's stops, held until the transaction ends. Stops before the day row, the
+ * order every other edit takes them in. The day row is what makes two taps on an
+ * empty day wait for each other.
+ */
+async function lockDay(tx: DbTx, dayId: string) {
+  await lockDayStops(tx, dayId)
+  const [day] = await tx
+    .select({ date: itineraryDays.date })
+    .from(itineraryDays)
+    .where(eq(itineraryDays.id, dayId))
+    .for("update")
+  if (!day) throw createError({ statusCode: 404, message: "Day not found" })
+  const current = await tx.query.activities.findMany({
+    where: eq(activities.itineraryDayId, dayId),
+    orderBy: [asc(activities.sortOrder)],
+  })
+  return { date: day.date, current }
+}
+
+/** Adds the stops a chat card named, each at its own time, moving none already there. */
+async function addNamedStops(
+  located: EnrichedActivity[],
+  ctx: ApplyContext,
+): Promise<{ added: number; skippedDuplicates: number }> {
+  const costs = await guardedCosts(located, ctx.currencyCode)
   return db.transaction(async (tx) => {
-    // Stops before the day row, the order every other edit takes them in. The
-    // day row is what makes two taps on an empty day wait for each other.
-    await lockDayStops(tx, ctx.dayId)
-    const [day] = await tx
-      .select({ date: itineraryDays.date })
-      .from(itineraryDays)
-      .where(eq(itineraryDays.id, ctx.dayId))
-      .for("update")
-    if (!day) throw createError({ statusCode: 404, message: "Day not found" })
-    const current = await tx.query.activities.findMany({
-      where: eq(activities.itineraryDayId, ctx.dayId),
-      orderBy: [asc(activities.sortOrder)],
-    })
+    const { current } = await lockDay(tx, ctx.dayId)
+    const { fresh, duplicates } = filterDuplicateActivities(located, current)
+    if (fresh.length === 0) return { added: 0, skippedDuplicates: duplicates.length }
+    const next = Math.max(-1, ...current.map((a) => a.sortOrder)) + 1
+    const inserted = await tx
+      .insert(activities)
+      .values(fresh.map((a, i) => newStopValues(a, ctx.dayId, next + i, costs.get(a) ?? null)))
+      .returning({ id: activities.id, suggestedTime: activities.suggestedTime })
+    await slotNewActivitiesIntoSequence(tx, ctx.dayId, current, inserted)
+    return { added: inserted.length, skippedDuplicates: duplicates.length }
+  })
+}
+
+/**
+ * Adds a day draft around whatever is on the day at this moment. The day stays
+ * locked throughout, so a second tap finds the stops there and adds nothing.
+ */
+async function addDraftedStops(
+  located: EnrichedActivity[],
+  ctx: ApplyContext,
+): Promise<{ added: number; skippedNames: string[]; duplicateNames: string[] }> {
+  const costs = await guardedCosts(located, ctx.currencyCode)
+  return db.transaction(async (tx) => {
+    const { date, current } = await lockDay(tx, ctx.dayId)
     const { fresh, duplicates } = filterDuplicateActivities(located, current)
     if (fresh.length === 0) {
       throw createError({ statusCode: 409, message: "Those stops are already on this day." })
     }
     const plan: ReturnType<typeof planFill> =
       current.length > 0
-        ? planFill({ date: day.date, existing: current, suggestions: fresh })
+        ? planFill({ date, existing: current, suggestions: fresh })
         : {
             inserts: fresh.map((a, index) => ({ index, suggestedTime: a.suggestedTime })),
             order: fresh.map((_, insert) => ({ insert })),
@@ -537,54 +572,9 @@ export async function applyProposal(proposal: Proposal, ctx: ApplyContext): Prom
         if (proposal.draft) {
           drafted = located
         } else if (located.length > 0) {
-          const current = await db.query.activities.findMany({
-            where: eq(activities.itineraryDayId, ctx.dayId),
-            orderBy: [asc(activities.sortOrder)],
-          })
-          // Same-day dedup — parity with the generation apply path, which
-          // filters AI output against existing names before inserting.
-          const { fresh, duplicates } = filterDuplicateActivities(located, current)
-          skippedDuplicates = duplicates.length
-          if (fresh.length === 0) {
-            added = 0
-          } else {
-            const maxSort = current.length > 0 ? Math.max(...current.map((a) => a.sortOrder)) : -1
-            const guardedCosts = await Promise.all(
-              fresh.map((a) =>
-                guardCostEstimate({
-                  costEstimate: a.costEstimate,
-                  type: a.type,
-                  placeId: a.placeId,
-                  currencyCode: ctx.currencyCode,
-                }),
-              ),
-            )
-            const inserted = await db
-              .insert(activities)
-              .values(
-                fresh.map((a, i) =>
-                  newStopValues(a, ctx.dayId, maxSort + 1 + i, guardedCosts[i] ?? null),
-                ),
-              )
-              .returning({
-                id: activities.id,
-                suggestedTime: activities.suggestedTime,
-                sortOrder: activities.sortOrder,
-              })
-            added = inserted.length
-
-            // Slot new activities into the day's sequence by suggestedTime.
-            // Preserves existing relative order (so manual reorders aren't stomped).
-            await slotNewActivitiesIntoSequence(
-              ctx.dayId,
-              current.map((a) => ({
-                id: a.id,
-                suggestedTime: a.suggestedTime,
-                sortOrder: a.sortOrder,
-              })),
-              inserted,
-            )
-          }
+          const result = await addNamedStops(located, ctx)
+          added = result.added
+          skippedDuplicates = result.skippedDuplicates
         }
       } catch (e) {
         console.error("[applyProposal] enrichment failed:", e)

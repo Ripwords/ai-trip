@@ -1170,21 +1170,23 @@ interface MovedStop {
   toDayId: string
 }
 
-function markUndone(isUndone: (p: Proposal, m: ChatMessage) => boolean) {
-  aiMessages.value = aiMessages.value.map((m) => {
-    const undone = (m.proposals ?? []).filter(
-      (p) => m.proposalStates?.[p.id] === "applied" && isUndone(p, m),
-    )
-    if (undone.length === 0) return m
-    for (const p of undone) cardUndo.set(p.id, "undone")
-    return {
-      ...m,
-      proposalUndone: {
-        ...m.proposalUndone,
-        ...Object.fromEntries(undone.map((p) => [p.id, true])),
-      },
-    }
-  })
+async function markUndone(isUndone: (p: Proposal, m: ChatMessage) => boolean) {
+  const undone = aiMessages.value.flatMap((message) =>
+    (message.proposals ?? [])
+      .filter((p) => message.proposalStates?.[p.id] === "applied" && isUndone(p, message))
+      .map((proposal) => ({ message, proposal })),
+  )
+  await Promise.all(
+    undone.map(async ({ message, proposal }) => {
+      const waiting =
+        proposal.draft === true && (await saveCardState(message.id, proposal.id, "pending"))
+      if (waiting) cardUndo.delete(proposal.id)
+      else cardUndo.set(proposal.id, "undone")
+      aiMessages.value = aiMessages.value.map((m) =>
+        m.id === message.id ? withCardUndone(m, proposal.id, waiting ? "waiting" : "undone") : m,
+      )
+    }),
+  )
 }
 
 /**
@@ -1218,15 +1220,26 @@ function lapseAppliedCards(dayId: string, exceptIds: string[] = []) {
  * pending after a reload.
  */
 async function persistDismissal(messageId: string, proposalId: string, reason?: DismissReason) {
+  await saveCardState(messageId, proposalId, "dismissed", reason)
+}
+
+/** False when the server still holds the old answer. */
+async function saveCardState(
+  messageId: string,
+  proposalId: string,
+  state: "dismissed" | "pending",
+  reason?: DismissReason,
+): Promise<boolean> {
   const serverId = serverMessageId(messageId)
-  if (!serverId) return
+  if (!serverId) return true
   try {
     await $fetch(`/api/trips/${tripId}/chat/proposal-state`, {
       method: "POST",
-      body: { messageId: serverId, proposalId, state: "dismissed", reason },
+      body: { messageId: serverId, proposalId, state, reason },
     })
+    return true
   } catch {
-    /* ignore */
+    return false
   }
 }
 
@@ -1352,7 +1365,7 @@ async function handleUndoProposal(proposal: Proposal, { quiet = false } = {}): P
   try {
     await moveStop(moved.activityId, moved.fromDayId, moved.fromIndex, moved.fromTime)
     appliedMoves.delete(proposal.id)
-    markUndone((p) => p.id === proposal.id)
+    await markUndone((p) => p.id === proposal.id)
     ok = true
     if (!quiet) toastSuccess(`Moved back to ${dayLabels.value[moved.fromDayId] ?? "its day"}.`)
   } catch (e: unknown) {
@@ -1485,7 +1498,7 @@ async function handleAiUndo(dayId: string, { quiet = false } = {}): Promise<bool
   try {
     const outcome = await restoreDay(dayId)
     if (outcome === "restored") {
-      markUndone(
+      await markUndone(
         (p, m) =>
           p.dayId === dayId &&
           p.kind !== "remember" &&
@@ -1736,13 +1749,11 @@ watch(
 )
 
 async function handleAiClear() {
-  const hasPending = aiMessages.value.some((m) =>
-    Object.values(m.proposalStates ?? {}).includes("pending"),
-  )
-  if (hasPending) {
+  const warning = clearWarning(aiMessages.value)
+  if (warning) {
     const ok = await confirm({
       title: "Clear conversation?",
-      message: "Unapplied suggestions will be lost.",
+      message: warning,
       confirmText: "Clear",
     })
     if (!ok) return

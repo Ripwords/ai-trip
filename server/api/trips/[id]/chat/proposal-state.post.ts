@@ -5,19 +5,20 @@ import { uuidParamsSchema } from "../../../../utils/schemas"
 import { recordProposalState } from "../../../../lib/trip-chat"
 
 /**
- * Dismissals only, deliberately.
+ * Dismissals, and a draft put back to waiting after its Undo. Never an apply.
  *
  * An apply is recorded by the apply route itself, which is the only place that
  * can read the day's version at the instant of the write — the watermark the
  * supersession check depends on. Accepting "applied" here would let a client
  * stamp an Applied receipt (and, with it, an Undo offer) on a proposal that was
- * never applied to anything. Dismissal is inert by comparison: it hides a card
- * in the dismisser's own transcript and nothing else.
+ * never applied to anything. The other two are inert by comparison: they hide a
+ * card in the caller's own transcript, or offer it again. Adding a card twice is
+ * stopped by the day's lock, not by this record.
  */
 const bodySchema = z.object({
   messageId: z.string().uuid(),
   proposalId: z.string().min(1).max(200),
-  state: z.literal("dismissed"),
+  state: z.enum(["dismissed", "pending"]),
   reason: z.enum(DISMISS_REASONS).optional(),
 })
 

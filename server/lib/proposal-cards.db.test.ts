@@ -96,7 +96,7 @@ describe("swap, move and remember on a real trip", { skip: !RUN }, () => {
     return rows.map((r) => `${r.name} ${r.suggestedTime}`)
   }
 
-  function applyDraft(name: string, suggestedTime: string, alsoNamed: string[] = []) {
+  function applyDraft(name: string, suggestedTime: string, alsoNamed: string[] = [], draft = true) {
     const stops = [name, ...alsoNamed].map((n) => ({
       ...yoyogi(suggestedTime),
       name: n,
@@ -108,7 +108,7 @@ describe("swap, move and remember on a real trip", { skip: !RUN }, () => {
         kind: "add-activities",
         dayId: dayOne,
         summary: "x",
-        draft: true,
+        draft,
         payload: { activities: stops },
       } as unknown as Parameters<typeof applyProposal>[0],
       {
@@ -227,6 +227,12 @@ describe("swap, move and remember on a real trip", { skip: !RUN }, () => {
     await db.delete(activities).where(eq(activities.itineraryDayId, dayOne))
     await Promise.allSettled([applyDraft("Once", "10:30"), applyDraft("Once", "10:30")])
     assert.deepEqual(await stopsOn(dayOne), ["Once 10:30"])
+  })
+
+  it("adds a chat card once when two tabs land together", async () => {
+    const add = () => applyDraft("Twice", "10:30", [], false)
+    await Promise.all([add(), add()])
+    assert.deepEqual(await stopsOn(dayOne), ["a 09:00", "Twice 10:30", "b 12:00", "pin 15:00"])
   })
 
   it("puts the new stop exactly where the old one was", async () => {
