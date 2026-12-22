@@ -220,6 +220,11 @@ describe("buildBookingBody", () => {
     }
   })
 
+  it("sends the amount as text, though Vue gives a number field's value as a number", () => {
+    const typed = { ...values(), amount: 42000 as unknown as string }
+    assert.equal(buildBookingBody(typed, null).amount, "42000")
+  })
+
   it("converts the datetime-local inputs to instants the API accepts", () => {
     const body = buildBookingBody(values(), null)
     // Asserted timezone-independently: the test machine's zone is not the

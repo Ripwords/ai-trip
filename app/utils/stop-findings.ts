@@ -122,6 +122,8 @@ export function fixRequest(finding: ReviewFinding): string {
 
 const STOP_LINES: Record<string, string> = {
   "activity-before-flight-arrival": "Starts before your flight lands",
+  "activity-soon-after-flight-arrival": "Tight after your flight lands",
+  "activity-close-to-flight-departure": "Tight before your flight leaves",
   "activity-after-flight-departure": "Too late to make your flight",
   "missing-activity-coordinates": "Not on the map",
   "activities-out-of-order": "Out of time order",
