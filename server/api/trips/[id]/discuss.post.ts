@@ -9,7 +9,7 @@ import { db } from "../../../db"
 import { expenses, itineraryDays, tripIdeas, trips } from "../../../db/schema"
 import { uuidParamsSchema } from "../../../utils/schemas"
 import { normalizeTransportMode } from "../../../utils/transport"
-import { detectInjection, sanitizePromptInput } from "../../../utils/sanitize"
+import { DISCUSS_MESSAGE_MAX_CHARS, prepareDiscussHistory } from "../../../lib/discuss-history"
 import { createDiscussTools } from "../../../lib/ai-tools"
 import { scopeDiscussTools, type ScopedDiscussTools } from "../../../lib/discuss-tool-scope"
 import { getExchangeRate } from "../../../utils/exchange-rate"
@@ -43,11 +43,12 @@ const discussBodySchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        content: z.string().min(1).max(4000),
+        content: z.string().min(1).max(50_000),
       }),
     )
     .min(1)
-    .max(40),
+    // Only a size guard: prepareDiscussHistory trims to what the model sees.
+    .max(500),
   dayId: z.string().uuid().optional(),
   /**
    * Traveler opted into deeper reasoning for this turn. Untrusted — ANDed with
@@ -66,6 +67,16 @@ export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, discussBodySchema.parse)
 
   await requireTripAccess(id, session.user.id, ["owner", "editor"])
+
+  if (
+    (body.messages.findLast((m) => m.role === "user")?.content.length ?? 0) >
+    DISCUSS_MESSAGE_MAX_CHARS
+  ) {
+    throw createError({
+      statusCode: 400,
+      message: "That message is too long. Keep it under 4,000 characters.",
+    })
+  }
 
   const trip = await db.query.trips.findFirst({ where: eq(trips.id, id) })
   if (!trip) {
@@ -152,18 +163,14 @@ export default defineEventHandler(async (event) => {
   // a stale snapshot of it on every later turn.
   let latestUserContent = ""
   try {
-    // Reject if ANY message (incl. client-supplied assistant turns) contains an
-    // injection attempt; normalize only user turns (assistant markdown is kept verbatim).
-    if (body.messages.some((m) => detectInjection(m.content))) {
-      throw createError({ statusCode: 400, message: "Message contains disallowed content." })
+    const history = prepareDiscussHistory(body.messages)
+    if (!history.ok) {
+      throw createError({
+        statusCode: 400,
+        message: "That message can't be sent. Try wording it differently.",
+      })
     }
-    cleanMessages = body.messages.slice(-20).map((m) => ({
-      role: m.role,
-      content: m.role === "user" ? (sanitizePromptInput(m.content) ?? "") : m.content,
-    }))
-    if (cleanMessages.some((m) => m.role === "user" && !m.content)) {
-      throw createError({ statusCode: 400, message: "Message contains disallowed content." })
-    }
+    cleanMessages = history.messages
     latestUserContent = cleanMessages.findLast((m) => m.role === "user")?.content ?? ""
 
     transportMode = normalizeTransportMode(trip.preferences?.transportMode)

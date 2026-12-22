@@ -938,6 +938,8 @@ async function handleAiSubmit(text: string) {
     aiMessages.value = aiMessages.value.map((m) => (m.id === assistantId ? fn(m) : m))
   }
 
+  let streamOpened = false
+
   try {
     const body = {
       messages: aiMessages.value
@@ -947,6 +949,7 @@ async function handleAiSubmit(text: string) {
         // just-appended streaming placeholder is empty too, so this also keeps
         // it out of its own request.
         .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim().length > 0)
+        .slice(-20)
         .map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
       dayId: activeDay.value?.id,
       thinking: thinkingEnabled.value,
@@ -967,6 +970,7 @@ async function handleAiSubmit(text: string) {
       )
     }
 
+    streamOpened = true
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
     let buf = ""
@@ -1034,12 +1038,23 @@ async function handleAiSubmit(text: string) {
       return
     }
     dropEmptyAssistant(assistantId)
+    if (!streamOpened) {
+      // Nothing was sent, so the words go back in the box rather than staying in
+      // the chat as a message that never got through.
+      aiMessages.value = aiMessages.value.filter((m) => m.id !== userMsg.id)
+      if (!aiInput.value) aiInput.value = text
+    }
     aiMessages.value = [
       ...aiMessages.value,
       {
         id: makeMessageId(),
         role: "system",
-        content: e instanceof Error ? e.message : "AI failed",
+        content:
+          e instanceof TypeError && !streamOpened
+            ? "Couldn't reach the planner. Check your connection and try again."
+            : e instanceof Error
+              ? e.message
+              : "AI failed",
         timestamp: Date.now(),
       },
     ]
