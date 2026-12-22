@@ -25,6 +25,8 @@
  * 2 lives in `server/lib/trips.ts`.
  */
 
+import { PARTY_SIZE_MAX, PARTY_SIZE_MIN } from "../../shared/utils/party-size"
+
 /** Where a resolved party size came from — drives how firmly the prompt states it. */
 export type PartySizeSource = "setting" | "members" | "unknown"
 
@@ -33,20 +35,6 @@ export interface ResolvedPartySize {
   size: number | null
   source: PartySizeSource
 }
-
-export const PARTY_SIZE_MIN = 1
-
-/**
- * Upper bound on a party size, applied both by the request schema and by
- * `clampPartySize` when reading stored values.
- *
- * `preferences` is a jsonb column, so a row written before this field existed —
- * or by anything other than the validated endpoints — can hold any JSON at all.
- * A `partySize` of 1e9 reaching a prompt as "1000000000 travelers" is worse
- * than no party size, hence the clamp on the read path rather than trust in
- * the write path.
- */
-export const PARTY_SIZE_MAX = 50
 
 /**
  * Coerce a stored/claimed party size into the supported range, or null when it

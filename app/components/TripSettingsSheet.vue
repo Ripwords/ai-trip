@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { TripResponse } from "~/types/trip"
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
+import {
+  PARTY_SIZE_HINT,
+  PARTY_SIZE_MAX,
+  PARTY_SIZE_MIN,
+  parsePartySize,
+} from "#shared/utils/party-size"
 
 interface DayToDelete {
   id: string
@@ -46,30 +52,26 @@ useModalA11y(sheetRef, {
 // Shared with the per-expense currency picker — see shared/utils/currency.ts.
 const currencies = TRIP_CURRENCIES
 
-// Mirrors PARTY_SIZE_MIN/MAX in server/lib/party-size.ts, which is what the
-// request schema enforces.
-const PARTY_SIZE_MIN = 1
-const PARTY_SIZE_MAX = 50
+const partySizeDraft = ref<string | number>(props.trip.preferences?.partySize ?? "")
+const partySizeProblem = ref("")
 
-/**
- * Clearing the field sends `null` (unset — fall back to the member count, then
- * to the AI stating its assumption); anything outside the supported range is
- * discarded rather than sent, since the server would reject it anyway and the
- * input's own min/max already flag it.
- */
-function onPartySizeChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const raw = input.value.trim()
-  if (!raw) {
-    emit("updatePreference", "partySize", null)
+watch(
+  () => [props.open, props.trip.preferences?.partySize],
+  () => {
+    partySizeDraft.value = props.trip.preferences?.partySize ?? ""
+    partySizeProblem.value = ""
+  },
+)
+
+/** Clearing the field sends `null`, which unsets it; 0 is not a valid count. */
+function onPartySizeChange() {
+  const size = parsePartySize(partySizeDraft.value)
+  if (size === undefined) {
+    partySizeProblem.value = PARTY_SIZE_HINT
     return
   }
-  const n = Number(raw)
-  if (!Number.isInteger(n) || n < PARTY_SIZE_MIN || n > PARTY_SIZE_MAX) {
-    input.value = String(props.trip.preferences?.partySize ?? "")
-    return
-  }
-  emit("updatePreference", "partySize", n)
+  partySizeProblem.value = ""
+  emit("updatePreference", "partySize", size)
 }
 
 const mustRespect = ref(props.trip.preferences?.mustRespect ?? "")
@@ -379,20 +381,23 @@ async function commitTripInfo() {
               </label>
               <input
                 id="prefPartySize"
-                :value="trip.preferences?.partySize ?? ''"
+                v-model="partySizeDraft"
                 type="number"
                 inputmode="numeric"
                 :min="PARTY_SIZE_MIN"
                 :max="PARTY_SIZE_MAX"
                 step="1"
-                placeholder="Not set"
+                :aria-invalid="!!partySizeProblem"
                 class="input-focus mt-1 block min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50/50 px-3 py-2 text-sm"
                 aria-describedby="prefPartySizeHelp"
                 @change="onPartySizeChange"
               />
+              <p v-if="partySizeProblem" role="alert" class="mt-1 text-sm text-red-700">
+                {{ partySizeProblem }}
+              </p>
               <p id="prefPartySizeHelp" class="mt-1 text-sm text-sand-600">
                 Sizes costs, rooms and bookings. Leave it blank and we'll count the people on this
-                trip — failing that, the AI will tell you what it assumed.
+                trip. If nobody else is on it, the AI tells you what it assumed.
               </p>
             </div>
 

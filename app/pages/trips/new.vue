@@ -2,13 +2,8 @@
 import { TRIP_CURRENCIES } from "#shared/utils/currency"
 
 import { defaultTripCurrency } from "#shared/utils/countries"
-import {
-  firstMissing,
-  PARTY_SIZE_MAX,
-  PARTY_SIZE_MIN,
-  parsePartySize,
-  type NewTripProblem,
-} from "~/utils/new-trip"
+import { PARTY_SIZE_MAX, PARTY_SIZE_MIN, parsePartySize } from "#shared/utils/party-size"
+import { firstMissing, type NewTripProblem } from "~/utils/new-trip"
 
 definePageMeta({ layout: "app" })
 useSeoMeta({

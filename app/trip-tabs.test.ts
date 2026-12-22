@@ -118,3 +118,27 @@ describe("the overview", () => {
     expect(overview).toContain(".ov-day-row-active:hover")
   })
 })
+
+describe("the travellers field in settings", () => {
+  const sheet = read("TripSettingsSheet")
+
+  it("shares one limit with the new trip form and the server", () => {
+    const at = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
+    expect(sheet).toContain('from "#shared/utils/party-size"')
+    for (const path of [
+      "./components/TripSettingsSheet.vue",
+      "./utils/new-trip.ts",
+      "../server/lib/party-size.ts",
+    ]) {
+      expect(at(path)).not.toMatch(/const PARTY_SIZE_MAX/)
+    }
+  })
+
+  it("says why a number was not saved instead of putting the old one back", () => {
+    const change = fn(sheet, "onPartySizeChange")
+    expect(change).toContain("partySizeProblem.value = PARTY_SIZE_HINT")
+    expect(change).not.toContain("input.value =")
+    expect(sheet).toMatch(/id="prefPartySize"\s+v-model="partySizeDraft"/)
+    expect(sheet).toMatch(/v-if="partySizeProblem"[\s\S]{0,80}role="alert"/)
+  })
+})

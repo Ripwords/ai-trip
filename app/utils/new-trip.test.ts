@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
-import { firstMissing, parsePartySize, type NewTripForm } from "./new-trip"
+import { parsePartySize } from "../../shared/utils/party-size"
+import { firstMissing, type NewTripForm } from "./new-trip"
 
 const ready: NewTripForm = {
   countryCode: "JP",

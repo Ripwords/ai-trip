@@ -2648,7 +2648,7 @@ function findDayForActivity(activityId: string): string | null {
         </div>
         <div v-else class="rounded-2xl border border-dashed border-sand-300 p-8 text-center">
           <Icon name="lucide:plane" class="mx-auto h-8 w-8 text-sand-300" />
-          <p class="mt-2 text-sm text-sand-500">
+          <p class="mt-2 text-sm text-sand-600">
             No flights yet. Add a flight above to track it with this trip.
           </p>
         </div>

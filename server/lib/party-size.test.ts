@@ -1,6 +1,7 @@
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
-import { buildPartySizeCtx, clampPartySize, PARTY_SIZE_MAX, resolvePartySize } from "./party-size"
+import { PARTY_SIZE_MAX } from "../../shared/utils/party-size"
+import { buildPartySizeCtx, clampPartySize, resolvePartySize } from "./party-size"
 
 describe("clampPartySize", () => {
   it("accepts a plain headcount", () => {
