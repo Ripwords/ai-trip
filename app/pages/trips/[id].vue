@@ -2059,20 +2059,24 @@ async function handleAccommodationFocus(point: { lat: number; lng: number }) {
   tripMapRef.value?.centerOnPoint(point)
 }
 
-async function handleMarkerClick(activity: TripActivity) {
-  highlightedActivityId.value = activity.id
+async function revealStop(stopId: string) {
+  highlightedActivityId.value = stopId
   dayView.value = "list"
   await nextTick()
   document
-    .getElementById(`activity-${activity.id}`)
+    .getElementById(`activity-${stopId}`)
     ?.scrollIntoView({ behavior: "smooth", block: "center" })
+}
+
+function handleMarkerClick(activity: TripActivity) {
+  void revealStop(activity.id)
 }
 
 function handleAddActivity(dayId: string) {
   addActivityModal.value = { open: true, dayId }
 }
 
-function handleActivityAdded(payload: {
+async function handleActivityAdded(payload: {
   activity: TripActivity
   segments: TripDay["travelSegments"]
   dayId: string
@@ -2083,6 +2087,27 @@ function handleActivityAdded(payload: {
   }))
   // Sending a held delete starts a refresh that may predate this save.
   void refresh()
+  const { activity, dayId } = payload
+  toastWithAction(`Added ${activity.name} to ${dayName(dayId)}.`, {
+    label: "Undo",
+    onClick: () => undoAdd(activity),
+  })
+  activeDayId.value = dayId
+  await nextTick()
+  // The button that opened the sheet may be gone or on another day.
+  focusStopMenu(activity.id)
+  await revealStop(activity.id)
+}
+
+async function undoAdd(activity: TripActivity) {
+  try {
+    await $fetch(`/api/trips/${tripId}/activities/${activity.id}`, { method: "DELETE" })
+    toastSuccess(`Removed ${activity.name}.`)
+  } catch (e: unknown) {
+    console.error("Failed to undo adding a stop:", e)
+    toastError(`Could not remove ${activity.name}. Delete it from its menu instead.`)
+  }
+  await refresh()
 }
 
 const showMoreMenu = ref(false)
