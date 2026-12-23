@@ -244,17 +244,22 @@ const retryVisa = () => (nationality.value ? refreshVisas() : retryPassports())
 
       <div class="relative mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div class="min-w-0">
-          <Suspense v-if="mapMode === '2d'">
-            <LazyScratchMap
-              :visit-map="visits"
-              :visa-status-map="visas"
-              @country-click="selected = $event"
-              @toggle-view="toggleMap"
-            />
+          <ClientOnly v-if="mapMode === '2d'">
+            <Suspense>
+              <LazyScratchMap
+                :visit-map="visits"
+                :visa-status-map="visas"
+                @country-click="selected = $event"
+                @toggle-view="toggleMap"
+              />
+              <template #fallback>
+                <SkeletonMap mode="2d" />
+              </template>
+            </Suspense>
             <template #fallback>
               <SkeletonMap mode="2d" />
             </template>
-          </Suspense>
+          </ClientOnly>
           <ClientOnly v-else>
             <LazyGlobeScratchMap
               :visit-map="visits"
