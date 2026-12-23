@@ -36,6 +36,7 @@
     "@ai-sdk/deepseek": "^3.0.44",
     "@better-auth/infra": "^0.4.28",
     "@better-auth/mcp": "^1.7.19",
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "@googlemaps/js-api-loader": "^2.1.1",
     "@googlemaps/markerclusterer": "^2.6.2",
     "@modelcontextprotocol/server": "^2.0.0",

@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import fontUrl from "@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2?url"
+
 useHead({
+  link: [{ rel: "preload", as: "font", type: "font/woff2", href: fontUrl, crossorigin: "" }],
   titleTemplate: "%s %separator %siteName",
   templateParams: {
     siteName: "Plantrip",
