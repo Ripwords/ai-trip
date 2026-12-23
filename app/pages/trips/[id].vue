@@ -2429,7 +2429,7 @@ function findDayForActivity(activityId: string): string | null {
         />
       </div>
 
-      <div v-else-if="activeTab === 'itinerary'" class="mt-3 sm:mt-6">
+      <div v-else-if="activeTab === 'itinerary'" class="mt-4 sm:mt-6">
         <DayStrip
           :days="sortedDays"
           :active-day-id="activeDayId"
@@ -2443,7 +2443,7 @@ function findDayForActivity(activityId: string): string | null {
           v-if="activeDay"
           ref="dayPanelRef"
           tabindex="-1"
-          class="mt-6 scroll-mt-[var(--app-header-offset,5rem)] focus:outline-none lg:mt-3"
+          class="mt-8 scroll-mt-[var(--app-header-offset,5rem)] focus:outline-none sm:mt-6 lg:mt-3"
         >
           <DayHeading
             v-model:view="dayView"
