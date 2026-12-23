@@ -1,34 +1,37 @@
 <script setup lang="ts">
-useSeoMeta({
-  title: "Plan Your Trip with AI",
-  description:
-    "AI finds hidden gems, checks trip essentials before you fly, and keeps every itinerary editable.",
-  ogTitle: "Plantrip: Plan Your Trip with AI",
-  ogDescription:
-    "AI-powered travel planner with verified places, editable itineraries, and calm pre-trip briefings before you fly.",
-})
+import {
+  COUNTRY_COUNT,
+  HOME_PAGE,
+  LANDING_FAQS,
+  MONTHLY_AI_CREDITS,
+  PRODUCT_DEFINITION,
+  PRODUCT_FEATURES,
+} from "#shared/utils/public-site"
 
+usePublicPageSeo(HOME_PAGE)
 useSchemaOrg([
-  defineWebSite({
+  defineWebSite({ name: "Plantrip", description: HOME_PAGE.description }),
+  // No rating: there are no published reviews to back one.
+  defineSoftwareApp({
+    "@type": "WebApplication",
     name: "Plantrip",
-    description: "AI-powered travel itinerary planner with real places verified by Google Maps",
-  }),
-  defineWebPage({
-    "@type": "WebPage",
-    name: "Plantrip: Plan Your Trip with AI",
-    description:
-      "AI-powered travel planner with verified places, editable itineraries, and calm pre-trip briefings before you fly.",
+    url: useSiteConfig().url,
+    description: PRODUCT_DEFINITION,
+    applicationCategory: "TravelApplication",
+    operatingSystem: "Any",
+    browserRequirements: "Requires JavaScript",
+    featureList: [...PRODUCT_FEATURES],
+    // Not `offers`: the module adds a price expiry date to every offer.
+    isAccessibleForFree: true,
   }),
 ])
 
-// Intersection observer for scroll-triggered animations
-const visibleSections = reactive(new Set<number>())
-
+// The server sends every section visible, so the page reads without JavaScript.
+// Only sections still below the screen are hidden after load, to fade in later.
+const waitingSections = reactive(new Set<number>())
 const reduceMotion = useReducedMotion()
-// When reduced motion is preferred, render the final visible state directly
-// and skip the hidden/translated initial state used for the reveal.
 function revealed(idx: number) {
-  return reduceMotion.value || visibleSections.has(idx)
+  return reduceMotion.value || !waitingSections.has(idx)
 }
 
 const { pending: signInPending, failed: signInFailed, start: signInWithGoogle } = useGoogleSignIn()
@@ -37,20 +40,29 @@ watch(signInFailed, (failed) => {
   if (failed) toast.error("Couldn't open Google. Check your connection and try again.")
 })
 
+let sectionObserver: IntersectionObserver | undefined
+
 onMounted(() => {
+  if (reduceMotion.value) return
   const observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        const idx = Number(entry.target.getAttribute("data-section"))
-        if (entry.isIntersecting) {
-          visibleSections.add(idx)
-        }
+        if (!entry.isIntersecting) continue
+        waitingSections.delete(Number(entry.target.getAttribute("data-section")))
+        observer.unobserve(entry.target)
       }
     },
     { threshold: 0.15 },
   )
-  document.querySelectorAll("[data-section]").forEach((el) => observer.observe(el))
+  sectionObserver = observer
+  for (const section of document.querySelectorAll("[data-section]")) {
+    if (section.getBoundingClientRect().top < window.innerHeight) continue
+    waitingSections.add(Number(section.getAttribute("data-section")))
+    observer.observe(section)
+  }
 })
+
+onBeforeUnmount(() => sectionObserver?.disconnect())
 </script>
 
 <template>
@@ -73,12 +85,13 @@ onMounted(() => {
         <h1
           class="mt-6 font-display text-5xl leading-[1.05] tracking-tight text-sand-900 sm:text-7xl lg:text-8xl"
         >
-          Plan trips that<br />
-          <span class="text-gradient">feel local</span>
+          AI trip planner<br />
+          <span class="text-gradient">with real places</span>
         </h1>
 
         <p class="mx-auto mt-6 max-w-md text-base leading-relaxed text-sand-600 sm:text-lg">
-          AI finds the places locals love, then checks your flight and documents before you fly.
+          Pick a country and dates. AI drafts each day with places it finds on Google Maps, and you
+          edit anything you like.
         </p>
 
         <div class="mt-9 flex flex-col items-center gap-3 sm:flex-row">
@@ -178,6 +191,39 @@ onMounted(() => {
       </div>
     </section>
 
+    <!-- ═══════ WHAT IS PLANTRIP ═══════ -->
+    <section class="border-t border-sand-200/60 bg-sand-100/50 py-20 sm:py-24">
+      <div class="mx-auto max-w-7xl px-6">
+        <h2 class="font-display text-3xl text-sand-900 sm:text-4xl lg:text-5xl">
+          What is Plantrip?
+        </h2>
+        <p class="mt-5 max-w-3xl text-lg leading-relaxed text-sand-700">{{ PRODUCT_DEFINITION }}</p>
+        <dl class="mt-10 grid gap-8 md:grid-cols-3">
+          <div>
+            <dt class="text-base font-semibold text-sand-900">Who it's for</dt>
+            <dd class="mt-2 text-base leading-relaxed text-sand-600">
+              Solo travellers, couples, families and friends who want a plan they can change, not a
+              fixed package tour.
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base font-semibold text-sand-900">How it works</dt>
+            <dd class="mt-2 text-base leading-relaxed text-sand-600">
+              AI suggests stops, Plantrip looks them up on Google Maps, and nothing joins your plan
+              until you add it.
+            </dd>
+          </div>
+          <div>
+            <dt class="text-base font-semibold text-sand-900">What it costs</dt>
+            <dd class="mt-2 text-base leading-relaxed text-sand-600">
+              Nothing. You get {{ MONTHLY_AI_CREDITS }} AI credits a month, and planning by hand
+              uses none.
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
     <!-- ═══════ FEATURE SECTIONS ═══════ -->
 
     <!-- Feature 1: AI Itinerary Generation (zigzag #1: text left / editorial visual right) -->
@@ -196,8 +242,8 @@ onMounted(() => {
               AI drafts your whole itinerary
             </h2>
             <p class="mt-4 max-w-md text-base leading-relaxed text-sand-600">
-              Say where, when, and how much you want to spend. You get a day-by-day plan with real
-              places, timing, and costs, all still editable.
+              Choose where and when, plus your pace, budget level and interests. You get a
+              day-by-day plan with real places, times and cost estimates, all still editable.
             </p>
             <ul class="mt-6 space-y-3">
               <li class="flex items-start gap-3 text-sm text-sand-700">
@@ -214,7 +260,7 @@ onMounted(() => {
                 >
                   <Icon name="lucide:check" class="h-3 w-3" />
                 </span>
-                Cost estimates and budget tracking per activity
+                Cost estimates for stops, and a trip budget to track against
               </li>
               <li class="flex items-start gap-3 text-sm text-sand-700">
                 <span
@@ -240,17 +286,15 @@ onMounted(() => {
               class="rounded-2xl border border-sand-200/80 bg-white p-6 shadow-xl shadow-sand-900/5 sm:p-8"
             >
               <p class="text-sm font-medium uppercase tracking-[0.18em] text-sand-700">
-                You describe
+                You choose
               </p>
               <p class="mt-3 font-display text-xl leading-snug text-sand-900 sm:text-2xl">
-                "Six days in Kyoto in May, cultural and food focused, around $2,000."
+                Japan, six days in May. Culture and food, moderate budget.
               </p>
 
               <div class="my-6 h-px bg-sand-100" />
 
-              <p class="text-sm font-medium uppercase tracking-[0.18em] text-sand-600">
-                AI returns
-              </p>
+              <p class="text-sm font-medium uppercase tracking-[0.18em] text-sand-600">AI drafts</p>
               <ul class="mt-3 space-y-2.5">
                 <li class="flex items-center gap-3 text-sm text-sand-700">
                   <Icon name="lucide:map-pin" class="h-4 w-4 shrink-0 text-red-600" />
@@ -269,7 +313,8 @@ onMounted(() => {
                 </li>
               </ul>
               <p class="mt-5 text-sm text-sand-700">
-                Illustrative preview. Every place is verified before it lands in your plan.
+                Illustrative preview. AI suggestions are looked up on Google Maps before they can
+                join your plan.
               </p>
             </div>
           </div>
@@ -286,11 +331,12 @@ onMounted(() => {
         "
       >
         <h2 class="font-display text-3xl text-sand-900 sm:text-4xl lg:text-5xl">
-          We never invent places
+          Every AI suggestion is checked on Google Maps
         </h2>
         <p class="mx-auto mt-4 max-w-xl text-base leading-relaxed text-sand-600">
-          Chatbots hallucinate restaurants that were never real. Here, every location is resolved
-          through Google Maps, with the actual rating, address, and hours attached.
+          Chatbots can name restaurants that never existed. Plantrip looks up each place the AI
+          suggests, takes the address and map position from Google, and drops it if there is no
+          match.
         </p>
 
         <!-- Single verified place card, centered -->
@@ -328,7 +374,7 @@ onMounted(() => {
                 class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-forest-50 px-3 py-1 text-sm font-medium text-forest-700"
               >
                 <Icon name="lucide:shield-check" class="h-3 w-3" />
-                Verified via Google Maps
+                Found on Google Maps
               </div>
             </div>
           </div>
@@ -340,22 +386,20 @@ onMounted(() => {
             <Icon name="lucide:star" class="h-5 w-5 text-amber-500" aria-hidden="true" />
             <p class="mt-2 text-sm font-semibold text-sand-900">Real ratings</p>
             <p class="mt-1 text-sm leading-5 text-sand-500">
-              Pulled straight from Google, not guessed.
+              From Google Maps when a place has them, never guessed by AI.
             </p>
           </div>
           <div>
             <Icon name="lucide:clock" class="h-5 w-5 text-forest-600" aria-hidden="true" />
-            <p class="mt-2 text-sm font-semibold text-sand-900">Accurate hours</p>
+            <p class="mt-2 text-sm font-semibold text-sand-900">Opening hours</p>
             <p class="mt-1 text-sm leading-5 text-sand-500">
-              Addresses and opening times you can trust.
+              A warning when a stop is usually closed at the time you planned.
             </p>
           </div>
           <div>
             <Icon name="lucide:navigation" class="h-5 w-5 text-terra-600" aria-hidden="true" />
             <p class="mt-2 text-sm font-semibold text-sand-900">One-tap directions</p>
-            <p class="mt-1 text-sm leading-5 text-sand-500">
-              Open any stop in Google Maps instantly.
-            </p>
+            <p class="mt-1 text-sm leading-5 text-sand-500">Open a mapped stop in Google Maps.</p>
           </div>
         </div>
       </div>
@@ -407,8 +451,7 @@ onMounted(() => {
                     </div>
 
                     <p class="mt-5 max-w-2xl text-sm leading-6 text-sand-700 sm:text-base">
-                      Flight AX214 departs LHR at 8:40 PM. Departure, document, and stay details are
-                      ready.
+                      AX214 leaves LHR at 8:40 PM. Key travel details look ready.
                     </p>
 
                     <div class="mt-auto flex flex-wrap gap-2 pt-8">
@@ -423,14 +466,9 @@ onMounted(() => {
                         Terminal 2
                       </span>
                       <span
-                        class="inline-flex items-center rounded-full border border-forest-100 bg-forest-50 px-3 py-1.5 text-sm font-semibold text-forest-700 backdrop-blur"
-                      >
-                        Stay saved
-                      </span>
-                      <span
                         class="inline-flex items-center rounded-full border border-sand-200 bg-white/75 dark:bg-white/10 px-3 py-1.5 text-sm font-semibold text-sand-700 backdrop-blur"
                       >
-                        Layover: Lisbon
+                        Layover: PT
                       </span>
                     </div>
                   </div>
@@ -444,9 +482,11 @@ onMounted(() => {
                       <Icon name="lucide:shield-check" class="h-4 w-4" />
                     </span>
                     <span class="min-w-0">
-                      <span class="block text-sm font-semibold text-sand-900">Visa clear</span>
+                      <span class="block text-sm font-semibold text-sand-900"
+                        >Visa looks clear</span
+                      >
                       <span class="mt-1 block text-sm leading-5 text-sand-600">
-                        Passport profile checked for Spain and Portugal.
+                        Spain checked for your passport.
                       </span>
                     </span>
                   </div>
@@ -460,7 +500,7 @@ onMounted(() => {
                     <span class="min-w-0">
                       <span class="block text-sm font-semibold text-sand-900">Passport ready</span>
                       <span class="mt-1 block text-sm leading-5 text-sand-600">
-                        Validity remains comfortably beyond the itinerary.
+                        Default passport remains valid after the trip.
                       </span>
                     </span>
                   </div>
@@ -496,9 +536,8 @@ onMounted(() => {
               Know what needs attention before you fly
             </h2>
             <p class="mt-4 max-w-md text-base leading-relaxed text-sand-600">
-              Within seven days of departure, your dashboard surfaces a concise briefing with the
-              essentials: flight timing, passport validity, visa status, accommodation, and layover
-              context.
+              From seven days before you leave, your dashboard shows a short briefing: your flight,
+              passport validity, visa rules and any layover.
             </p>
             <ul class="mt-6 space-y-3">
               <li class="flex items-start gap-3 text-sm text-sand-700">
@@ -507,7 +546,7 @@ onMounted(() => {
                 >
                   <Icon name="lucide:check" class="h-3 w-3" />
                 </span>
-                Flags when your outbound flight leaves before the trip start date
+                Counts down to your flight, even if it leaves before the trip starts
               </li>
               <li class="flex items-start gap-3 text-sm text-sand-700">
                 <span
@@ -515,7 +554,7 @@ onMounted(() => {
                 >
                   <Icon name="lucide:check" class="h-3 w-3" />
                 </span>
-                Includes visa context for the destination and eligible layovers
+                Looks up visa rules for your destination and layovers
               </li>
               <li class="flex items-start gap-3 text-sm text-sand-700">
                 <span
@@ -523,7 +562,7 @@ onMounted(() => {
                 >
                   <Icon name="lucide:check" class="h-3 w-3" />
                 </span>
-                Keeps readiness checks visible without crowding the dashboard
+                Warns you if your passport expires within six months of the trip
               </li>
             </ul>
           </div>
@@ -606,7 +645,7 @@ onMounted(() => {
               <h3 class="font-display text-xl text-sand-900">Your map fills in</h3>
             </div>
             <p class="mt-2 text-sm text-sand-600">
-              Every country lights up as you travel. A dozen or so on this example map.
+              Finished trips fill in their countries for you, and you can mark others yourself.
             </p>
             <div class="mt-4 flex flex-wrap gap-1.5">
               <span class="rounded-full bg-sand-100 px-2.5 py-1 text-sm font-medium text-sand-700"
@@ -638,8 +677,8 @@ onMounted(() => {
                   <h3 class="font-display text-xl text-sand-900">Plan it as a group</h3>
                 </div>
                 <p class="mt-2 text-sm text-sand-600">
-                  Invite the people coming along, vote on activities, and settle plans in one place
-                  instead of a scattered group chat.
+                  Invite the people coming along, vote on activities, and split shared costs in one
+                  place instead of a scattered group chat.
                 </p>
                 <div class="mt-4 flex items-center gap-2">
                   <div class="flex -space-x-1.5">
@@ -710,21 +749,51 @@ onMounted(() => {
         <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <p class="font-display text-4xl text-sand-900 sm:text-5xl">Zero</p>
-            <p class="mt-2 text-sm leading-6 text-sand-600">invented places, ever</p>
+            <p class="mt-2 text-sm leading-6 text-sand-600">
+              AI suggestions added without a Google Maps match
+            </p>
           </div>
           <div>
-            <p class="font-display text-4xl text-sand-900 sm:text-5xl">195+</p>
-            <p class="mt-2 text-sm leading-6 text-sand-600">countries covered via Google Places</p>
+            <p class="font-display text-4xl text-sand-900 sm:text-5xl">{{ COUNTRY_COUNT }}</p>
+            <p class="mt-2 text-sm leading-6 text-sand-600">
+              countries and territories to choose from
+            </p>
           </div>
           <div>
             <p class="font-display text-4xl text-sand-900 sm:text-5xl">One tap</p>
-            <p class="mt-2 text-sm leading-6 text-sand-600">to open any stop in Google Maps</p>
+            <p class="mt-2 text-sm leading-6 text-sand-600">to open a mapped stop in Google Maps</p>
           </div>
           <div>
             <p class="font-display text-4xl text-sand-900 sm:text-5xl">7 days</p>
-            <p class="mt-2 text-sm leading-6 text-sand-600">before you fly, your briefing lands</p>
+            <p class="mt-2 text-sm leading-6 text-sand-600">
+              before you leave, your briefing appears
+            </p>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ═══════ GUIDES ═══════ -->
+    <section class="py-24 sm:py-32">
+      <div class="mx-auto max-w-7xl px-6">
+        <h2 class="font-display text-3xl text-sand-900 sm:text-4xl lg:text-5xl">
+          Plan with fewer surprises
+        </h2>
+        <p class="mt-4 max-w-2xl text-base leading-relaxed text-sand-600">
+          Three short guides: how Plantrip works, how to plan as a group, and what to check before
+          an international flight.
+        </p>
+        <PublicGuideCards class="mt-10" />
+      </div>
+    </section>
+
+    <!-- ═══════ QUESTIONS ═══════ -->
+    <section id="faq" class="bg-sand-100/50 py-24 sm:py-32">
+      <div class="mx-auto max-w-7xl px-6">
+        <h2 class="font-display text-3xl text-sand-900 sm:text-4xl lg:text-5xl">
+          Questions people ask
+        </h2>
+        <PublicFaq class="mt-12" :items="LANDING_FAQS" />
       </div>
     </section>
 
@@ -740,8 +809,8 @@ onMounted(() => {
           Start planning your next trip
         </h2>
         <p class="mx-auto mt-4 max-w-md text-base leading-relaxed text-sand-600">
-          Build a day-by-day itinerary with real, verified places, and a calm briefing before you
-          leave.
+          Build a day-by-day itinerary with places found on Google Maps, and get a calm briefing
+          before you leave.
         </p>
         <button
           type="button"

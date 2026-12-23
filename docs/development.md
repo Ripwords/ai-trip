@@ -290,6 +290,17 @@ Each user gets **100 AI credits per month**, metered atomically. The trip page s
 | `POST`     | `/api/ai/layover-tips`   | Layover recommendations |
 | `GET/POST` | `/api/visited-countries` | Countries on Travels    |
 
+## Public Pages and Crawlers
+
+Four pages are indexable: `/`, `/how-it-works`, `/group-trip-planner` and `/before-you-fly`. Their titles, descriptions, FAQ answers and product limits live in `shared/utils/public-site.ts`. The pages, their structured data, `/sitemap.xml` and `/llms.txt` are all built from it, so change a fact there once.
+
+- **Adding a page** — add it to `GUIDE_PAGES`, create the page with `<PublicGuide>`, and give its route `isr: 600`. The cached HTML is shared, so never render anything about the visitor on it
+- **Adding a private route** — add its prefix to `shared/utils/crawler-policy.ts`. `DISALLOWED_PREFIXES` go into robots.txt and get `noindex`. `NOINDEX_ONLY_PREFIXES` get `noindex` but stay crawlable, so link previews of shared trips and recaps work and search engines can see the `noindex`
+- **AI crawlers** — search and assistant bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot and others) follow the same rules as Googlebot. Crawlers in `BLOCKED_AI_CRAWLERS`, mostly model training, get `Disallow: /`
+- **Do not set `blockAiBots`** — `@nuxtjs/robots` matches the visitor's user agent against its own groups and answers a blocked bot with `noindex`. On an ISR page that response could be cached for everyone. `server/plugins/block-training-crawlers.ts` adds the group as text to avoid this
+- **Share image** — `public/og.png`, 1200x630. Its alt text is in `app/composables/usePublicPageSeo.ts`; change both together
+- **Dated facts** — the passport rules on `/before-you-fly` say when they were read. Check the linked official sources before moving that date
+
 ## Security
 
 - **Encryption at rest** — passport numbers and reservation confirmation numbers are AES-256-GCM encrypted

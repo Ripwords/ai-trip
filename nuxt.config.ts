@@ -5,13 +5,15 @@ import tailwindcss from "@tailwindcss/vite"
 // this number, and a test asserts they keep headroom under it. Safe to import
 // here: ai-credit-cost.ts has zero imports of its own by design.
 import { VERCEL_FUNCTION_MAX_DURATION_SECONDS } from "./server/utils/ai-credit-cost"
+import { DISALLOWED_PREFIXES, noindexRouteRules } from "./shared/utils/crawler-policy"
+import { GUIDES, HOME_PAGE, PRODUCT_DEFINITION, PUBLIC_PAGES } from "./shared/utils/public-site"
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   site: {
     url: process.env.NUXT_PUBLIC_BETTER_AUTH_URL || "",
     name: "Plantrip",
-    description: "AI-powered travel itinerary planner with real places verified by Google Maps",
+    description: HOME_PAGE.description,
     defaultLocale: "en",
   },
 
@@ -216,9 +218,9 @@ export default defineNuxtConfig({
       injectThemeColor: false, // app/plugins/dark-mode.ts follows the theme
     },
     manifest: {
-      name: "Plantrip — AI Travel Planner",
+      name: "Plantrip: AI trip planner",
       short_name: "Plantrip",
-      description: "AI-powered travel itinerary planner with real places verified by Google Maps",
+      description: HOME_PAGE.description,
       theme_color: "#f8f4ec",
       background_color: "#f8f4ec",
       display: "standalone",
@@ -308,33 +310,17 @@ export default defineNuxtConfig({
     },
   },
 
-  // Robots configuration
+  // The AI training crawlers are added by server/plugins/block-training-crawlers.ts,
+  // which explains why they are not a group here.
   robots: {
-    disallow: [
-      "/dashboard",
-      "/settings",
-      "/trips",
-      "/invite",
-      "/travels",
-      "/api",
-      "/sign-in",
-      "/oauth",
-    ],
-    blockAiBots: true,
+    disallow: ["/api", ...DISALLOWED_PREFIXES],
   },
 
-  // Sitemap configuration
+  // Listed by hand rather than discovered from app/pages, so a new private page
+  // can never slip in.
   sitemap: {
-    exclude: [
-      "/dashboard/**",
-      "/settings/**",
-      "/trips/**",
-      "/invite/**",
-      "/travels/**",
-      "/api/**",
-      "/sign-in",
-      "/oauth/**",
-    ],
+    excludeAppSources: true,
+    urls: PUBLIC_PAGES.map((page) => page.path),
     cacheMaxAgeSeconds: 600,
   },
 
@@ -344,6 +330,7 @@ export default defineNuxtConfig({
       type: "Organization",
       name: "Plantrip",
       logo: "/image.png",
+      description: PRODUCT_DEFINITION,
     },
   },
 
@@ -363,6 +350,9 @@ export default defineNuxtConfig({
     // forever. Authenticated visitors get redirected to /dashboard by the
     // client-side auth middleware after hydration.
     "/": { isr: 600 },
+    // The other public pages are the same for everyone, so the same rules apply.
+    ...Object.fromEntries(GUIDES.map((page) => [page.path, { isr: 600 }])),
+    ...noindexRouteRules(),
     "/api/places/search": {
       security: {
         rateLimiter: { tokensPerInterval: 60, interval: 60000 },

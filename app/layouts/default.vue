@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GUIDES } from "#shared/utils/public-site"
 import { authClient } from "../lib/auth-client"
 
 // This layout serves `/`, which is cached by a shared ISR edge cache that
@@ -88,8 +89,22 @@ watch(signInFailed, (failed) => {
     </main>
     <footer class="border-t border-sand-200/50 py-6 text-center text-sm text-sand-600">
       <div class="mx-auto max-w-7xl px-6">
-        &copy; {{ new Date().getFullYear() }} Plantrip. AI-powered travel planning with Google Maps
-        verified places.
+        <nav aria-label="Guides">
+          <ul class="flex flex-wrap justify-center gap-x-6">
+            <li v-for="guide in GUIDES" :key="guide.path">
+              <NuxtLink
+                :to="guide.path"
+                class="focus-ring inline-flex min-h-11 items-center rounded underline-offset-4 hover:underline"
+              >
+                {{ guide.name }}
+              </NuxtLink>
+            </li>
+          </ul>
+        </nav>
+        <p class="mt-3">
+          &copy; {{ new Date().getFullYear() }} Plantrip. AI trip planning with places from Google
+          Maps.
+        </p>
       </div>
     </footer>
   </div>
