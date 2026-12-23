@@ -1,25 +1,17 @@
 <script setup lang="ts">
 import { OrbitControls } from "@tresjs/cientos"
-import {
-  MeshBasicMaterial,
-  SphereGeometry,
-  Mesh,
-  Group,
-  Raycaster,
-  Vector2,
-  CanvasTexture,
-  SRGBColorSpace,
-  RepeatWrapping,
-  ClampToEdgeWrapping,
-} from "three"
+import { MeshBasicMaterial, SphereGeometry, Mesh, Group, Raycaster, Vector2 } from "three"
 import { feature } from "topojson-client"
 import type { Topology, GeometryCollection } from "topojson-specification"
 import worldTopoJson from "../data/countries-50m.json"
 import { countryByNumeric, countryByAlpha2, type CountryInfo } from "#shared/utils/countries"
 import { latLngToVector3, GLOBE_RADIUS, type VisitType } from "../utils/globe-countries"
 import { geoEquirectangular, geoPath } from "d3-geo"
-import { drawFlatWorld } from "../utils/flat-world"
-import { mapPalette } from "../utils/map-palette"
+import {
+  useGlobeSurface,
+  GLOBE_TEXTURE_WIDTH as TEX_WIDTH,
+  GLOBE_TEXTURE_HEIGHT as TEX_HEIGHT,
+} from "../composables/useGlobeSurface"
 
 const props = defineProps<{
   visitMap: Map<string, VisitType>
@@ -31,53 +23,13 @@ const emit = defineEmits<{
   toggleView: []
 }>()
 
-const { isDark } = useDarkMode()
 const prefersReducedMotion = useReducedMotion()
-
-// --- Theme: map colours come from the shared Google-style palette ---
-const palette = computed(() => mapPalette(isDark.value))
-const theme = computed(() =>
-  isDark.value
-    ? {
-        clearColor: "#151410",
-        overlayBg: "rgba(34, 32, 28, 0.92)",
-        overlayBorder: "rgba(229, 228, 226, 0.1)",
-        overlayText: "#e5e4e2",
-        overlayAccent: "#e89270",
-        layoverAccent: "#c4b07c",
-        wantAccent: "#8db4d1",
-        btnBg: "rgba(34, 32, 28, 0.9)",
-        btnText: "#e5e4e2",
-        btnHover: "rgba(52, 49, 45, 0.96)",
-        tooltipBg: "#22201c",
-        tooltipText: "#e5e4e2",
-        tooltipBadgeBg: "rgba(229, 228, 226, 0.12)",
-      }
-    : {
-        clearColor: "#f8f4ec",
-        overlayBg: "rgba(255, 255, 255, 0.92)",
-        overlayBorder: "rgba(28, 24, 16, 0.1)",
-        overlayText: "#1c1810",
-        overlayAccent: "#b8502a",
-        layoverAccent: "#7a6526",
-        wantAccent: "#2d6f9e",
-        btnBg: "rgba(255, 255, 255, 0.85)",
-        btnText: "#1c1810",
-        btnHover: "rgba(255, 255, 255, 1)",
-        tooltipBg: "#1c1810",
-        tooltipText: "#f8f4ec",
-        tooltipBadgeBg: "rgba(255, 255, 255, 0.15)",
-      },
-)
 
 // --- Parse TopoJSON ---
 const worldData = worldTopoJson as unknown as Topology
 const countriesGeo = feature(worldData, worldData.objects.countries as GeometryCollection)
 
 // --- Equirectangular projection for textures ---
-const TEX_WIDTH = 4096
-const TEX_HEIGHT = 2048
-
 const projection = geoEquirectangular()
   .scale(TEX_WIDTH / (2 * Math.PI))
   .translate([TEX_WIDTH / 2, TEX_HEIGHT / 2])
@@ -252,11 +204,17 @@ function buildMarkers() {
   }
 }
 
-// --- Globe mesh: a flat Google-style map, unlit and not tone-mapped so its
-// colours match the 2D map exactly ---
-const globeGeo = new SphereGeometry(GLOBE_RADIUS, 128, 128)
-const globeMat = new MeshBasicMaterial({ toneMapped: false })
-const globeMesh = new Mesh(globeGeo, globeMat)
+const alpha2ById = new Map(allFeatures.map((f) => [f.id, f.info?.alpha2]))
+const { palette, material, paintGlobe, containerRef, fov } = useGlobeSurface(
+  allFeatures,
+  56, // Space below the globe for the visit counts
+  (id) => {
+    const alpha2 = alpha2ById.get(id)
+    const visitType = alpha2 ? props.visitMap.get(alpha2) : undefined
+    return visitType ? visitColor(visitType) : undefined
+  },
+)
+const globeMesh = new Mesh(new SphereGeometry(GLOBE_RADIUS, 128, 128), material)
 
 // Invisible sphere used only for raycasting, so hover/click stay cheap.
 const raycastMesh = new Mesh(
@@ -265,48 +223,14 @@ const raycastMesh = new Mesh(
 )
 
 let idCanvas: HTMLCanvasElement | null = null
-let mapCanvas: HTMLCanvasElement | null = null
-let mapTexture: CanvasTexture | null = null
-
-function paintGlobe() {
-  if (!mapCanvas) return
-  const alpha2ById = new Map(allFeatures.map((f) => [f.id, f.info?.alpha2]))
-  drawFlatWorld(
-    mapCanvas.getContext("2d")!,
-    TEX_WIDTH,
-    TEX_HEIGHT,
-    allFeatures,
-    palette.value,
-    (id) => {
-      const alpha2 = alpha2ById.get(id)
-      const visitType = alpha2 ? props.visitMap.get(alpha2) : undefined
-      return visitType ? visitColor(visitType) : undefined
-    },
-  )
-  if (mapTexture) mapTexture.needsUpdate = true
-}
 
 onMounted(() => {
   idCanvas = renderIdTexture()
-  mapCanvas = document.createElement("canvas")
-  mapCanvas.width = TEX_WIDTH
-  mapCanvas.height = TEX_HEIGHT
-  paintGlobe()
-  mapTexture = new CanvasTexture(mapCanvas)
-  mapTexture.colorSpace = SRGBColorSpace
-  mapTexture.wrapS = RepeatWrapping
-  mapTexture.wrapT = ClampToEdgeWrapping
-  mapTexture.anisotropy = 4
-  globeMat.map = mapTexture
-  globeMat.needsUpdate = true
   buildMarkers()
 })
 
-// Repaint when visits or theme change
-watch([() => props.visitMap, palette], () => {
-  paintGlobe()
-  buildMarkers()
-})
+watch(() => props.visitMap, paintGlobe)
+watch([() => props.visitMap, palette], buildMarkers)
 
 // --- Stats ---
 const visitedCount = computed(
@@ -347,7 +271,6 @@ const tooltipVisa = computed(() => {
 })
 
 // --- Manual raycasting ---
-const containerRef = ref<HTMLElement | null>(null)
 const controlsRef = ref()
 const raycaster = new Raycaster()
 const pointer = new Vector2()
@@ -524,9 +447,9 @@ function animateToCentroid(info: CountryInfo) {
     class="globe-container relative h-[500px] w-full overflow-hidden rounded-2xl sm:h-[600px]"
   >
     <ClientOnly>
-      <TresCanvas :alpha="true" :clear-color="theme.clearColor" :antialias="true">
+      <TresCanvas :alpha="true" :clear-color="palette.background" :antialias="true">
         <!-- Default view: Malaysia (lat 4.2, lng 102) -->
-        <TresPerspectiveCamera :position="[-1.28, 0.46, -6.06]" :fov="45" />
+        <TresPerspectiveCamera :position="[-1.28, 0.46, -6.06]" :fov="fov" />
 
         <OrbitControls
           ref="controlsRef"
@@ -540,7 +463,6 @@ function animateToCentroid(info: CountryInfo) {
           :enable-damping="true"
         />
 
-        <!-- Flat Google-style globe -->
         <primitive :object="globeMesh" />
 
         <!-- Invisible smooth sphere for raycasting -->
@@ -613,13 +535,12 @@ function animateToCentroid(info: CountryInfo) {
 /* ── Container ────────────────────────────────────── */
 .globe-container {
   border: 1px solid var(--map-overlay-border, rgba(28, 24, 16, 0.08));
-  background: var(--map-ocean, #c7dfed);
+  background: v-bind("palette.background");
 }
 /* Plain `.dark` ancestor, not :global(.dark): Vue compiles `:global(.dark) .x`
    to a bare `.dark`, which drops the descendant and styles <html> instead. */
 .dark .globe-container {
   border-color: #34312d;
-  background: #151410;
 }
 
 /* ── Tooltip ──────────────────────────────────────── */
@@ -718,21 +639,21 @@ function animateToCentroid(info: CountryInfo) {
   color: var(--map-overlay-accent, #b8502a);
 }
 .dark .globe-overlay-accent {
-  color: #e89270;
+  color: v-bind("palette.visited");
 }
 
 .globe-layover-accent {
   color: var(--map-layover-accent-color, #7a6526);
 }
 .dark .globe-layover-accent {
-  color: #c4b07c;
+  color: v-bind("palette.layover");
 }
 
 .globe-want-accent {
   color: var(--map-want-accent-color, #2d6f9e);
 }
 .dark .globe-want-accent {
-  color: #8db4d1;
+  color: v-bind("palette.want");
 }
 
 /* ── Button ───────────────────────────────────────── */

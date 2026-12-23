@@ -54,7 +54,7 @@ How each part of the app works. For setup, architecture and the API, see the [de
 ## Visualizations
 
 - **Interactive maps** — day-by-day route rendering
-- **3D globe** — visited countries and flight paths (Three.js via TresJS)
+- **3D globe** — a soft rim marks the edge of both the travel and flight globes. In dark mode, the ocean is warm brown. Coral marks visited countries, gold marks layovers and blue marks where you want to go.
 - **Scratch map** — travel history with layover-aware country detection
 - **Travels** — one page with two views, **Map** and **History**. The view is in the address (`/travels` and `/travels?view=history`), so Back and shared links work. The old `/explore` and `/passport` addresses open the matching view
 - **Map view** — pick a country on the map, on the globe or in the searchable list beside it (below it on phones) to mark it visited, want to go or layover, and to see its visa rules. The list starts with the countries you have marked, finds names typed without accents, and does everything the map does. **Visa rules for** picks the passport the rules are read from; without one, the page links to Settings to add it. The country opens as a side panel on desktop and a bottom sheet on phones

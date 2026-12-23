@@ -9,16 +9,11 @@ import {
   CatmullRomCurve3,
   TubeGeometry,
   Color,
-  CanvasTexture,
-  SRGBColorSpace,
-  RepeatWrapping,
-  ClampToEdgeWrapping,
 } from "three"
 import type { Mesh as ThreeMesh } from "three"
 import { getAirportCoordinates } from "#shared/utils/airport-coordinates"
 import { iataToCountry } from "../utils/iata-to-country"
-import { drawFlatWorld } from "../utils/flat-world"
-import { mapPalette } from "../utils/map-palette"
+import { useGlobeSurface } from "../composables/useGlobeSurface"
 import { greatCircleArc } from "../utils/globe-arc"
 import { getCountryFeatures, latLngToVector3 } from "../utils/globe-countries"
 
@@ -37,15 +32,11 @@ const GLOBE_RADIUS = 6.414
 // Arcs and dots ride just above the surface.
 const SURFACE_RADIUS = GLOBE_RADIUS + 0.02
 
-const { isDark } = useDarkMode()
 const prefersReducedMotion = useReducedMotion()
-
-const clearColor = computed(() => (isDark.value ? "#151410" : "#f8f4ec"))
-const palette = computed(() => mapPalette(isDark.value))
-
-const countries = getCountryFeatures()
-const TEX_WIDTH = 4096
-const TEX_HEIGHT = 2048
+const { palette, material, containerRef, fov } = useGlobeSurface(
+  getCountryFeatures(),
+  45, // Space below the globe for the flight summary
+)
 
 // --- Build flight arcs and airport dots ---
 function buildFlightOverlays(): Group {
@@ -92,29 +83,9 @@ function buildFlightOverlays(): Group {
 // --- Scene group (globe + flight overlays) ---
 const sceneGroup = shallowRef<Group | null>(null)
 let flightOverlays: Group | null = null
-let mapCanvas: HTMLCanvasElement | null = null
-let mapTexture: CanvasTexture | null = null
-
-function paintGlobe() {
-  if (!mapCanvas) return
-  drawFlatWorld(mapCanvas.getContext("2d")!, TEX_WIDTH, TEX_HEIGHT, countries, palette.value)
-  if (mapTexture) mapTexture.needsUpdate = true
-}
 
 onMounted(() => {
-  // A flat Google-style map, unlit and not tone-mapped so its colours match the 2D maps.
-  mapCanvas = document.createElement("canvas")
-  mapCanvas.width = TEX_WIDTH
-  mapCanvas.height = TEX_HEIGHT
-  paintGlobe()
-  mapTexture = new CanvasTexture(mapCanvas)
-  mapTexture.colorSpace = SRGBColorSpace
-  mapTexture.wrapS = RepeatWrapping
-  mapTexture.wrapT = ClampToEdgeWrapping
-  mapTexture.anisotropy = 4
-  const globeMat = new MeshBasicMaterial({ map: mapTexture, toneMapped: false })
-  const globe = new Mesh(new SphereGeometry(GLOBE_RADIUS, 128, 128), globeMat)
-
+  const globe = new Mesh(new SphereGeometry(GLOBE_RADIUS, 128, 128), material)
   const group = new Group()
   group.add(globe)
 
@@ -136,9 +107,8 @@ watch(
   },
 )
 
-// Repaint the map and recolour routes on theme change
+// Recolour routes on theme change
 watch(palette, (p) => {
-  paintGlobe()
   flightOverlays?.traverse((child) => {
     if ((child as ThreeMesh).isMesh) {
       ;((child as ThreeMesh).material as MeshBasicMaterial).color.set(p.route)
@@ -189,11 +159,12 @@ const summaryText = computed(() => {
 
 <template>
   <div
+    ref="containerRef"
     class="relative h-[300px] w-full overflow-hidden rounded-2xl border border-sand-200 sm:h-[450px]"
   >
     <ClientOnly>
-      <TresCanvas :alpha="true" :clear-color="clearColor" :antialias="true">
-        <TresPerspectiveCamera :position="cameraPosition" :fov="45" />
+      <TresCanvas :alpha="true" :clear-color="palette.background" :antialias="true">
+        <TresPerspectiveCamera :position="cameraPosition" :fov="fov" />
 
         <OrbitControls
           :enable-zoom="true"
