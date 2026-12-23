@@ -96,6 +96,7 @@ bun run dev           # http://localhost:3000
 | `bun run db:migrate`   | Run migrations                              |
 | `bun run db:seed-test` | Seed test data                              |
 | `bun run docker:dev`   | Start local Postgres                        |
+| `bun run map:land`     | Redraw the dashboard route map's land       |
 
 > **Note:** `drizzle-kit` loads `.env` itself and overrides inline shell variables, so `DATABASE_URL=... bun run db:migrate` will **not** retarget the database the way you expect. Edit `.env` instead.
 

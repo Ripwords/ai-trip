@@ -12,7 +12,7 @@ defineProps<{
   >
     <span class="sr-only">Loading map...</span>
     <!-- 2D skeleton: matches ScratchMap's 960×600 aspect ratio -->
-    <div v-if="mode === '2d'" class="aspect-[960/600] w-full">
+    <div v-if="mode === '2d'" class="aspect-[960/600] w-full max-sm:min-h-[50dvh]">
       <!-- Ocean background -->
       <div class="skeleton-shimmer-subtle h-full w-full rounded-2xl" />
 

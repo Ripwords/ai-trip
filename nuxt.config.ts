@@ -103,9 +103,22 @@ export default defineNuxtConfig({
     // which is what made the no-op invisible.
     moduleSideEffects: ["zod/compile"],
     externals: {
-      // @mastra/* was inlined here while the AI layer used Mastra agents; both
-      // packages were removed in favour of calling the AI SDK directly.
-      inline: [],
+      // A cold server reads every file these packages are split into before it
+      // can answer. Bundled, it reads 304 files instead of 1,295.
+      // Before adding one, check it declares `"sideEffects": false`: Nitro drops
+      // imports made only for their side effects (see moduleSideEffects above).
+      inline: [
+        "better-auth",
+        "@better-auth",
+        "better-call",
+        "@better-fetch",
+        "kysely",
+        "zod",
+        "drizzle-orm",
+        "libphonenumber-js",
+        "jose",
+        "@noble",
+      ],
       external: ["@neondatabase/serverless", "pg", "better-sqlite3", "@resvg/resvg-js", "sharp"],
       traceOptions: {
         ignore: [

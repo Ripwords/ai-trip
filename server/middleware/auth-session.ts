@@ -1,4 +1,6 @@
-import { auth } from "../lib/auth"
+import { getSessionCookie } from "better-auth/cookies"
+import type { auth } from "../lib/auth"
+import { AUTH_COOKIE_PREFIX } from "../lib/auth-cookie"
 
 declare module "h3" {
   interface H3EventContext {
@@ -30,11 +32,20 @@ const SKIP =
  * browsing produced 429s that were misread as "signed out". Calling the API
  * directly costs one cookie-cache decrypt (or one DB read when that cache has
  * expired), makes no HTTP request, and cannot be rate limited.
+ *
+ * A visitor without a session cookie skips the lookup, so the first page a cold
+ * server sends them does not wait for the database.
  */
 export default defineEventHandler(async (event) => {
   if (event.method !== "GET" || SKIP.test(event.path)) return
 
+  if (!getSessionCookie(event.headers, { cookiePrefix: AUTH_COOKIE_PREFIX })) {
+    event.context.authSession = null
+    return
+  }
+
   try {
+    const { auth } = await import("../lib/auth")
     event.context.authSession = await auth.api.getSession({ headers: event.headers })
   } catch (error) {
     // Leave `authSession` undefined so the route middleware reads it as

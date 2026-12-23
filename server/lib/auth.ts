@@ -4,6 +4,7 @@ import { dash, sentinel } from "@better-auth/infra"
 import { mcp } from "@better-auth/mcp"
 import { eq, and } from "drizzle-orm"
 import { db } from "../db"
+import { AUTH_COOKIE_PREFIX } from "./auth-cookie"
 import { admin, jwt } from "better-auth/plugins"
 import { activityLog, tripMembers, user as userTable } from "../db/schema"
 import { joinedMember } from "./trip-members"
@@ -112,7 +113,7 @@ export const auth = betterAuth({
   },
   advanced: {
     // Use secure, httpOnly cookies — prevents XSS from stealing session tokens
-    cookiePrefix: "ai-trip",
+    cookiePrefix: AUTH_COOKIE_PREFIX,
     useSecureCookies: useSecure,
     // Generate new session token on refresh to prevent session fixation
     database: {

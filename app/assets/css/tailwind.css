@@ -1,5 +1,6 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..800;1,9..40,300..800&display=swap");
 @import "tailwindcss";
+@import "@fontsource-variable/dm-sans/opsz.css";
+@import "@fontsource-variable/dm-sans/opsz-italic.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -9,8 +10,8 @@
    (sights), forest = green (parks, success), amber = gold (food, warnings),
    sky = blue (transit). */
 @theme {
-  --font-display: "DM Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-display: "DM Sans Variable", system-ui, sans-serif;
+  --font-sans: "DM Sans Variable", system-ui, sans-serif;
 
   --color-sand-50: #f8f4ec;
   --color-sand-100: #f4efe6;

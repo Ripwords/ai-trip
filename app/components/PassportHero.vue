@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { geoNaturalEarth1, geoPath } from "d3-geo"
-import { feature } from "topojson-client"
-import type { Topology, GeometryCollection } from "topojson-specification"
 import { buildPassportHistory } from "#shared/utils/passport-history"
 import type {
   PassportFlight,
   PassportRouteSegment,
   PassportVisitedCountry,
 } from "#shared/utils/passport-history"
-import worldTopoJson from "../data/countries-50m.json"
 
 const props = withDefaults(
   defineProps<{
@@ -40,21 +36,22 @@ const formattedDistance = computed(() =>
   new Intl.NumberFormat("en-US").format(passport.value.totalDistanceKm),
 )
 
-const MAP_WIDTH = 1000
-const MAP_HEIGHT = 500
-const projection = geoNaturalEarth1()
-  .scale(180)
-  .translate([MAP_WIDTH / 2, MAP_HEIGHT / 2 + 10])
-const pathGenerator = geoPath().projection(projection)
+type Land = typeof import("../data/route-map-land.json")
+const land = shallowRef<Land | null>(null)
 
-const worldData = worldTopoJson as unknown as Topology
-const countriesGeo = feature(worldData, worldData.objects.countries as GeometryCollection)
-const worldPaths = countriesGeo.features
-  .map((f) => pathGenerator(f) ?? "")
-  .filter((d) => d.length > 0)
+async function loadLand() {
+  if (props.variant !== "full" || land.value) return
+  try {
+    land.value = (await import("../data/route-map-land.json")).default
+  } catch {
+    // The routes still read without the land behind them.
+  }
+}
+
+onMounted(() => watch(() => props.variant, loadLand, { immediate: true }))
 
 function project(lat: number, lng: number): { x: number; y: number } | null {
-  const result = projection([lng, lat])
+  const result = routeMapProjection([lng, lat])
   if (!result) return null
   return { x: result[0], y: result[1] }
 }
@@ -125,19 +122,19 @@ const uniqueMapPoints = computed(() => {
       <div class="flex flex-col gap-5">
         <div class="passport-map-frame relative overflow-hidden rounded-2xl">
           <svg
-            viewBox="0 0 1000 500"
+            :viewBox="`0 0 ${ROUTE_MAP_WIDTH} ${ROUTE_MAP_HEIGHT}`"
             preserveAspectRatio="xMidYMid meet"
             class="block h-auto w-full"
             role="img"
             aria-label="Route map"
           >
-            <g>
+            <g v-if="land" :transform="`scale(${1 / land.grid})`">
               <path
-                v-for="(d, i) in worldPaths"
+                v-for="(d, i) in land.countries"
                 :key="i"
                 :d="d"
                 class="passport-world-path"
-                stroke-width="0.4"
+                :stroke-width="0.4 * land.grid"
               />
             </g>
             <path

@@ -29,7 +29,7 @@ describe("one way to add a flight (U12)", () => {
 
   it("is the form both /flights and the trip Flights tab render", () => {
     assert.match(flightsPage, /<AddFlightForm @added="refresh" \/>/)
-    assert.match(tripPage, /<AddFlightForm :trip-id="tripId" @added="refreshFlights" \/>/)
+    assert.match(tripPage, /<LazyAddFlightForm :trip-id="tripId" @added="refreshFlights" \/>/)
     for (const page of [flightsPage, tripPage]) {
       assert.doesNotMatch(page, /placeholder="e\.g\. SQ638"/)
     }

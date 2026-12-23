@@ -66,7 +66,7 @@ describe("the activity log", () => {
 describe("the trip summary", () => {
   it("does not offer viewers a price refresh the server would refuse", () => {
     const page = readFileSync(new URL("./pages/trips/[id].vue", import.meta.url), "utf8")
-    expect(page.match(/<TripOverview\n[\s\S]*?\/>/)?.[0]).toContain(':readonly="isViewer"')
+    expect(page.match(/<LazyTripOverview\n[\s\S]*?\/>/)?.[0]).toContain(':readonly="isViewer"')
     expect(read("TripOverview").match(/<TripStats\n[\s\S]*?\/>/)?.[0]).toContain(
       ':readonly="readonly"',
     )
