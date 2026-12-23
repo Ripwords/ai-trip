@@ -975,7 +975,7 @@ async function handleHideFinding(finding: ReviewFinding, stopId: string) {
 }
 
 function handleSuggestFix(finding: ReviewFinding) {
-  aiDockRef.value?.open()
+  void whenSet(aiDockRef).then((dock) => dock.open())
   if (aiChatLoading.value) {
     toastInfo("Wait for this reply to finish, then ask again.")
     return
@@ -2050,13 +2050,13 @@ async function handleActivityClick(activity: TripActivity) {
   if (activity.lat == null || activity.lng == null) return
   dayView.value = "map"
   await nextTick()
-  tripMapRef.value?.centerOnActivity(activity)
+  ;(await whenSet(tripMapRef)).centerOnActivity(activity)
 }
 
 async function handleAccommodationFocus(point: { lat: number; lng: number }) {
   dayView.value = "map"
   await nextTick()
-  tripMapRef.value?.centerOnPoint(point)
+  ;(await whenSet(tripMapRef)).centerOnPoint(point)
 }
 
 async function revealStop(stopId: string) {
@@ -2216,6 +2216,24 @@ function findDayForActivity(activityId: string): string | null {
   }
   return null
 }
+
+const panelsLoaded = ref(false)
+async function loadPanels() {
+  await loadTripPanels()
+  panelsLoaded.value = true
+}
+onNuxtReady(async () => {
+  await loadPanels()
+  await loadTripTabs()
+})
+const sheetWanted = () =>
+  showSettingsSheet.value ||
+  generateSheetOpen.value ||
+  editModalOpen.value ||
+  addActivityModal.value.open
+watch(sheetWanted, (wanted) => {
+  if (wanted && !panelsLoaded.value) void loadPanels()
+})
 </script>
 
 <template>
@@ -2416,7 +2434,7 @@ function findDayForActivity(activityId: string): string | null {
           <p class="min-w-0 text-sm text-sand-700">Couldn't load this trip's expenses.</p>
           <AppButton @click="refreshExpenses()">Try again</AppButton>
         </div>
-        <TripOverview
+        <LazyTripOverview
           :trip="trip"
           :trip-id="tripId"
           :sorted-days="sortedDays"
@@ -2602,7 +2620,7 @@ function findDayForActivity(activityId: string): string | null {
               <div
                 class="h-[60dvh] min-h-80 overflow-hidden rounded-2xl shadow-lg lg:sticky lg:top-24 lg:h-[calc(100dvh-26rem)] lg:min-h-112"
               >
-                <TripMap
+                <LazyTripMap
                   v-if="mapWanted"
                   ref="tripMapRef"
                   :activities="activeDayActivities"
@@ -2620,7 +2638,7 @@ function findDayForActivity(activityId: string): string | null {
 
       <!-- Review tab -->
       <div v-else-if="activeTab === 'review'" class="mt-8 max-w-3xl">
-        <ItineraryReviewPanel
+        <LazyItineraryReviewPanel
           :findings="reviewFindings"
           :checked="tripReview.checked.value"
           :checking="tripReview.checking.value"
@@ -2640,13 +2658,13 @@ function findDayForActivity(activityId: string): string | null {
 
       <!-- Notes tab -->
       <div v-else-if="activeTab === 'notes'" class="mt-8 space-y-6 max-w-3xl">
-        <TripNotesPanel
+        <LazyTripNotesPanel
           :trip-id="tripId"
           :notes="trip.tripNotes ?? null"
           :readonly="isViewer"
           @saved="(notes) => editTrip({ tripNotes: notes })"
         />
-        <ChecklistPanel :trip-id="tripId" :readonly="isViewer" />
+        <LazyChecklistPanel :trip-id="tripId" :readonly="isViewer" />
       </div>
 
       <!-- Expenses tab -->
@@ -2662,7 +2680,7 @@ function findDayForActivity(activityId: string): string | null {
         <div v-else-if="!expenseSummary" role="status" aria-label="Loading expenses">
           <Skeleton variant="block" height="160px" rounded="16px" />
         </div>
-        <ExpenseTracker
+        <LazyExpenseTracker
           v-else
           :trip-id="tripId"
           :trip-name="trip.destination"
@@ -2688,7 +2706,7 @@ function findDayForActivity(activityId: string): string | null {
 
       <!-- Bookings tab -->
       <div v-else-if="activeTab === 'reservations'" class="mt-8 max-w-3xl">
-        <ReservationTracker
+        <LazyReservationTracker
           :trip-id="tripId"
           :currency-code="trip.currencyCode ?? 'USD'"
           :readonly="isViewer"
@@ -2699,12 +2717,12 @@ function findDayForActivity(activityId: string): string | null {
 
       <!-- Team tab -->
       <div v-else-if="activeTab === 'team'" class="mt-8 max-w-3xl space-y-6">
-        <TripMembers
+        <LazyTripMembers
           :trip-id="tripId"
           :current-role="trip?._role ?? 'owner'"
           @changed="logRefreshKey++"
         />
-        <TripActivityLog :key="logRefreshKey" :trip-id="tripId" />
+        <LazyTripActivityLog :key="logRefreshKey" :trip-id="tripId" />
       </div>
 
       <!-- Flights tab -->
@@ -2714,7 +2732,7 @@ function findDayForActivity(activityId: string): string | null {
         <LazyFlightGlobe v-if="sortedTripFlights.length > 0" :flights="sortedTripFlights" />
 
         <!-- Add flight form (auto-links to this trip) -->
-        <AddFlightForm :trip-id="tripId" @added="refreshFlights" />
+        <LazyAddFlightForm :trip-id="tripId" @added="refreshFlights" />
 
         <div
           v-if="flightsError && !tripFlights"
@@ -2727,13 +2745,13 @@ function findDayForActivity(activityId: string): string | null {
         <SkeletonFlights v-else-if="!tripFlights" />
         <div v-else-if="flightListItems.length" class="space-y-3">
           <template v-for="(item, idx) in flightListItems" :key="idx">
-            <FlightCard
+            <LazyFlightCard
               v-if="item.type === 'flight'"
               :flight="item.flight"
               :hide-visa-badge="layoverCoveredFlightIds.has(item.flight.id)"
               @delete="deleteTripFlight"
             />
-            <LayoverCard v-else-if="item.type === 'layover'" :layover="item" />
+            <LazyLayoverCard v-else-if="item.type === 'layover'" :layover="item" />
           </template>
         </div>
         <div v-else class="rounded-2xl border border-dashed border-sand-300 p-8 text-center">
@@ -2746,8 +2764,8 @@ function findDayForActivity(activityId: string): string | null {
     </div>
 
     <!-- Trip settings sheet -->
-    <TripSettingsSheet
-      v-if="trip && !isViewer"
+    <LazyTripSettingsSheet
+      v-if="panelsLoaded && trip && !isViewer"
       :open="showSettingsSheet"
       :trip-id="tripId"
       :trip="trip"
@@ -2760,8 +2778,8 @@ function findDayForActivity(activityId: string): string | null {
     />
 
     <!-- AI dock -->
-    <AiDock
-      v-if="trip && activeTab === 'itinerary' && activeDay && !isViewer"
+    <LazyAiDock
+      v-if="panelsLoaded && trip && activeTab === 'itinerary' && activeDay && !isViewer"
       ref="aiDockRef"
       v-model:input="aiInput"
       :messages="aiMessages"
@@ -2795,8 +2813,8 @@ function findDayForActivity(activityId: string): string | null {
       @clear="handleAiClear"
     />
 
-    <GenerateSheet
-      v-if="trip && !isViewer"
+    <LazyGenerateSheet
+      v-if="panelsLoaded && trip && !isViewer"
       v-model:rows="outlineRows"
       :open="generateSheetOpen"
       :phase="generatePhase"
@@ -2813,6 +2831,7 @@ function findDayForActivity(activityId: string): string | null {
 
     <!-- Edit modal -->
     <LazyEditActivityModal
+      v-if="panelsLoaded"
       :activity="editingActivity"
       :open="editModalOpen"
       :currency-code="trip?.currencyCode ?? 'USD'"
@@ -2826,6 +2845,7 @@ function findDayForActivity(activityId: string): string | null {
 
     <!-- Add activity modal -->
     <LazyAddActivityModal
+      v-if="panelsLoaded"
       :open="addActivityModal.open"
       :trip-id="tripId"
       :day-id="addActivityModal.dayId"

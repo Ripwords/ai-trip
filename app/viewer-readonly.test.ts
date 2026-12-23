@@ -39,7 +39,7 @@ describe("viewers get read-only trip panels (B18)", () => {
     })
 
     it(`the page passes the viewer role to ${name}`, () => {
-      const tag = page.match(new RegExp(`<${name}[\\s\\S]*?/>`))
+      const tag = page.match(new RegExp(`<Lazy${name}[\\s\\S]*?/>`))
       assert.ok(tag, `${name} is not rendered on the trip page`)
       assert.ok(tag[0].includes(':readonly="isViewer"'), `${name} is editable for viewers`)
     })

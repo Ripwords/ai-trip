@@ -67,6 +67,6 @@ describe("note editors keep their saved text (B2)", () => {
   it("trip notes skip unchanged blurs and report the saved text upward", () => {
     assert.ok(tripNotes.includes("noteChanged("), "TripNotesPanel never compares before saving")
     assert.ok(/saved: \[notes: string \| null\]/.test(tripNotes), "TripNotesPanel emits no saved")
-    assert.ok(/<TripNotesPanel[^>]*@saved=/.test(page), "page ignores the saved notes")
+    assert.ok(/<LazyTripNotesPanel[^>]*@saved=/.test(page), "page ignores the saved notes")
   })
 })

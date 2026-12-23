@@ -121,7 +121,7 @@ watch(
       }
     }
   },
-  { deep: true },
+  { deep: true, immediate: true },
 )
 
 const datesChanged = computed(
