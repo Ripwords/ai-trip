@@ -303,7 +303,7 @@ defineExpose({ openEditor })
     <div
       v-if="isEditing"
       ref="editor"
-      class="scroll-mt-24 space-y-3 rounded-2xl border border-sand-200 bg-white p-4"
+      class="scroll-mt-[calc(var(--app-header-offset,5rem)+1rem)] space-y-3 rounded-2xl border border-sand-200 bg-white p-4"
       @keydown.esc="onEscape"
     >
       <div class="flex items-center justify-between gap-3">
