@@ -28,6 +28,10 @@ describe("PWA launch shell", () => {
     assert.doesNotMatch(nuxtConfigSource, /selfDestroying/)
   })
 
+  it("never gives two versions of a script the same file name", () => {
+    assert.match(nuxtConfigSource, /entryImportMap:\s*false/)
+  })
+
   it("mounts an app-rendered splashscreen before the routed page", () => {
     assert.ok(existsSync(splashComponentPath), "AppSplashScreen.vue should exist")
     assert.match(appSource, /<AppSplashScreen\s*\/>[\s\S]*?<NuxtRouteAnnouncer/)

@@ -47,6 +47,10 @@ export default defineNuxtConfig({
   },
   experimental: {
     nitroAutoImports: true,
+    // On, a chunk keeps its name when only the entry changed, but Vite still lists
+    // the new entry inside it. Browsers cache chunks for good, so the old copy then
+    // fails the new page's integrity check and the page doesn't open.
+    entryImportMap: false,
   },
   nitro: {
     // Pin the serverless function timeout instead of inheriting the plan
