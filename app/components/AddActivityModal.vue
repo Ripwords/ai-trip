@@ -18,10 +18,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-type RowState =
-  | { step: "adding" | "saving" }
-  | { step: "done"; text: string }
-  | { step: "failed"; text: string }
+type RowState = { step: "adding" | "saving" } | { step: "failed"; text: string }
 
 const TYPES = [
   { value: "attraction", label: "Sight or activity" },
@@ -47,6 +44,8 @@ const { query, results, status, retry } = usePlaceSearch(() =>
   searchNear(props.days, toDayId.value),
 )
 const rows = ref<Record<string, RowState>>({})
+const rowBusy = computed(() => Object.values(rows.value).some((row) => row.step !== "failed"))
+const toast = useToast()
 
 const writingOwn = ref(false)
 const own = ref<StopForm>({ ...BLANK })
@@ -54,7 +53,6 @@ const ownType = ref("attraction")
 const ownSaving = ref(false)
 const ownFailure = ref("")
 const problem = ref<Extract<StopFormCheck, { ok: false }> | null>(null)
-const lastAdded = ref("")
 
 const uid = useId()
 const dialogRef = ref<HTMLElement | null>(null)
@@ -64,7 +62,7 @@ let ownAsOpened = ""
 const ownAsTyped = () => JSON.stringify([own.value, ownType.value])
 const { asking, tryClose, keep, discard } = useCloseGuard({
   isDirty: () => writingOwn.value && ownAsTyped() !== ownAsOpened,
-  isSaving: () => ownSaving.value,
+  isSaving: () => ownSaving.value || rowBusy.value,
   close: () => emit("close"),
 })
 
@@ -89,7 +87,6 @@ watch(
     results.value = []
     status.value = "idle"
     rows.value = {}
-    lastAdded.value = ""
     writingOwn.value = false
     own.value = { ...BLANK }
     ownType.value = "attraction"
@@ -103,7 +100,6 @@ watch(
 // The same place can go on two days, so what was added to one says nothing about the next.
 watch(toDayId, () => {
   rows.value = {}
-  lastAdded.value = ""
 })
 
 function reasonFrom(e: unknown, fallback: string) {
@@ -117,25 +113,23 @@ async function postStop(body: Record<string, unknown> & { itineraryDayId: string
     { method: "POST", body },
   )
   emit("added", { ...result, dayId: body.itineraryDayId })
+  emit("close")
 }
 
 async function runRow(
   place: PlaceResult,
   step: "adding" | "saving",
   work: () => Promise<unknown>,
-  done: string,
   failed: string,
 ) {
-  // A day change replaces `rows`; a late reply then belongs to the list that is gone.
-  const current = rows.value
-  current[place.placeId] = { step }
+  if (rowBusy.value) return
+  rows.value[place.placeId] = { step }
   await focusRow(place.placeId)
   try {
     await work()
-    current[place.placeId] = { step: "done", text: done }
   } catch (e: unknown) {
     console.error("Failed to add a place:", e)
-    current[place.placeId] = { step: "failed", text: reasonFrom(e, failed) }
+    rows.value[place.placeId] = { step: "failed", text: reasonFrom(e, failed) }
   }
 }
 
@@ -151,7 +145,6 @@ function addPlace(place: PlaceResult) {
     place,
     "adding",
     () => postStop(stopFromPlace(place, dayId)),
-    `Added to ${dayName.value}`,
     "Couldn't add this place. Please try again.",
   )
 }
@@ -166,8 +159,9 @@ function savePlace(place: PlaceResult) {
         body: ideaFromPlace(place),
       })
       emit("saved")
+      emit("close")
+      toast.success(`Saved ${place.name} for later.`)
     },
-    "Saved for later",
     "Couldn't save this place. Please try again.",
   )
 }
@@ -177,7 +171,6 @@ async function openOwn() {
   ownAsOpened = ownAsTyped()
   problem.value = null
   ownFailure.value = ""
-  lastAdded.value = ""
   writingOwn.value = true
   await nextTick()
   document.getElementById(`${uid}-name`)?.focus()
@@ -200,7 +193,6 @@ async function addOwn() {
     return
   }
   const { name, suggestedTime, estimatedDurationMinutes } = check.changes
-  const added = `${name} added to ${dayName.value}`
   ownSaving.value = true
   try {
     await postStop({
@@ -210,9 +202,6 @@ async function addOwn() {
       ...(suggestedTime && { suggestedTime }),
       ...(estimatedDurationMinutes && { estimatedDurationMinutes }),
     })
-    query.value = ""
-    lastAdded.value = added
-    await backToSearch()
   } catch (e: unknown) {
     console.error("Failed to add a stop:", e)
     ownFailure.value = reasonFrom(e, "Couldn't add this stop. Please try again.")
@@ -252,7 +241,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
               <select
                 :id="`${uid}-day`"
                 v-model="toDayId"
-                :disabled="ownSaving"
+                :disabled="ownSaving || rowBusy"
                 :class="fieldClass"
               >
                 <option v-for="d in days" :key="d.id" :value="d.id">{{ dayLabel(d.date) }}</option>
@@ -284,10 +273,6 @@ const labelClass = "block text-sm font-medium text-sand-700"
 
             <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
               <p role="status" class="text-sm text-sand-600">
-                <span v-if="lastAdded" class="flex items-center gap-1.5 py-2 text-sand-900">
-                  <Icon name="lucide:check" class="h-4 w-4 shrink-0 text-green-700" />
-                  <span class="min-w-0">{{ lastAdded }}</span>
-                </span>
                 <span v-if="status === 'searching'" class="flex items-center gap-2 py-2">
                   <Icon name="lucide:loader" class="h-4 w-4 animate-spin" />
                   Searching…
@@ -325,18 +310,8 @@ const labelClass = "block text-sm font-medium text-sand-700"
                         v-else-if="row"
                         class="flex min-h-11 items-center gap-1.5 text-sm text-sand-900"
                       >
-                        <Icon
-                          :name="row.step === 'done' ? 'lucide:check' : 'lucide:loader'"
-                          class="h-4 w-4 shrink-0"
-                          :class="row.step === 'done' ? 'text-green-700' : 'animate-spin'"
-                        />
-                        {{
-                          row.step === "done"
-                            ? row.text
-                            : row.step === "adding"
-                              ? "Adding…"
-                              : "Saving…"
-                        }}
+                        <Icon name="lucide:loader" class="h-4 w-4 shrink-0 animate-spin" />
+                        {{ row.step === "adding" ? "Adding…" : "Saving…" }}
                       </p>
                     </template>
                   </div>
@@ -348,6 +323,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
                       look="primary"
                       icon="lucide:plus"
                       :aria-label="`Add ${place.name} to ${dayName}`"
+                      :disabled="rowBusy"
                       @click="addPlace(place)"
                     >
                       Add
@@ -355,6 +331,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
                     <AppButton
                       look="quiet"
                       :aria-label="`Save ${place.name} for later`"
+                      :disabled="rowBusy"
                       @click="savePlace(place)"
                     >
                       Save for later
@@ -368,6 +345,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
                 look="quiet"
                 icon="lucide:pencil"
                 class="-ml-4 mt-1 max-w-full !text-left"
+                :disabled="rowBusy"
                 @click="openOwn"
               >
                 <span class="min-w-0 break-words">
@@ -381,7 +359,9 @@ const labelClass = "block text-sm font-medium text-sand-700"
             </div>
 
             <div class="flex justify-end border-t border-sand-100 px-5 pt-3 pb-3 sm:px-6">
-              <AppButton @click="emit('close')"> Done </AppButton>
+              <AppButton look="quiet" :disabled="rowBusy" @click="emit('close')">
+                Cancel
+              </AppButton>
             </div>
           </template>
 
