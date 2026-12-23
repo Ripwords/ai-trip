@@ -36,12 +36,12 @@ watch(
           <span
             v-if="day.month"
             aria-hidden="true"
-            class="mb-1 block text-center text-sm leading-tight text-sand-600"
+            class="mb-1 hidden text-center text-sm leading-tight text-sand-600 sm:block"
             >{{ day.month }}</span
           >
           <button
             type="button"
-            class="flex h-15 w-13 flex-col items-center justify-center gap-0.5 rounded-xl border transition focus-ring"
+            class="flex h-15 min-w-13 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 transition focus-ring sm:w-13 sm:px-0"
             :class="
               day.id === activeDayId
                 ? 'border-terra-400 bg-terra-50 text-terra-700'
@@ -55,7 +55,16 @@ watch(
             @click="emit('select', day.id)"
           >
             <span class="text-sm leading-tight">{{ day.weekday }}</span>
-            <span class="font-display text-base leading-none tabular-nums">{{ day.number }}</span>
+            <span class="font-display text-base leading-none whitespace-nowrap tabular-nums">
+              {{ day.number }}
+              <span
+                v-if="day.month"
+                aria-hidden="true"
+                class="text-sm font-normal leading-none sm:hidden"
+              >
+                {{ day.month }}
+              </span>
+            </span>
             <span
               class="rounded-full"
               :class="[

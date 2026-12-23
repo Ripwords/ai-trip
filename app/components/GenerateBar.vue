@@ -36,7 +36,7 @@ const quiet =
   <section
     aria-label="Drafting your days"
     class="rounded-2xl border border-sand-200 bg-white p-3 shadow-sm"
-    :class="{ 'sticky top-20 z-20': drafting }"
+    :class="{ 'sticky top-[var(--app-header-offset,5rem)] z-20': drafting }"
   >
     <div class="flex items-center gap-2">
       <Icon

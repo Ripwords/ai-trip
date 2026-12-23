@@ -61,7 +61,7 @@ onUnmounted(() => {
           type="button"
           role="tab"
           :aria-selected="modelValue === tab.value"
-          class="relative inline-flex min-h-11 shrink-0 items-center rounded-sm text-sm transition focus-ring"
+          class="relative inline-flex min-h-11 shrink-0 items-center rounded-sm text-sm transition focus-ring max-sm:min-w-11"
           :class="
             modelValue === tab.value
               ? 'font-medium text-sand-900'

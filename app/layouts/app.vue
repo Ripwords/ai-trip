@@ -78,7 +78,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-dvh bg-sand-50">
+  <div class="min-h-dvh bg-sand-50" :class="{ 'compact-header': route.meta.compactHeader }">
     <SkipLink />
     <OfflineBar />
     <header class="glass sticky top-0 z-50 border-b border-sand-200/50">
@@ -207,6 +207,22 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+@media (width < 40rem) {
+  .compact-header {
+    --header-inset: env(safe-area-inset-top, 0px);
+    /* Leave the same 7px clearance below the sticky header for jumps and drafting. */
+    --app-header-offset: calc(4rem + var(--header-inset));
+  }
+  .compact-header > header {
+    padding-top: var(--header-inset);
+  }
+  .compact-header > header > nav {
+    padding-block: 0.375rem;
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+}
+
 /* On mobile, pad bottom to clear the fixed tab bar + safe area */
 @media (max-width: 639px) {
   .app-main {

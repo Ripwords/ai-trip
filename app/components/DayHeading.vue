@@ -156,7 +156,7 @@ function onFocusOut(event: FocusEvent) {
         :href="directionsUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring"
+        class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-sand-700 transition hover:bg-sand-100 focus-ring max-sm:min-w-11 max-sm:justify-center"
       >
         <Icon name="lucide:navigation" class="h-4 w-4" />
         <span class="sr-only sm:not-sr-only">Directions</span>

@@ -24,7 +24,7 @@ import type {
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 import type { ExpenseListParams } from "#shared/utils/expense-list"
 
-definePageMeta({ layout: "app" })
+definePageMeta({ layout: "app", compactHeader: true })
 
 const route = useRoute()
 const tripId = route.params.id as string
@@ -2224,7 +2224,7 @@ function findDayForActivity(activityId: string): string | null {
            and the title only ~32px tall, so aligning their tops left the arrow
            sitting visibly low against the title. The optional destination
            prompt moved below the row so it cannot reintroduce the offset. -->
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center justify-between gap-1 sm:gap-3">
         <div class="flex min-w-0 flex-1 items-center gap-1">
           <AppButton
             to="/dashboard"
@@ -2356,9 +2356,7 @@ function findDayForActivity(activityId: string): string | null {
         Set a destination
       </AppButton>
 
-      <!-- Tabs. Tighter on mobile: mt-6 left a conspicuous band of dead space
-           between the title and the tab row on a phone. -->
-      <div class="mt-3 sm:mt-6">
+      <div class="mt-1 sm:mt-6">
         <TripDetailTabs v-model="activeTab" />
       </div>
 
@@ -2420,7 +2418,7 @@ function findDayForActivity(activityId: string): string | null {
           v-if="activeDay"
           ref="dayPanelRef"
           tabindex="-1"
-          class="mt-6 scroll-mt-20 focus:outline-none lg:mt-3"
+          class="mt-6 scroll-mt-[var(--app-header-offset,5rem)] focus:outline-none lg:mt-3"
         >
           <DayHeading
             v-model:view="dayView"
