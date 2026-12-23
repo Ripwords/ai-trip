@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
-import { MAP_PALETTE, mapPalette } from "./map-palette"
+import { globePalette, MAP_PALETTE, mapPalette } from "./map-palette"
 
 describe("map palette", () => {
   it("uses pale blue water and paper land in light mode", () => {
@@ -26,6 +26,48 @@ describe("map palette", () => {
   it("picks the palette for the current theme", () => {
     assert.equal(mapPalette(true), MAP_PALETTE.dark)
     assert.equal(mapPalette(false), MAP_PALETTE.light)
+  })
+})
+
+function luminance(hex: string) {
+  const channel = (offset: number) => {
+    const c = parseInt(hex.slice(offset, offset + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+
+function contrast(a: string, b: string) {
+  const x = luminance(a)
+  const y = luminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+describe("globe palette", () => {
+  it("separates the warm dark ocean, land and borders from their surroundings", () => {
+    const { water, background, land, border } = globePalette(true)
+    assert.ok(
+      parseInt(water.slice(1, 3), 16) > parseInt(water.slice(5, 7), 16),
+      "water should lean warm",
+    )
+    assert.ok(contrast(water, background) >= 1.5)
+    assert.ok(contrast(land, water) >= 1.6)
+    assert.ok(contrast(border, land) >= 2)
+  })
+
+  it("keeps every dark travel fill and flight path visible over land and sea", () => {
+    const p = globePalette(true)
+    for (const key of ["visited", "layover", "want", "route"] as const) {
+      assert.ok(contrast(p[key], p.land) >= 3, key)
+      assert.ok(contrast(p[key], p.water) >= 3, key)
+    }
+  })
+
+  it("outlines the sphere against both backgrounds, including where pale land reaches the edge", () => {
+    for (const dark of [false, true]) {
+      const { rim, background } = globePalette(dark)
+      assert.ok(contrast(rim, background) >= 3)
+    }
   })
 })
 

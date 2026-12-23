@@ -1,9 +1,4 @@
-/**
- * Colours shared by every map the app draws itself (2D scratch map, both
- * globes), so they all read like one basemap. Light: pale blue water, paper land.
- * Dark: the sea drops to the same warm near-black as the page, so the map
- * reads as a cut-out and only travel status carries colour.
- */
+/** Base colours for the flat maps. Their dark water blends into the page. */
 export const MAP_PALETTE = {
   light: {
     water: "#c7dfed",
@@ -27,8 +22,29 @@ export const MAP_PALETTE = {
   },
 } as const
 
-export type MapPalette = (typeof MAP_PALETTE)["light"] | (typeof MAP_PALETTE)["dark"]
+export type MapPalette = Readonly<Record<keyof typeof MAP_PALETTE.light, string>>
 
 export function mapPalette(isDark: boolean): MapPalette {
   return isDark ? MAP_PALETTE.dark : MAP_PALETTE.light
+}
+
+// Keep the globe visible all the way around, including where land meets the rim.
+// Lighter status fills retain contrast against the lighter land.
+const GLOBE_PALETTE = {
+  light: { ...MAP_PALETTE.light, background: "#f8f4ec", rim: "#887866" },
+  dark: {
+    ...MAP_PALETTE.dark,
+    background: "#151410",
+    rim: "#bba68d",
+    water: "#3e3831",
+    land: "#645e55",
+    border: "#28241f",
+    visited: "#ffa885",
+    layover: "#eec878",
+    want: "#8fc8f0",
+  },
+}
+
+export function globePalette(isDark: boolean) {
+  return isDark ? GLOBE_PALETTE.dark : GLOBE_PALETTE.light
 }
