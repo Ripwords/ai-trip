@@ -73,6 +73,36 @@ describe("dashboard briefing", () => {
     assert.equal(briefing.startDate, "2026-06-09")
   })
 
+  it("shows the destination's scenery, then the sky once the flight is a day away", () => {
+    const flight = {
+      id: "flight-1",
+      tripId: "trip-1",
+      flightNumber: "MH88",
+      flightDate: "2026-06-07",
+      departureAirport: "KUL",
+      arrivalAirport: "NRT",
+      departureTime: null,
+      arrivalTime: null,
+      scheduledDepartureTime: null,
+      actualDepartureTime: null,
+      scheduledArrivalTime: null,
+      actualArrivalTime: null,
+      terminal: null,
+      gate: null,
+      status: "scheduled",
+    }
+    const sceneOn = (day: string, flights = [flight]) =>
+      buildPreTripBriefing({
+        trip: trip({ countryCode: "CH" }),
+        flights,
+        today: new Date(`${day}T00:00:00`),
+      })?.scene
+
+    assert.equal(sceneOn("2026-06-05"), "peaks")
+    assert.equal(sceneOn("2026-06-06"), "sky")
+    assert.equal(sceneOn("2026-06-06", []), "peaks")
+  })
+
   it("includes layover visa checks but caps the side rail at three signals", () => {
     const briefing = buildPreTripBriefing({
       trip: trip(),
