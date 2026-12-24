@@ -14,7 +14,7 @@ function chipClass(chip: BriefingChip): string {
   if (chip.tone === "good") {
     return "border-forest-100 bg-forest-50 text-forest-700"
   }
-  return "border-sand-200 bg-white/75 text-sand-700 dark:bg-white/10 dark:text-sand-800"
+  return "border-sand-200 bg-white text-sand-700"
 }
 
 function signalClass(signal: BriefingSignal): string {
@@ -38,12 +38,12 @@ function iconClass(signal: BriefingSignal): string {
   <section class="grid gap-3 lg:grid-cols-[minmax(0,1.32fr)_minmax(260px,0.68fr)]">
     <NuxtLink
       :to="`/trips/${briefing.tripId}`"
-      class="briefing-hero-surface group relative min-h-[230px] overflow-hidden rounded-2xl p-5 transition hover:shadow-xl hover:shadow-sand-900/10 sm:p-6"
+      class="briefing-hero-surface group relative min-h-[230px] overflow-hidden rounded-2xl p-5 pt-28 transition hover:shadow-xl hover:shadow-sand-900/10 sm:p-6"
     >
-      <div class="briefing-orbit absolute -bottom-16 -right-12 h-48 w-48 rounded-full" />
+      <TravelScene :kind="briefing.scene" />
       <div class="relative z-10 flex h-full flex-col">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div class="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+          <div class="min-w-0 sm:max-w-1/2">
             <p class="text-sm font-medium text-sand-600">
               {{ briefing.journeyLabel }}
             </p>
@@ -76,7 +76,7 @@ function iconClass(signal: BriefingSignal): string {
             </p>
           </div>
           <div
-            class="rounded-full bg-white/75 px-3 py-1 text-sm font-medium text-sand-700 shadow-sm backdrop-blur dark:bg-white/10 dark:text-sand-800"
+            class="shrink-0 rounded-full border border-sand-200 bg-white px-3 py-1 text-sm font-medium text-sand-700 shadow-sm"
           >
             Depart
             <NuxtTime
@@ -91,7 +91,7 @@ function iconClass(signal: BriefingSignal): string {
 
         <p
           v-if="briefing.summary"
-          class="mt-5 max-w-2xl text-sm leading-6 text-sand-700 sm:text-[15px]"
+          class="mt-5 text-sm leading-6 text-sand-700 sm:max-w-1/2 sm:text-[15px]"
         >
           {{ briefing.summary }}
         </p>
@@ -100,7 +100,7 @@ function iconClass(signal: BriefingSignal): string {
           <span
             v-for="chip in briefing.chips"
             :key="chip.label"
-            class="inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium backdrop-blur"
+            class="inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium"
             :class="chipClass(chip)"
           >
             {{ chip.label }}
@@ -148,15 +148,7 @@ function iconClass(signal: BriefingSignal): string {
     0 2px 8px rgba(28, 24, 16, 0.05);
 }
 
-.briefing-orbit {
-  border: 1px solid color-mix(in srgb, var(--color-sand-500) 24%, transparent);
-}
-
 .dark .briefing-hero-surface {
   box-shadow: none;
-}
-
-.dark .briefing-orbit {
-  border-color: color-mix(in srgb, var(--color-sand-500) 20%, transparent);
 }
 </style>

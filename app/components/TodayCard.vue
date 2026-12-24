@@ -16,9 +16,10 @@ function openOnPlan() {
 <template>
   <section
     aria-labelledby="today-heading"
-    class="flex flex-col gap-5 rounded-2xl border border-sand-200 bg-white p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6"
+    class="relative flex flex-col gap-5 overflow-hidden rounded-2xl border border-sand-200 bg-white p-5 pt-28 sm:min-h-60 sm:items-start sm:justify-between sm:p-6"
   >
-    <div class="min-w-0">
+    <TravelScene :kind="card.scene" />
+    <div class="relative min-w-0 sm:max-w-1/2">
       <h2 id="today-heading" class="font-display text-2xl text-sand-900 sm:text-3xl">
         Today in {{ card.title }}
       </h2>
@@ -41,7 +42,7 @@ function openOnPlan() {
       icon="lucide:calendar-days"
       :to="`/trips/${card.tripId}`"
       @click="openOnPlan"
-      class="w-full shrink-0 sm:w-auto"
+      class="relative w-full shrink-0 sm:w-auto"
     >
       Open today
     </AppButton>

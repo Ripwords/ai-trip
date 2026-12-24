@@ -1,3 +1,5 @@
+import { sceneForCountry, type SceneKind } from "./travel-scene"
+
 interface TodayStop {
   name: string
   suggestedTime: string | null
@@ -8,6 +10,7 @@ interface TodayStop {
 export interface TodayTrip {
   id: string
   destination: string
+  countryCode?: string | null
   startDate: string | null
   endDate: string | null
   status?: string | null
@@ -24,6 +27,7 @@ export interface TodayCard {
   note: "none-planned" | "all-done" | null
   /** Trips under way today that this card isn't about. */
   alsoNow: string[]
+  scene: SceneKind
 }
 
 function minutesOf(time: string | null): number | null {
@@ -80,6 +84,7 @@ export function todayCard(trips: TodayTrip[], today: string, nowMinutes: number)
       },
       note: next ? null : stops.length ? "all-done" : "none-planned",
       alsoNow: underWay.filter((t) => t.id !== trip.id).map((t) => t.id),
+      scene: sceneForCountry(trip.countryCode),
     }
   }
   return null

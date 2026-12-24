@@ -1,3 +1,4 @@
+import { sceneForCountry, type SceneKind } from "./travel-scene"
 import { flightRoute } from "./flight-facts"
 import { countryByAlpha2 } from "#shared/utils/countries"
 import { iataToCountry } from "./iata-to-country"
@@ -82,6 +83,7 @@ export interface PreTripBriefing {
   summary: string
   chips: BriefingChip[]
   signals: BriefingSignal[]
+  scene: SceneKind
 }
 
 export type TripJourneyKind = "outbound" | "homebound"
@@ -173,6 +175,7 @@ export function buildPreTripBriefing(input: {
     summary: buildSummary({ nextFlight, signals }),
     chips,
     signals,
+    scene: nextFlight && daysUntil <= 1 ? "sky" : sceneForCountry(trip.countryCode),
   }
 }
 

@@ -14,6 +14,7 @@ import {
   getTripJourneyKind,
 } from "../utils/dashboard-briefing"
 import { todayCard } from "../utils/today-card"
+import { sceneForCountry } from "../utils/travel-scene"
 import type { PassportFlight, PassportVisitedCountry } from "#shared/utils/passport-history"
 
 definePageMeta({ layout: "app", keepalive: true })
@@ -234,77 +235,79 @@ const briefing = computed(() =>
 
     <div
       v-else-if="nextFlight || nextTrip"
-      class="grid gap-3"
-      :class="nextFlight && nextTrip ? 'sm:grid-cols-2' : ''"
+      class="relative overflow-hidden rounded-[1.75rem] border border-sand-200 bg-white p-3 pt-28"
     >
-      <NuxtLink
-        v-if="nextFlight"
-        to="/flights"
-        class="flex items-center gap-3 rounded-2xl border border-sand-200 bg-white p-4 transition hover:border-sand-300 focus-ring"
-      >
-        <span
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terra-50 text-terra-700"
+      <TravelScene band :kind="nextTrip ? sceneForCountry(nextTrip.countryCode) : 'sky'" />
+      <div class="relative grid gap-3" :class="nextFlight && nextTrip ? 'sm:grid-cols-2' : ''">
+        <NuxtLink
+          v-if="nextFlight"
+          to="/flights"
+          class="flex items-center gap-3 rounded-2xl border border-sand-200 bg-white p-4 transition hover:border-sand-300 focus-ring"
         >
-          <Icon name="lucide:plane" class="h-5 w-5" aria-hidden="true" />
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="block text-sm text-sand-600">Next flight</span>
-          <span class="block font-display text-lg text-sand-900">{{
-            nextFlight.flightNumber
-          }}</span>
-          <span v-if="nextFlightRoute" class="block text-sm text-sand-600">{{
-            nextFlightRoute
-          }}</span>
-        </span>
-        <span class="shrink-0 text-right text-sm text-sand-600">
-          <NuxtTime
-            class="block"
-            :datetime="nextFlight.flightDate + 'T00:00:00Z'"
-            time-zone="UTC"
-            locale="en-US"
-            weekday="short"
-            month="short"
-            day="numeric"
-          />
-          <NuxtTime
-            v-if="nextFlight.departureTime"
-            class="block text-base font-medium text-sand-900"
-            :datetime="nextFlight.departureTime"
-            :time-zone="nextFlight.departureTimeZone ?? undefined"
-            locale="en-US"
-            hour="2-digit"
-            minute="2-digit"
-          />
-        </span>
-      </NuxtLink>
+          <span
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terra-50 text-terra-700"
+          >
+            <Icon name="lucide:plane" class="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm text-sand-600">Next flight</span>
+            <span class="block font-display text-lg text-sand-900">{{
+              nextFlight.flightNumber
+            }}</span>
+            <span v-if="nextFlightRoute" class="block text-sm text-sand-600">{{
+              nextFlightRoute
+            }}</span>
+          </span>
+          <span class="shrink-0 text-right text-sm text-sand-600">
+            <NuxtTime
+              class="block"
+              :datetime="nextFlight.flightDate + 'T00:00:00Z'"
+              time-zone="UTC"
+              locale="en-US"
+              weekday="short"
+              month="short"
+              day="numeric"
+            />
+            <NuxtTime
+              v-if="nextFlight.departureTime"
+              class="block text-base font-medium text-sand-900"
+              :datetime="nextFlight.departureTime"
+              :time-zone="nextFlight.departureTimeZone ?? undefined"
+              locale="en-US"
+              hour="2-digit"
+              minute="2-digit"
+            />
+          </span>
+        </NuxtLink>
 
-      <NuxtLink
-        v-if="nextTrip"
-        :to="`/trips/${nextTrip.id}`"
-        class="flex items-center gap-3 rounded-2xl border border-sand-200 bg-white p-4 transition hover:border-sand-300 focus-ring"
-      >
-        <span
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600"
+        <NuxtLink
+          v-if="nextTrip"
+          :to="`/trips/${nextTrip.id}`"
+          class="flex items-center gap-3 rounded-2xl border border-sand-200 bg-white p-4 transition hover:border-sand-300 focus-ring"
         >
-          <Icon name="lucide:map-pin" class="h-5 w-5" aria-hidden="true" />
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="block text-sm text-sand-600">{{ nextTripLabel }}</span>
-          <span class="block font-display text-lg text-sand-900">{{ nextTrip.destination }}</span>
-        </span>
-        <span class="shrink-0 text-right text-sm text-sand-600">
-          <NuxtTime
-            class="block"
-            :datetime="nextTrip.startDate + 'T00:00:00Z'"
-            time-zone="UTC"
-            locale="en-US"
-            weekday="short"
-            month="short"
-            day="numeric"
-          />
-          <span class="block text-base font-medium text-sand-900">{{ daysToNextTrip }}</span>
-        </span>
-      </NuxtLink>
+          <span
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600"
+          >
+            <Icon name="lucide:map-pin" class="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm text-sand-600">{{ nextTripLabel }}</span>
+            <span class="block font-display text-lg text-sand-900">{{ nextTrip.destination }}</span>
+          </span>
+          <span class="shrink-0 text-right text-sm text-sand-600">
+            <NuxtTime
+              class="block"
+              :datetime="nextTrip.startDate + 'T00:00:00Z'"
+              time-zone="UTC"
+              locale="en-US"
+              weekday="short"
+              month="short"
+              day="numeric"
+            />
+            <span class="block text-base font-medium text-sand-900">{{ daysToNextTrip }}</span>
+          </span>
+        </NuxtLink>
+      </div>
     </div>
 
     <NotificationPrompt v-if="briefing || nextTrip" />
@@ -346,8 +349,9 @@ const briefing = computed(() =>
 
       <div
         v-else-if="!trips.length"
-        class="mt-5 flex flex-col items-center rounded-2xl border border-sand-200 bg-white px-5 py-10 text-center"
+        class="relative mt-5 flex flex-col items-center overflow-hidden rounded-2xl border border-sand-200 bg-white px-5 pb-10 pt-36 text-center"
       >
+        <TravelScene band kind="rail" />
         <h3 class="font-display text-xl text-sand-900">Plan your first trip</h3>
         <p class="mt-2 max-w-sm text-sm text-sand-600">
           Choose where and when. Fill in the days yourself, or ask for ideas and keep the ones you

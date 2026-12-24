@@ -52,7 +52,12 @@ describe("todayCard", () => {
       next: { name: "Lunch", time: "13:00", address: "Lunch Road" },
       note: null,
       alsoNow: [],
+      scene: "rail",
     })
+  })
+
+  it("shows the scenery of the country the trip is in", () => {
+    assert.equal(todayCard([penang({}, { countryCode: "MV" })], D3, NOON)?.scene, "coast")
   })
 
   it("covers the first and the last day", () => {
