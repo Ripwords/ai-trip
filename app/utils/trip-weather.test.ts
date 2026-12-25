@@ -71,11 +71,11 @@ it("splits by date span even for sparse returns, without counting chunks as area
   assert.equal(weatherLocations([days[0]!, days[366]!]).requests.length, 2)
 })
 
-it("labels every day in words and separates rain frequency from forecast probability", () => {
+it("labels every day in words and rounds the usual chance of rain", () => {
   const temps = { date: "2027-01-01", tempMin: 18, tempMax: 24 }
   assert.equal(
     weatherText({ ...temps, kind: "typical", wetFraction: 1 / 3 }),
-    "Usually 18–24°C, rain about 1 day in 3",
+    "Usually 18–24°C, about 30% chance of rain",
   )
   assert.equal(
     weatherText({ ...temps, kind: "actual", weatherCode: 3 }),
@@ -91,12 +91,12 @@ it("labels every day in words and separates rain frequency from forecast probabi
   )
 })
 
-it("uses plain frequencies, Celsius and cold-weather wording", () => {
+it("uses rounded chances, Celsius and cold-weather wording", () => {
   const cold = { date: "2027-01-01", tempMin: -12, tempMax: -5 }
   const typical = (wetFraction: number) => weatherText({ ...cold, kind: "typical", wetFraction })
-  assert.equal(typical(0.34), "Usually -12 to -5°C, rain or snow about 1 day in 3")
-  assert.equal(typical(0.4), "Usually -12 to -5°C, rain or snow about 2 days in 5")
-  assert.equal(typical(0.67), "Usually -12 to -5°C, rain or snow about 2 days in 3")
+  assert.equal(typical(0.34), "Usually -12 to -5°C, about 30% chance of rain or snow")
+  assert.equal(typical(0.4), "Usually -12 to -5°C, about 40% chance of rain or snow")
+  assert.equal(typical(0.67), "Usually -12 to -5°C, about 70% chance of rain or snow")
   assert.equal(typical(0.97), "Usually -12 to -5°C, rain or snow almost every day")
   assert.equal(typical(0), "Usually -12 to -5°C, rarely rains or snows")
   assert.equal(

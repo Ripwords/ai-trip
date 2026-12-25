@@ -106,6 +106,12 @@ describe("the overview", () => {
     expect(overview).not.toContain("~last year")
   })
 
+  it("names the day's public holidays on phone and desktop", () => {
+    const page = readFileSync(new URL("./pages/trips/[id].vue", import.meta.url), "utf8")
+    expect(page.match(/<LazyTripOverview\n[\s\S]*?\/>/)?.[0]).toContain(':day-notes="dayNotes"')
+    expect(overview.match(/in holidaysByDay\.get\(day\.id\)/g)?.length).toBe(2)
+  })
+
   it("shows the day's weather and credits the source on phone and desktop", () => {
     expect(overview.match(/weatherByDate\.get\(day\.date\)/g)?.length).toBe(2)
     expect(overview.match(/Weather data by Open-Meteo/g)?.length).toBe(2)

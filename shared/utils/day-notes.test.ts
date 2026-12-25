@@ -1,5 +1,12 @@
 import { describe, expect, it } from "bun:test"
-import { dayNotesKey, dayNoteView, holidayText, periodText, type TripDayNote } from "./day-notes"
+import {
+  dayNotesKey,
+  dayNoteView,
+  holidayLines,
+  holidayText,
+  periodText,
+  type TripDayNote,
+} from "./day-notes"
 
 const note = (over: Partial<TripDayNote> = {}): TripDayNote => ({
   dayId: "d1",
@@ -30,6 +37,20 @@ const goldenWeek = {
 }
 const eid = { ...holiday, name: "Hari Raya Aidilfitri", place: "Malaysia", estimated: true }
 const HOURS = "Check opening hours before you go."
+
+describe("holidayLines", () => {
+  it("names each holiday once, with every place it is in", () => {
+    const abroad = { ...holiday, place: "Thailand" }
+    expect(holidayLines(note({ holidays: [holiday, abroad, eid] }))).toEqual([
+      "Public holiday: Constitution Day, Japan and Thailand",
+      "Expected around this day: Hari Raya Aidilfitri, Malaysia",
+    ])
+  })
+
+  it("leaves out busy periods and unknown countries", () => {
+    expect(holidayLines(note({ periods: [goldenWeek], unknown: ["Nepal"] }))).toEqual([])
+  })
+})
 
 describe("dayNoteView", () => {
   it("says a single holiday in one line, with nothing to open", () => {

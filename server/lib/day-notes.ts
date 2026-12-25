@@ -129,6 +129,18 @@ function toPlace(found: CountryRegion): Place {
   }
 }
 
+function wholeCountry(countryCode: string | null): Place | null {
+  const country = countryCode ? countryByAlpha2.get(countryCode) : undefined
+  return country
+    ? {
+        countryCode: country.alpha2,
+        countryName: country.name,
+        regionCode: null,
+        regionName: null,
+      }
+    : null
+}
+
 /** The last stay named on or before this day. One that isn't on the map still ends the one before it. */
 function stayOn(day: NotesDay, allDays: NotesDay[]): NotesDay | undefined {
   return allDays
@@ -220,15 +232,12 @@ export async function buildDayNotes(
     }),
   )
 
-  const country = trip.countryCode ? countryByAlpha2.get(trip.countryCode) : undefined
-  const home: Place | null = country
-    ? {
-        countryCode: country.alpha2,
-        countryName: country.name,
-        regionCode: null,
-        regionName: null,
-      }
-    : null
+  const home = wholeCountry(trip.countryCode)
+  // Older trips have no country saved. One that every place is in will do for a day without any.
+  const visited = new Set([...found.values()].map((p) => p.countryCode))
+  const emptyDayHome =
+    home ??
+    (visited.size === 1 && found.size === centres.length ? wholeCountry([...visited][0]!) : null)
   const locate = (p: Point): Place | null => {
     const centre = nearest(centres, p)
     const place = centre && found.get(centre)
@@ -247,7 +256,7 @@ export async function buildDayNotes(
       periods: [],
       unknown: [],
     }
-    for (const { place, activityIds } of placesOnDay(day, trip.days, home, locate)) {
+    for (const { place, activityIds } of placesOnDay(day, trip.days, emptyDayHome, locate)) {
       const { supported, holidays } = publicHolidaysOn(
         place.countryCode,
         place.regionCode,

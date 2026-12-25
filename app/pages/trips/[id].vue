@@ -2485,6 +2485,7 @@ watch(sheetWanted, (wanted) => {
           :summary="expenseSummary ?? null"
           :currency-code="trip.currencyCode ?? 'USD'"
           :airports="tripAirports"
+          :day-notes="dayNotes"
           :readonly="isViewer"
           @navigate-to-day="handleNavigateToDay"
           @refreshed="refresh"

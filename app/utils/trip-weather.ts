@@ -57,16 +57,11 @@ export function weatherLocations(sortedDays: WeatherDay[]) {
   return { requests, capped }
 }
 
-function frequency(fraction: number, cold: boolean) {
+function usualRain(fraction: number, cold: boolean) {
   const wet = cold ? "rain or snow" : "rain"
   if (fraction < 0.1) return cold ? "rarely rains or snows" : "rarely rains"
   if (fraction >= 0.9) return `${wet} almost every day`
-  // Prefer the simplest fraction within three percentage points of the sample.
-  for (let days = 2; days <= 10; days++) {
-    const count = Math.round(fraction * days)
-    if (Math.abs(count / days - fraction) <= 0.03 || days === 10)
-      return `${wet} about ${count} ${count === 1 ? "day" : "days"} in ${days}`
-  }
+  return `about ${Math.round(fraction * 10) * 10}% chance of ${wet}`
 }
 
 export function weatherText(weather: DayWeather) {
@@ -74,7 +69,7 @@ export function weatherText(weather: DayWeather) {
   const range =
     tempMin === tempMax ? `${tempMin}°C` : `${tempMin}${tempMin < 0 ? " to " : "–"}${tempMax}°C`
   const cold = tempMin <= 2
-  if (weather.kind === "typical") return `Usually ${range}, ${frequency(weather.wetFraction, cold)}`
+  if (weather.kind === "typical") return `Usually ${range}, ${usualRain(weather.wetFraction, cold)}`
   const label = weather.weatherCode == null ? null : getWeatherInfo(weather.weatherCode).label
   const conditions = label && label !== "Unknown" ? `, ${label.toLowerCase()}` : ""
   if (weather.kind === "actual") return `It was ${range}${conditions}`

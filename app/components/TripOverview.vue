@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MAX_WEATHER_AREAS, weatherLocations, weatherText } from "~/utils/trip-weather"
+import { holidayLines, type TripDayNote } from "#shared/utils/day-notes"
 import type { DayWeather } from "#shared/utils/weather"
 import { placeStyle } from "~/utils/place-colors"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
@@ -61,6 +62,7 @@ const props = defineProps<{
   summary: TripExpenseSummary | null
   currencyCode: string
   airports?: AirportMarker[]
+  dayNotes?: TripDayNote[]
   /** Viewers read; refreshing prices is editor-only on the server. */
   readonly?: boolean
 }>()
@@ -97,6 +99,10 @@ const { data: weatherData } = useAsyncData(
 
 const weatherByDate = computed(
   () => new Map(weatherData.value?.map((day) => [day.date, weatherText(day)])),
+)
+
+const holidaysByDay = computed(
+  () => new Map(props.dayNotes?.map((note) => [note.dayId, holidayLines(note)])),
 )
 
 // Accommodation grouping
@@ -386,6 +392,13 @@ function formatDayRange(dayNumbers: number[]): string {
                     Nothing planned
                   </div>
                   <div
+                    v-for="holiday in holidaysByDay.get(day.id)"
+                    :key="holiday"
+                    class="text-balance text-sm text-sand-700"
+                  >
+                    {{ holiday }}
+                  </div>
+                  <div
                     v-if="weatherByDate.has(day.date)"
                     class="text-balance text-sm text-sand-700"
                   >
@@ -545,6 +558,13 @@ function formatDayRange(dayNumbers: number[]): string {
               </div>
               <div v-else-if="!day.activities.length" class="text-sm text-sand-600">
                 Nothing planned
+              </div>
+              <div
+                v-for="holiday in holidaysByDay.get(day.id)"
+                :key="holiday"
+                class="text-balance text-sm text-sand-700"
+              >
+                {{ holiday }}
               </div>
               <div v-if="weatherByDate.has(day.date)" class="text-balance text-sm text-sand-700">
                 {{ weatherByDate.get(day.date) }}

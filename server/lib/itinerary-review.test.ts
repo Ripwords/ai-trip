@@ -871,7 +871,7 @@ describe("public holidays and busy periods", () => {
     ]
     const found = review(days, [note(3, { holidays: [holiday()] })])
     assert.equal(found.length, 1)
-    assert.equal(found[0]!.severity, "warning")
+    assert.equal(found[0]!.severity, "suggestion")
     assert.deepEqual(found[0]!.activityIds, ["a", "c"])
     assert.match(found[0]!.message, /Constitution Day, a public holiday in Japan/)
     assert.match(found[0]!.recommendation, /Check opening hours before you go/)
