@@ -62,10 +62,10 @@ const trip = (days: NotesDay[], countryCode: string | null = null): NotesTrip =>
 
 describe("buildDayNotes", () => {
   test("a day in two countries attaches each holiday to the stops in that country", async () => {
-    // 9 March 2027: Hari Raya in Malaysia, a normal day in Singapore.
+    // 10 March 2027: Hari Raya in Malaysia, a normal day in Singapore.
     const { lookup } = geocoder()
     const [note] = await buildDayNotes(
-      trip([day(1, "2027-03-09", { activities: [stop("a", SG), stop("b", JB)] })], "SG"),
+      trip([day(1, "2027-03-10", { activities: [stop("a", SG), stop("b", JB)] })], "SG"),
       lookup,
     )
     expect(note!.holidays).toEqual([
@@ -112,8 +112,8 @@ describe("buildDayNotes", () => {
     const b = stop("b", { lat: SG.lat + 0.03, lng: SG.lng })
     const first = geocoder()
     const second = geocoder()
-    await buildDayNotes(trip([day(1, "2027-03-09", { activities: [a, b] })]), first.lookup)
-    await buildDayNotes(trip([day(1, "2027-03-09", { activities: [b, a] })]), second.lookup)
+    await buildDayNotes(trip([day(1, "2027-03-10", { activities: [a, b] })]), first.lookup)
+    await buildDayNotes(trip([day(1, "2027-03-10", { activities: [b, a] })]), second.lookup)
     expect(second.calls).toEqual(first.calls)
   })
 
@@ -171,7 +171,7 @@ describe("dayNoteText", () => {
   test("states facts, marks estimates and never claims closure", async () => {
     const { lookup } = geocoder()
     const [note] = await buildDayNotes(
-      trip([day(1, "2027-03-09", { activities: [stop("b", JB)] })]),
+      trip([day(1, "2027-03-10", { activities: [stop("b", JB)] })]),
       lookup,
     )
     const text = dayNoteText(note!)

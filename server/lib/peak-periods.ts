@@ -1,4 +1,5 @@
-import { addDays, publicHolidaysInYear } from "./holidays"
+import { correctionsFor } from "./holiday-corrections"
+import { addDays, publicHolidaysInYear, uncorrectedHolidaysInYear } from "./holidays"
 
 /**
  * Well-known times of year when a country is unusually busy or quiet. A short,
@@ -27,7 +28,7 @@ interface PeakRule {
   effect: string
   estimated?: boolean
   /** Every range that starts in `year`. */
-  ranges: (year: number) => Range[]
+  ranges: (year: number, country: string) => Range[]
 }
 
 // ── Dates ────────────────────────────────────────────────────────────
@@ -52,17 +53,34 @@ const around =
 const lunarNewYear = (before: number, after: number) =>
   around("SG", /^chinese 01-0-01$/, before, after)
 
-// The Emirates list the first day of Ramadan and both Eids, which few countries do.
 const RAMADAN = /^1 Ramadan/
 const EID_AL_FITR = /^1 Shawwal/
 const EID_AL_ADHA = /^10 Dhu al-Hijjah/
 
-function ramadan(year: number): Range[] {
-  const eids = [year, year + 1].flatMap((y) => starts("AE", y, EID_AL_FITR))
-  return starts("AE", year, RAMADAN).flatMap((first): Range[] => {
-    const eid = eids.find((d) => d > first)
-    return eid ? [[first, addDays(eid, -1)]] : []
-  })
+/**
+ * A country's own first day of an Eid, because countries can be a day apart. Some
+ * have no holiday data, so they follow the Emirates' calendar.
+ */
+function eidStarts(country: string, year: number, rule: RegExp): string[] {
+  const own = starts(country, year, rule)
+  return own.length ? own : starts("AE", year, rule)
+}
+
+const eid =
+  (rule: RegExp) =>
+  (year: number, country: string): Range[] =>
+    eidStarts(country, year, rule).map((d) => [addDays(d, -1), addDays(d, 3)])
+
+function ramadan(year: number, country: string): Range[] {
+  const eids = [year, year + 1].flatMap((y) => eidStarts(country, y, EID_AL_FITR))
+  // Not a day off in the Emirates, but the library's entry for it has the date.
+  return uncorrectedHolidaysInYear("AE", null, year)
+    .filter((h) => RAMADAN.test(h.rule))
+    .flatMap((h): Range[] => {
+      const first = h.dates[0]!
+      const end = eids.find((d) => d > first)
+      return end ? [[first, addDays(end, -1)]] : []
+    })
 }
 
 // ── Countries ────────────────────────────────────────────────────────
@@ -205,7 +223,7 @@ const PEAK_RULES: readonly PeakRule[] = [
     countries: EID_COUNTRIES,
     effect: EID_EFFECT,
     estimated: true,
-    ranges: around("AE", EID_AL_FITR, 1, 3),
+    ranges: eid(EID_AL_FITR),
   },
   {
     id: "eid-al-fitr",
@@ -213,7 +231,7 @@ const PEAK_RULES: readonly PeakRule[] = [
     countries: MALAY,
     effect: EID_EFFECT,
     estimated: true,
-    ranges: around("AE", EID_AL_FITR, 1, 3),
+    ranges: eid(EID_AL_FITR),
   },
   {
     id: "eid-al-adha",
@@ -221,7 +239,7 @@ const PEAK_RULES: readonly PeakRule[] = [
     countries: EID_COUNTRIES,
     effect: EID_EFFECT,
     estimated: true,
-    ranges: around("AE", EID_AL_ADHA, 1, 3),
+    ranges: eid(EID_AL_ADHA),
   },
   {
     id: "christmas",
@@ -284,6 +302,16 @@ const PEAK_RULES: readonly PeakRule[] = [
   },
 ]
 
+/** A period's ranges, with the official days off where we have them. */
+function rangesIn(rule: PeakRule, country: string, year: number): Range[] {
+  const official = correctionsFor(country, null, year).flatMap((c) =>
+    c.period?.id === rule.id ? [c.period] : [],
+  )
+  return official.length
+    ? official.map(({ from, to }): Range => [from, to])
+    : rule.ranges(year, country)
+}
+
 /** The busy or quiet periods a day falls in, for one country. */
 export function peakPeriodsOn(countryCode: string, date: string): PeakPeriod[] {
   const year = Number(date.slice(0, 4))
@@ -291,7 +319,7 @@ export function peakPeriodsOn(countryCode: string, date: string): PeakPeriod[] {
   return PEAK_RULES.filter((r) => r.countries.includes(countryCode)).flatMap((rule) => {
     // The year before too: some periods run over New Year.
     const range = [year - 1, year]
-      .flatMap((y) => rule.ranges(y))
+      .flatMap((y) => rangesIn(rule, countryCode, y))
       .find(([from, to]) => from <= date && date <= to)
     if (!range) return []
     const { id, name, effect, estimated = false } = rule

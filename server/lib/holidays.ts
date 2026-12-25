@@ -1,4 +1,5 @@
 import Holidays, { type HolidaysTypes } from "date-holidays"
+import { correctionsFor, FROZEN_FEASTS } from "./holiday-corrections"
 
 /**
  * Public holidays by country and region, from the `date-holidays` data.
@@ -7,9 +8,11 @@ import Holidays, { type HolidaysTypes } from "date-holidays"
 
 export interface PublicHoliday {
   name: string
-  /** Set by the moon or announced late: the real day can differ by a day or so. */
+  /** Set by the moon: the real day can differ by a day or so. */
   estimated: boolean
   scope: "national" | "regional"
+  /** Local time, HH:MM, when only part of the day is a holiday. */
+  startsAt?: string
 }
 
 export interface HolidayLookup {
@@ -23,6 +26,7 @@ export interface DatedHoliday {
   name: string
   rule: string
   estimated: boolean
+  startsAt?: string
   dates: string[]
 }
 
@@ -39,18 +43,19 @@ const WORKING_DAY_RULES: Record<string, ReadonlySet<string>> = {
   MG: new Set(["03-08"]),
 }
 
+/**
+ * Feasts whose day is set by the moon, by rule or by name. Names are needed
+ * because the data also writes some of these as plain dates.
+ */
 const ISLAMIC_RULE = /Muharram|Safar|Rabi|Jumada|Rajab|Shaban|Ramadan|Shawwal|Dhu/i
-const MOVING_FEAST =
-  /poya|id-ul|milad|shiva|deepavali|divali|diwali|vesak|nyepi|holi phagwa|chaturthi|buddha|janmashtami|durga puja|guru gobind|maharana pratap|valmiki|basava|kanakadasa/i
+const MOON_FEAST =
+  /eid al|hari raya|laylat|mawlid|muhammad|islamic new year|arafat|hari hol of sultan iskandar|holi\b|diwali|deepavali|divali|thaipusam|nyepi|vesak|bucha|asalha|buddh|matariki|sagaalgan|tsagan|shagaa/i
+/** Worked out from the calendar itself, so the day is certain. */
+const COMPUTED_RULE = /^(substitutes )?(chinese|korean|vietnamese|bengali-revised) /
 
-/** The data lists these under one fixed date, which was only right for one year. */
-function isFrozenFeast(h: HolidaysTypes.Holiday): boolean {
-  return /^\d\d-\d\d$/.test(h.rule) && MOVING_FEAST.test(h.name)
-}
-
-function isEstimated(h: HolidaysTypes.Holiday): boolean {
-  if (ISLAMIC_RULE.test(h.rule)) return true
-  return MOVING_FEAST.test(h.name) && !/^(chinese|korean) /.test(h.rule)
+function isEstimated(name: string, rule: string): boolean {
+  if (COMPUTED_RULE.test(rule)) return false
+  return ISLAMIC_RULE.test(rule) || MOON_FEAST.test(name)
 }
 
 const EID_NAMES: Record<string, [fitr: string, adha: string]> = {
@@ -58,9 +63,37 @@ const EID_NAMES: Record<string, [fitr: string, adha: string]> = {
   BN: ["Hari Raya Aidilfitri", "Hari Raya Aidiladha"],
 }
 
+/** The data only has these in the local language. */
+const ENGLISH_NAMES: Record<string, Record<string, string>> = {
+  CH: {
+    Bundesfeiertag: "Swiss National Day",
+    "Fête nationale": "Swiss National Day",
+    "Giorno festivo federale": "Swiss National Day",
+    "Jeûne Genevois": "Geneva Fast",
+  },
+  ES: {
+    "Fiesta Nacional de España": "National Day of Spain",
+    "Día de la Constitución Española": "Constitution Day",
+    "Dia de Cataluña": "National Day of Catalonia",
+    "Día de Andalucía": "Andalusia Day",
+    "Día de la Comunidad de Madrid": "Community of Madrid Day",
+    "Día de la Comunitat Valenciana": "Valencian Community Day",
+    "Día de les Illes Balears": "Balearic Islands Day",
+    "San Esteban": "St Stephen’s Day",
+    "San Juan": "St John’s Day",
+    "Santiago Apóstol": "St James’s Day",
+  },
+  PT: {
+    "Implantação da República": "Republic Day",
+    "Restauração da Independência": "Restoration of Independence",
+  },
+}
+
 function tidyName(countryCode: string, name: string): string {
   const [fitr, adha] = EID_NAMES[countryCode] ?? ["Eid al-Fitr", "Eid al-Adha"]
-  return name
+  const [, base = name, suffix = ""] = /^(.*?)( \(substitute day\))?$/.exec(name) ?? []
+  const english = ENGLISH_NAMES[countryCode]?.[base] ?? base
+  return (english + suffix)
     .replace("End of Ramadan (Eid al-Fitr)", fitr)
     .replace("Feast of the Sacrifice (Eid al-Adha)", adha)
 }
@@ -71,6 +104,52 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+function toDated(countryCode: string, h: HolidaysTypes.Holiday): DatedHoliday {
+  // Sri Lanka's May Day shares its row with a full moon day that moves.
+  const name =
+    countryCode === "LK" && h.name.startsWith("Labour Day")
+      ? "Labour Day"
+      : tidyName(countryCode, h.name)
+  // `date` carries the local calendar day and time; `start` and `end` are UTC instants.
+  const first = h.date.slice(0, 10)
+  const time = h.date.slice(11, 16)
+  // Rounded, because a day when the clocks change is an hour short or long.
+  const days = Math.max(1, Math.round((h.end.getTime() - h.start.getTime()) / 86_400_000))
+  return {
+    name,
+    rule: h.rule,
+    estimated: isEstimated(name, h.rule),
+    ...(time && time !== "00:00" ? { startsAt: time } : {}),
+    dates: Array.from({ length: days }, (_, i) => addDays(first, i)),
+  }
+}
+
+function calendarFor(countryCode: string, regionCode: string | null): Holidays {
+  const options = { languages: ["en"] }
+  return regionCode
+    ? new Holidays(countryCode, regionCode, options)
+    : new Holidays(countryCode, options)
+}
+
+function read(countryCode: string, calendar: Holidays, year: number): DatedHoliday[] {
+  return calendar
+    .getHolidays(year, "en")
+    .filter((h) => h.type === "public" && !WORKING_DAY_RULES[countryCode]?.has(h.rule))
+    .map((h) => toDated(countryCode, h))
+}
+
+/** What the library says, before our corrections. Only for working out moon dates. */
+export function uncorrectedHolidaysInYear(
+  countryCode: string,
+  regionCode: string | null,
+  year: number,
+): DatedHoliday[] {
+  if (!holidaysSupported(countryCode)) return []
+  return read(countryCode, calendarFor(countryCode, regionCode), year)
+}
+
+/** Enough for every country of a few busy years. The oldest entry goes first. */
+const MAX_CACHED_YEARS = 500
 const yearCache = new Map<string, DatedHoliday[]>()
 
 /** Every public holiday that starts in `year`. */
@@ -84,27 +163,19 @@ export function publicHolidaysInYear(
   const cached = yearCache.get(key)
   if (cached) return cached
 
-  const options = { languages: ["en"] }
-  const calendar = regionCode
-    ? new Holidays(countryCode, regionCode, options)
-    : new Holidays(countryCode, options)
-  const holidays = calendar.getHolidays(year, "en").flatMap((h): DatedHoliday[] => {
-    if (h.type !== "public" || WORKING_DAY_RULES[countryCode]?.has(h.rule)) return []
-    // Sri Lanka's May Day shares its row with a full moon day that moves.
-    const labourDay = countryCode === "LK" && h.name.startsWith("Labour Day")
-    if (!labourDay && isFrozenFeast(h)) return []
-    // `date` carries the local calendar day; `start` and `end` are UTC instants.
-    const first = h.date.slice(0, 10)
-    const days = Math.max(1, Math.floor((h.end.getTime() - h.start.getTime()) / 86_400_000))
-    return [
-      {
-        name: labourDay ? "Labour Day" : tidyName(countryCode, h.name),
-        rule: h.rule,
-        estimated: !labourDay && isEstimated(h),
-        dates: Array.from({ length: days }, (_, i) => addDays(first, i)),
-      },
-    ]
-  })
+  const corrections = correctionsFor(countryCode, regionCode, year)
+  const removed = new Set(corrections.flatMap((c) => c.remove ?? []))
+  const calendar = calendarFor(countryCode, regionCode)
+  for (const [rule, name] of corrections.flatMap((c) => c.add ?? [])) {
+    calendar.setHoliday(rule, { name: { en: name }, type: "public" })
+  }
+  const holidays = read(countryCode, calendar, year)
+    .filter((h) => !removed.has(h.rule) && !FROZEN_FEASTS[countryCode]?.has(h.rule))
+    .map((h) => {
+      const days = corrections.find((c) => c.shift?.rules.includes(h.rule))?.shift?.days
+      return days ? { ...h, dates: h.dates.map((d) => addDays(d, days)) } : h
+    })
+  if (yearCache.size >= MAX_CACHED_YEARS) yearCache.delete([...yearCache.keys()][0]!)
   yearCache.set(key, holidays)
   return holidays
 }
@@ -112,8 +183,15 @@ export function publicHolidaysInYear(
 function on(countryCode: string, regionCode: string | null, date: string): DatedHoliday[] {
   const year = Number(date.slice(0, 4))
   // The year before too: a holiday of several days can run over New Year.
-  return [year - 1, year].flatMap((y) =>
+  const holidays = [year - 1, year].flatMap((y) =>
     publicHolidaysInYear(countryCode, regionCode, y).filter((h) => h.dates.includes(date)),
+  )
+  // Vietnam lists New Year's Day on its own and again inside the five days off.
+  const tet = countryCode === "VN" && holidays.some((h) => h.name.endsWith("New Year Holidays"))
+  return holidays.filter(
+    (h, i) =>
+      holidays.findIndex((o) => o.name === h.name) === i &&
+      !(tet && h.name === "Vietnamese New Year"),
   )
 }
 
@@ -127,16 +205,16 @@ export function publicHolidaysOn(
 
   const national = on(countryCode, null, date)
   const region = regionCode && regionCode in states(countryCode) ? regionCode : null
-  const nationalNames = new Set(national.map((h) => h.name))
-  const local = region ? on(countryCode, region, date) : national
-  const holidays = local
-    // Vietnam lists "Vietnamese New Year" inside "Vietnamese New Year Holidays".
-    .filter(
-      ({ name }, i) => !local.some((o, j) => o.name.includes(name) && (o.name !== name || j < i)),
-    )
-    .map(({ name, estimated }): PublicHoliday => {
-      return { name, estimated, scope: nationalNames.has(name) ? "national" : "regional" }
-    })
+  // By rule: a region may have its own name for a holiday the whole country has.
+  const nationalRules = new Set(national.map((h) => h.rule))
+  const holidays = (region ? on(countryCode, region, date) : national).map(
+    ({ name, estimated, rule, startsAt }): PublicHoliday => ({
+      name,
+      estimated,
+      scope: nationalRules.has(rule) ? "national" : "regional",
+      ...(startsAt ? { startsAt } : {}),
+    }),
+  )
   return { supported: true, holidays }
 }
 
