@@ -547,28 +547,6 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
-// Holidays depend on where each day is, so only a change of place or date asks again.
-const dayPlaces = computed(() =>
-  JSON.stringify([
-    trip.value?.countryCode,
-    sortedDays.value.map((d) => [
-      d.id,
-      d.date,
-      d.accommodationLat,
-      d.accommodationLng,
-      ...d.activities.map((a) => [a.id, a.lat, a.lng]),
-    ]),
-  ]),
-)
-const { data: dayNotes, refresh: refreshDayNotes } = useLazyFetch(
-  `/api/trips/${tripId}/day-notes`,
-  { server: false },
-)
-watch([dayPlaces, () => sortedDays.value.length > 0], (_now, [, wasLoaded]) => {
-  if (wasLoaded) void refreshDayNotes()
-})
-const activeDayNote = computed(() => dayNotes.value?.find((n) => n.dayId === activeDayId.value))
-
 // The check follows the plan, so a problem shows on its stop without being asked for.
 const tripReview = useTripReview(tripId, () => JSON.stringify(sortedDays.value))
 const {
@@ -584,6 +562,14 @@ onMounted(() => {
 const reviewFindings = computed(() =>
   tripReview.findings.value.filter((f) => !f.activityIds?.some((id) => heldIds.value.has(id))),
 )
+
+const { data: dayNotes, refresh: refreshDayNotes } = useLazyFetch(
+  `/api/trips/${tripId}/day-notes`,
+  { server: false },
+)
+// Moving a day or a stop can change the country, and by the time a check is back the change is saved.
+watch(tripReview.findings, () => void refreshDayNotes())
+const activeDayNote = computed(() => dayNotes.value?.find((n) => n.dayId === activeDayId.value))
 
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === activeDayId.value) ?? null)
 

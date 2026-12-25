@@ -33,6 +33,14 @@ describe("dayNoteLines", () => {
     ])
   })
 
+  it("asks to check once when two places have a holiday", () => {
+    const other = { ...holiday, name: "Labour Day", place: "Thailand" }
+    expect(dayNoteLines(note({ holidays: [holiday, other] }))).toEqual([
+      "Constitution Day, a public holiday in Japan.",
+      "Labour Day, a public holiday in Thailand. Check opening hours before you go.",
+    ])
+  })
+
   it("adds what a busy period means", () => {
     const period = {
       id: "golden-week",

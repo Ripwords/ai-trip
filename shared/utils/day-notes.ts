@@ -52,7 +52,10 @@ export function periodText(p: DayPeriod): string {
 /** What the day view says about a day, one line per thing. */
 export function dayNoteLines(note: TripDayNote): string[] {
   return [
-    ...note.holidays.map((h) => `${holidayText(h)}. Check opening hours before you go.`),
+    ...note.holidays.map((h, i) => {
+      const last = i === note.holidays.length - 1
+      return `${holidayText(h)}.${last ? " Check opening hours before you go." : ""}`
+    }),
     ...note.periods.map((p) => `${periodText(p)}. ${p.effect}`),
     ...(note.unknown.length
       ? [`We don't have public holiday dates for ${note.unknown.join(" and ")}.`]
