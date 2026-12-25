@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { keep, refused } from "./saved"
+import { keep, oldestAssets, refused } from "./saved"
 
 const site = "https://trip.example"
 
@@ -36,14 +36,15 @@ describe("saving a copy", () => {
         },
       }),
     )
-    await assert.rejects(keep(cache, new Request(`${site}/api/trips/1`), dropped, 5))
+    await assert.rejects(keep(cache, new Request(`${site}/api/trips/1`), dropped))
     assert.equal(cache.entries.get(`${site}/api/trips/1`), "old")
   })
 
   it("moves a refreshed copy to the end and drops the oldest over the limit", async () => {
-    const cache = cacheWith("/a", "/b", "/c")
-    await keep(cache, new Request(`${site}/a`), new Response("new"), 2)
-    assert.deepEqual(paths(cache), ["/c", "/a"])
+    const rest = Array.from({ length: 399 }, (_, i) => "/asset-" + i)
+    const cache = cacheWith("/a", "/b", ...rest)
+    await keep(cache, new Request(`${site}/a`), new Response("new"), oldestAssets)
+    assert.deepEqual(paths(cache), [...rest, "/a"])
     assert.equal(cache.entries.get(`${site}/a`), "new")
   })
 })
@@ -70,5 +71,40 @@ describe("a refused request", () => {
     await refused(cache, new Request(`${site}/api/trips/1/expenses?page=2`))
     assert.equal(cache.entries.size, everything.length - 1)
     assert.ok(cache.entries.has(`${site}/trips/1`))
+  })
+})
+
+describe("space for saved trips", () => {
+  it("keeps the essentials of 50 trips through a flood of stops and tab URLs", async () => {
+    const essentials = ["/__plantrip-write", "/dashboard", "/api/trips", "/flights", "/api/flights"]
+    for (let id = 1; id <= 50; id++) {
+      essentials.push(`/trips/${id}`)
+      for (const part of [
+        "",
+        "/checklists",
+        "/reservations",
+        "/flights",
+        "/logs?page=1&limit=5",
+        "/expenses?category&payerId&from&to&sort=createdAt&order=desc&limit=50",
+        "/expenses/summary?today=2026-12-25",
+      ])
+        essentials.push(`/api/trips/${id}${part}`)
+    }
+    const cache = cacheWith(...essentials)
+    for (let stop = 1; stop <= 200; stop++) {
+      for (const part of ["comments", "votes"])
+        cache.entries.set(site + `/api/trips/2/activities/${stop}/${part}`, "old")
+      cache.entries.set(site + `/trips/2?tab=map&day=${stop}`, "old")
+    }
+    await keep(cache, new Request(site + "/api/trips/2/activities/201/votes"), new Response("[]"))
+    for (const path of essentials) assert.ok(cache.entries.has(site + path), path)
+    assert.ok(cache.entries.size <= essentials.length + 125)
+  })
+
+  it("bounds even the number of distinct trips", async () => {
+    const cache = cacheWith(...Array.from({ length: 500 }, (_, i) => "/trips/" + i))
+    await keep(cache, new Request(site + "/trips/500"), new Response("new"))
+    assert.ok(cache.entries.size <= 100)
+    assert.ok(cache.entries.has(site + "/trips/500"))
   })
 })

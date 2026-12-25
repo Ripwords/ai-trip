@@ -3,10 +3,13 @@ import type { PushPayload } from "../shared/utils/notifications"
 /**
  * asset       hashed file, so the saved copy is always right
  * saved-*     from the network, with the last copy kept for when there is none
+ * write       bypass saved copies until the change finishes
+ * stream      a change we only note. Answering it would hide Cancel from the server, which
+ *             then finishes the turn and charges for it
  * page        from the network, with an offline page when there is none
  * none        not ours to answer
  */
-export type Rule = "asset" | "saved-page" | "saved-data" | "page" | "none"
+export type Rule = "asset" | "write" | "stream" | "saved-page" | "saved-data" | "page" | "none"
 
 const ASSET = /^\/(_nuxt|_fonts|api\/_nuxt_icon)\//
 const SAVED_PAGE = /^\/(dashboard|flights|trips\/[^/]+)\/?$/
@@ -14,7 +17,20 @@ const SAVED_DATA = /^\/api\/(trips|flights|visa)(\/|$)/
 
 export function ruleFor(request: Pick<Request, "method" | "mode" | "url">, origin: string): Rule {
   const url = new URL(request.url)
-  if (request.method !== "GET" || url.origin !== origin) return "none"
+  if (url.origin !== origin) return "none"
+  if (request.method !== "GET") {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return "none"
+    const path = url.pathname.replace(/\/$/, "")
+    // Automatic reviews and import previews are reads sent as POST.
+    if (/^\/api\/trips\/[^/]+\/review$/.test(path) || path === "/api/flights/import/preview")
+      return "none"
+    if (/^\/api\/trips\/[^/]+\/discuss$/.test(path)) return "stream"
+    return /^\/api\/(trips|flights|visited-countries|invites|shared\/[^/]+\/copy|mcp)(\/|$)/.test(
+      path,
+    )
+      ? "write"
+      : "none"
+  }
   if (request.mode === "navigate") {
     if (url.pathname.startsWith("/api/")) return "none"
     return SAVED_PAGE.test(url.pathname) ? "saved-page" : "page"

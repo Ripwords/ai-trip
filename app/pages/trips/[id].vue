@@ -1135,6 +1135,9 @@ async function handleAiSubmit(text: string) {
     ]
   } finally {
     aiChatLoading.value = false
+    // The worker sees a chat turn start but not end, and the turn can change the trip.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    navigator.serviceWorker?.controller?.postMessage({ type: "wrote" })
     await refreshAiUsage()
   }
 }
@@ -2222,9 +2225,39 @@ async function loadPanels() {
   await loadTripPanels()
   panelsLoaded.value = true
 }
+const tabsReady = ref(false)
 onNuxtReady(async () => {
   await loadPanels()
   await loadTripTabs()
+  tabsReady.value = true
+})
+const offline = useOffline()
+function saveTrip(worker: ServiceWorker | null, afterWrite = false) {
+  if (offline.value || !canWarmTrip(navigator)) return
+  // A service worker has no targetOrigin argument.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  worker?.postMessage({ type: "save-trip", id: tripId, today: todayCalendarDate(), afterWrite })
+}
+watch(
+  () => tabsReady.value && !!trip.value,
+  async () => {
+    if (import.meta.dev || !("serviceWorker" in navigator) || !canWarmTrip(navigator)) return
+    saveTrip((await navigator.serviceWorker.ready).active)
+  },
+  { once: true },
+)
+
+// A refetch updates the data but not the HTML used by an offline reload.
+function saveChanges() {
+  if (!import.meta.dev && trip.value) saveTrip(navigator.serviceWorker?.controller, true)
+}
+function onVisibilityChange() {
+  if (document.hidden) saveChanges()
+}
+onMounted(() => document.addEventListener("visibilitychange", onVisibilityChange))
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", onVisibilityChange)
+  saveChanges()
 })
 const sheetWanted = () =>
   showSettingsSheet.value ||

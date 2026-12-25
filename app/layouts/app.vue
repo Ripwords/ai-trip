@@ -26,6 +26,7 @@ onMounted(() =>
     () => session.value?.user.id,
     async (id) => {
       if (!id) return
+      void requestPersistence(isInstalledApp(), navigator.storage, localStorage)
       const last = localStorage.getItem(SAVED_FOR)
       if (last === id) return
       if (last) await window.caches?.delete(SAVED_CACHE)
@@ -43,6 +44,8 @@ async function logout() {
   } catch {
     // Sign-out may fail if session already expired — redirect anyway
   }
+  // A read may have started while the sign-out request was in flight.
+  await window.caches?.delete(SAVED_CACHE).catch(() => {})
   await navigateTo("/?logout=1", { external: true })
 }
 
