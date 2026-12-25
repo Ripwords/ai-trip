@@ -111,15 +111,20 @@ export interface DayNoteView {
   rest: string[]
 }
 
-/** What the day view says about a day: one line, and the rest for whoever opens it. */
-export function dayNoteView(note: TripDayNote): DayNoteView {
-  const holidays = byPlaces(note.holidays, (h) => [h.name, h.estimated, h.startsAt].join("|")).map(
+/** Each public holiday on a day in one line. */
+export function holidayLines(note: TripDayNote): string[] {
+  return byPlaces(note.holidays, (h) => [h.name, h.estimated, h.startsAt].join("|")).map(
     ({ item: h, places }) => {
       const from = h.startsAt ? ` from ${formatTime12h(h.startsAt)}` : ""
       const label = h.estimated ? `Expected around this day${from}` : `Public holiday${from}`
       return `${label}: ${h.name}, ${places}`
     },
   )
+}
+
+/** What the day view says about a day: one line, and the rest for whoever opens it. */
+export function dayNoteView(note: TripDayNote): DayNoteView {
+  const holidays = holidayLines(note)
   const periods = byPlaces(note.periods, (p) =>
     [p.name, p.effect, p.estimated, p.from, p.to].join("|"),
   ).map(({ item: p, places }) => ({

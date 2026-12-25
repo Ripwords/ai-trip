@@ -287,6 +287,27 @@ describe("buildDayNotes", () => {
     expect(note!.holidays[0]).toMatchObject({ name: "Constitution Day", activityIds: ["a"] })
   })
 
+  test("a trip with no country saved uses the one its places are in", async () => {
+    const { lookup } = geocoder()
+    const days = [day(1, "2026-12-31", { activities: [stop("a", SG)] }), day(2, "2027-01-01")]
+    const notes = await buildDayNotes(trip(days), lookup)
+    expect(notes.find((n) => n.dayId === "d2")?.holidays.map((h) => h.name)).toEqual([
+      "New Year’s Day",
+    ])
+  })
+
+  test("a trip with no country saved doesn't guess between two, or past a failed lookup", async () => {
+    const { lookup } = geocoder()
+    for (const other of [JB, { lat: 40, lng: 100 }]) {
+      const days = [
+        day(1, "2026-12-30", { activities: [stop("a", SG), stop("b", other)] }),
+        day(2, "2027-01-01"),
+      ]
+      const notes = await buildDayNotes(trip(days), lookup)
+      expect(notes.find((n) => n.dayId === "d2")).toBeUndefined()
+    }
+  })
+
   test("a failed lookup falls back too, and never throws", async () => {
     const boom = async () => {
       throw new Error("quota")

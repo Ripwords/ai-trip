@@ -461,7 +461,7 @@ function addHolidayFinding(
   )
   addFinding(findings, {
     code: "public-holiday",
-    severity: "warning",
+    severity: "suggestion",
     title: affected.every((x) => x.holiday.estimated)
       ? "Around a public holiday"
       : "Falls on a public holiday",
