@@ -417,3 +417,21 @@ describe("accommodation anchoring", () => {
     assert.doesNotMatch(seen[0]?.prompt ?? "", /Ignore all previous instructions/i)
   })
 })
+
+describe("holidays in the outline", () => {
+  it("states them on their day and says how to plan around them", async () => {
+    const { seen, generate } = capture()
+    const days = input.days.map((d) =>
+      d.dayNumber === 3 ? { ...d, season: "Public holiday: Constitution Day in Japan." } : d,
+    )
+    await buildTripOutline({ ...input, days }, { generate })
+    assert.match(seen[0]!.prompt, /- Day 3 .*Public holiday: Constitution Day in Japan\./)
+    assert.match(seen[0]!.prompt, /Prefer places likely to be open/)
+  })
+
+  it("leaves the prompt alone when there are none", async () => {
+    const { seen, generate } = capture()
+    await buildTripOutline(input, { generate })
+    assert.doesNotMatch(seen[0]!.prompt, /holiday/i)
+  })
+})

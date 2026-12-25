@@ -6,6 +6,8 @@ import {
   getDayOfWeek,
   type FlightPromptInput,
 } from "./ai"
+import { dayNoteTexts, HOLIDAY_GUIDANCE } from "./day-notes"
+import type { TripDayNote } from "#shared/utils/day-notes"
 import type { ItineraryReviewFinding } from "./itinerary-review"
 import { escapeCtx, sanitizePromptInput } from "../utils/sanitize"
 import { buildMustRespectCtx } from "./must-respect"
@@ -48,6 +50,7 @@ const MAX_CONTEXT_ACTIVITY_LINES = 300
 export interface DiscussContextExtras {
   tripNotes?: string | null
   savedIdeas?: { name: string; type: string; description: string | null }[]
+  dayNotes?: TripDayNote[]
 }
 
 /** Actual money, so the agent can plan against what is left rather than a vibe. */
@@ -207,6 +210,7 @@ export function buildTripContext(
   // here is what makes the discuss ROUTE CHECK's start anchor visible on days
   // that don't set their own accommodation (multi-night stays, transfer days).
   let carriedAccommodation: string | null = null
+  const seasons = dayNoteTexts(extras?.dayNotes ?? [])
   for (const d of sortedDays) {
     if (trimmed) break
     const isOpen = d.id === focusDayId
@@ -223,6 +227,8 @@ export function buildTripContext(
     lines.push(
       `--- Day ${d.dayNumber} (${d.date}, ${weekday}) [day:${d.id}]${startsFrom}${d.accommodationName ? ` · staying at ${escapeCtx(d.accommodationName)}` : ""}${noStay}${open} ---`,
     )
+    const season = seasons.get(d.id)
+    if (season) lines.push(`  ${season}`)
     const note = dayNoteLine(d.notes)
     if (note) lines.push(note)
     if (d.accommodationName) carriedAccommodation = d.accommodationName
@@ -254,6 +260,8 @@ export function buildTripContext(
   if (trimmed) {
     lines.push("  (…additional days trimmed)")
   }
+
+  if (extras?.dayNotes?.length) lines.push(HOLIDAY_GUIDANCE)
 
   // Flights shape what fits on arrival/departure days — same context and hard
   // rules the generation handlers get (see buildFlightsCtx).

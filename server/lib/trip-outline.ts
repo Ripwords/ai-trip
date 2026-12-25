@@ -10,6 +10,7 @@ import {
   getDayOfWeek,
   type FlightPromptInput,
 } from "./ai"
+import { HOLIDAY_GUIDANCE } from "./day-notes"
 import type { ResolvedPartySize } from "./party-size"
 import { getModel, AI_PROVIDER_OPTIONS } from "./ai-config"
 import { withOneRetry } from "./retry"
@@ -34,6 +35,8 @@ export interface TripOutlineInput {
     existingActivityNames: string[]
     /** Where the traveler sleeps that night — the day's strongest geographic anchor. */
     accommodationName?: string | null
+    /** Public holidays and busy periods, from dayNoteText. */
+    season?: string
   }[]
   /**
    * Uses the canonical FlightPromptInput so the outline gets the same
@@ -121,9 +124,10 @@ function buildDaysCtx(days: TripOutlineInput["days"]): string {
       const stay = d.accommodationName ? sanitizePromptInput(d.accommodationName) : null
       const staySuffix = stay ? `, staying at ${stay.slice(0, MAX_ACTIVITY_NAME_LENGTH)}` : ""
       const head = `Day ${d.dayNumber} (${d.date}, ${getDayOfWeek(d.date)}${staySuffix})`
-      if (d.isEmpty) return `- ${head}: EMPTY — plan this one.`
+      const season = d.season ? ` ${d.season}` : ""
+      if (d.isEmpty) return `- ${head}: EMPTY — plan this one.${season}`
       const names = sanitizeActivityNames(d.existingActivityNames).join(", ")
-      return `- ${head}: ALREADY PLANNED — do not plan it${names ? `. Existing: ${names}` : ""}.`
+      return `- ${head}: ALREADY PLANNED — do not plan it${names ? `. Existing: ${names}` : ""}.${season}`
     })
     .join("\n")
 }
@@ -143,7 +147,7 @@ function buildPrompt(input: TripOutlineInput): string {
   return `Plan the shape of a trip to ${safeDestination} from ${input.startDate} to ${input.endDate}.
 
 DAYS:
-${buildDaysCtx(input.days)}
+${buildDaysCtx(input.days)}${input.days.some((d) => d.season) ? `\n${HOLIDAY_GUIDANCE} Say so in that day's guidance.` : ""}
 ${buildFlightsCtx(input.flights)}
 ${formatPreferences(input.preferences, input.party)}${buildTripNotesCtx(input.tripNotes)}${buildSavedIdeasCtx(input.savedIdeas)}
 

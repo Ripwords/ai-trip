@@ -1,5 +1,6 @@
 import "zod/compile"
 import { z } from "zod"
+import { loadDayNotes } from "../../../lib/day-notes"
 import { reviewItinerary, type ReviewableFlight } from "../../../lib/itinerary-review"
 import { reviewItineraryWithJudgment } from "../../../lib/itinerary-review-ai"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
@@ -24,6 +25,8 @@ const reviewRequestSchema = z
     message: "dayId is required when scope is day",
     path: ["dayId"],
   })
+
+const FREE_CHECK_WAIT_MS = 800
 
 export default defineEventHandler(async (event) => {
   const session = await requireAuth(event)
@@ -52,7 +55,10 @@ export default defineEventHandler(async (event) => {
     console.error("[review.post] Flight context unavailable, proceeding without:", e)
   }
 
-  const reviewable = { ...trip, flights }
+  // The free check runs on every change, so a slow place lookup must not hold it up.
+  // Its notes turn up on the next check.
+  const dayNotes = await loadDayNotes(trip, body.judgment ? {} : { maxWaitMs: FREE_CHECK_WAIT_MS })
+  const reviewable = { ...trip, flights, dayNotes }
 
   if (!body.judgment) {
     try {

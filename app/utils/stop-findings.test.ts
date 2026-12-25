@@ -163,6 +163,15 @@ describe("fixRequest", () => {
   })
 })
 
+describe("a public holiday", () => {
+  it("is said once on the day, so it never covers a stop's own problem", () => {
+    const holiday = finding({ code: "public-holiday", severity: "warning", activityIds: ["s1"] })
+    const late = finding({ code: "late-ending", severity: "warning", activityIds: ["s1"] })
+    expect(findingForStop([holiday], "s1", new Set())).toBeNull()
+    expect(findingForStop([holiday, late], "s1", new Set())?.code).toBe("late-ending")
+  })
+})
+
 describe("stopLine", () => {
   it("is short enough for the stop and talks about that stop", () => {
     expect(stopLine(finding(), "2027-01-11")).toBe("Closed on Mondays")

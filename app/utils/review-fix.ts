@@ -13,7 +13,7 @@ export function reviewFix(
 ): ReviewFix | null {
   const { code, dayId } = finding
   const goToDay: ReviewFix | null = dayId ? { kind: "go-to-day", label: "Go to day", dayId } : null
-  if (!canEdit) return goToDay
+  if (!canEdit || code === "public-holiday" || code === "busy-period") return goToDay
 
   if (dayId) {
     if (code === "missing-start-point" || code === "missing-accommodation-coordinates") {

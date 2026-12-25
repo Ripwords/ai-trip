@@ -1,6 +1,6 @@
 import { hasNeed, mergeMustRespect } from "#shared/utils/must-respect"
 import { proposalRowKeys } from "#shared/utils/proposal-rows"
-import { formatTime12h } from "../composables/useTimeFormat"
+import { formatTime12h } from "#shared/utils/time-format"
 import type { Proposal } from "../types/proposal"
 import { formatDuration } from "./flight-facts"
 

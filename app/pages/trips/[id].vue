@@ -7,6 +7,7 @@ import type { RemovalImpact } from "~/utils/proposal-card"
 import type { ReviewFinding } from "~/types/review"
 import type { ChatMessage } from "~/components/AiDock.vue"
 import { countryByAlpha2 } from "#shared/utils/countries"
+import { dayNotesKey } from "#shared/utils/day-notes"
 import { parseSseFrames } from "../../utils/sse-parse"
 import { flightJourneys, flightsOnDay } from "../../utils/flight-journeys"
 import {
@@ -548,7 +549,9 @@ const sortedDays = computed(() => {
 })
 
 // The check follows the plan, so a problem shows on its stop without being asked for.
-const tripReview = useTripReview(tripId, () => JSON.stringify(sortedDays.value))
+const tripReview = useTripReview(tripId, () =>
+  JSON.stringify([trip.value?.countryCode, sortedDays.value]),
+)
 const {
   hidden: hiddenFindings,
   load: loadHiddenFindings,
@@ -562,6 +565,14 @@ onMounted(() => {
 const reviewFindings = computed(() =>
   tripReview.findings.value.filter((f) => !f.activityIds?.some((id) => heldIds.value.has(id))),
 )
+
+const { data: dayNotes, refresh: refreshDayNotes } = useLazyFetch(
+  `/api/trips/${tripId}/day-notes`,
+  { server: false },
+)
+// The loaded trip, not the visible one: a stop held for Undo is still on the server.
+useRefreshOnChange(() => loadedTrip.value && dayNotesKey(loadedTrip.value), refreshDayNotes)
+const activeDayNote = computed(() => dayNotes.value?.find((n) => n.dayId === activeDayId.value))
 
 const activeDay = computed(() => sortedDays.value.find((d) => d.id === activeDayId.value) ?? null)
 
@@ -2504,6 +2515,14 @@ watch(sheetWanted, (wanted) => {
             :readonly="isViewer"
             :directions-url="activeDayMapsUrl"
             @update:mode="handleTransportModeChange"
+          />
+
+          <!-- Keyed by day, so an open note closes when the day changes. -->
+          <DayHolidayNote
+            v-if="activeDayNote"
+            :key="activeDayNote.dayId"
+            :note="activeDayNote"
+            class="mt-3"
           />
 
           <div class="mt-5 lg:mt-3 lg:flex lg:gap-6">

@@ -36,7 +36,8 @@ function heading(dayId: string, dayNumber: number): string {
     <section class="rounded-2xl border border-sand-200 bg-white p-5 sm:p-6">
       <h2 class="text-base font-semibold text-sand-900">Review</h2>
       <p class="mt-1 text-sm text-sand-600">
-        Times, travel, opening hours and meals. Checked again whenever your plan changes.
+        Times, travel, opening hours, public holidays and meals. Checked again whenever your plan
+        changes.
       </p>
 
       <div

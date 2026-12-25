@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { formatItineraryReviewMessage, reviewItinerary } from "./itinerary-review"
 import type { ItineraryReviewFinding } from "./itinerary-review"
+import type { TripDayNote } from "#shared/utils/day-notes"
 
 const baseDay = {
   id: "day-1",
@@ -800,5 +801,159 @@ describe("activities out of time order", () => {
     }
     const res = reviewItinerary(trip, { scope: "day", dayId: "ord" })
     assert.ok(!res.findings.warning.some((x) => x.code === "activities-out-of-order"))
+  })
+})
+
+describe("public holidays and busy periods", () => {
+  const place = (id: string, type: string, openingHours: string[] | null = null) => ({
+    id,
+    name: `Place ${id}`,
+    type,
+    lat: 35.68,
+    lng: 139.76,
+    suggestedTime: "10:00",
+    estimatedDurationMinutes: 60,
+    sortOrder: 0,
+    openingHours,
+  })
+  type Place = Omit<ReturnType<typeof place>, "suggestedTime"> & { suggestedTime: string | null }
+  const day = (n: number, activities: Place[]) => ({
+    ...baseDay,
+    id: `d${n}`,
+    dayNumber: n,
+    date: `2027-05-0${n}`,
+    activities,
+  })
+  const goldenWeek = {
+    id: "golden-week",
+    name: "Golden Week",
+    effect: "Trains and hotels fill up early.",
+    estimated: false,
+    from: "2027-04-29",
+    to: "2027-05-05",
+    place: "Japan",
+  }
+  const note = (n: number, over: Partial<TripDayNote> = {}): TripDayNote => ({
+    dayId: `d${n}`,
+    dayNumber: n,
+    date: `2027-05-0${n}`,
+    holidays: [],
+    periods: [],
+    unknown: [],
+    ...over,
+  })
+  const holiday = (over: Partial<TripDayNote["holidays"][number]> = {}) => ({
+    name: "Constitution Day",
+    estimated: false,
+    scope: "national" as const,
+    place: "Japan",
+    activityIds: ["a", "b", "c"],
+    ...over,
+  })
+  const review = (
+    days: ReturnType<typeof day>[],
+    dayNotes?: TripDayNote[],
+    options: Parameters<typeof reviewItinerary>[1] = { scope: "trip" },
+  ) => {
+    const { findings } = reviewItinerary({ id: "t", days, dayNotes }, options)
+    return [...findings.critical, ...findings.warning, ...findings.suggestion].filter(
+      (f) => f.code === "public-holiday" || f.code === "busy-period",
+    )
+  }
+
+  it("asks to check the hours of the stops a holiday can change", () => {
+    const days = [
+      day(3, [
+        place("a", "attraction"),
+        place("b", "transport"),
+        place("c", "transport", ["Monday: 9:00 AM – 5:00 PM"]),
+      ]),
+    ]
+    const found = review(days, [note(3, { holidays: [holiday()] })])
+    assert.equal(found.length, 1)
+    assert.equal(found[0]!.severity, "warning")
+    assert.deepEqual(found[0]!.activityIds, ["a", "c"])
+    assert.match(found[0]!.message, /Constitution Day, a public holiday in Japan/)
+    assert.match(found[0]!.recommendation, /Check opening hours before you go/)
+    assert.doesNotMatch(found[0]!.message, /closed/i)
+  })
+
+  it("says an estimated date is expected, not certain", () => {
+    const days = [day(3, [place("a", "restaurant")])]
+    const [found] = review(days, [
+      note(3, {
+        holidays: [holiday({ name: "Hari Raya Aidilfitri", estimated: true, place: "Malaysia" })],
+      }),
+    ])
+    assert.match(found!.message, /Hari Raya Aidilfitri is expected around this day in Malaysia/)
+  })
+
+  it("leaves out stops that end before a part-day holiday starts", () => {
+    const eve = holiday({ name: "Christmas Eve", startsAt: "18:00" })
+    const late = { ...place("b", "restaurant"), suggestedTime: "17:30" }
+    const open = { ...place("c", "attraction"), suggestedTime: null }
+    const days = [day(3, [place("a", "attraction"), late, open])]
+    const [found] = review(days, [note(3, { holidays: [eve] })])
+    assert.deepEqual(found!.activityIds, ["b", "c"])
+    assert.match(found!.message, /from 6:00 PM/)
+    const early = [day(3, [place("a", "attraction")])]
+    assert.deepEqual(review(early, [note(3, { holidays: [eve] })]), [])
+  })
+
+  it("does not promise a moon-based period on the traveler's dates", () => {
+    const ramadan = { ...goldenWeek, id: "ramadan", name: "Ramadan", estimated: true }
+    const [found] = review([day(3, [])], [note(3, { periods: [ramadan] })])
+    assert.equal(found!.title, "Ramadan: expected around your dates")
+    assert.match(found!.message, /expected around 29 Apr to 5 May/)
+  })
+
+  it("makes one finding for a day with two holidays, and only for stops in each place", () => {
+    const days = [
+      day(3, [place("a", "attraction"), place("b", "restaurant"), place("c", "attraction")]),
+    ]
+    const found = review(days, [
+      note(3, {
+        holidays: [
+          holiday({ activityIds: ["a"] }),
+          holiday({ name: "Other Day", place: "Korea", activityIds: ["b"] }),
+        ],
+      }),
+    ])
+    assert.equal(found.length, 1)
+    assert.deepEqual(found[0]!.activityIds, ["a", "b"])
+    assert.match(found[0]!.message, /Constitution Day/)
+    assert.match(found[0]!.message, /Other Day/)
+  })
+
+  it("leaves out a holiday that touches none of the day's sights or meals", () => {
+    const days = [day(3, [place("a", "hotel"), place("b", "transport")])]
+    assert.deepEqual(review(days, [note(3, { holidays: [holiday()] })]), [])
+    assert.deepEqual(review([day(3, [])], [note(3, { holidays: [holiday()] })]), [])
+  })
+
+  it("mentions a busy period once per trip, on its first day", () => {
+    const days = [day(3, []), day(4, []), day(5, [])]
+    const notes = [5, 4, 3].map((n) => note(n, { periods: [goldenWeek] }))
+    const found = review(days, notes)
+    assert.equal(found.length, 1)
+    assert.equal(found[0]!.severity, "suggestion")
+    assert.equal(found[0]!.dayId, "d3")
+    assert.match(found[0]!.message, /Golden Week/)
+    assert.match(found[0]!.message, /Trains and hotels fill up early/)
+    assert.equal(review(days, notes, { scope: "day", dayId: "d4" })[0]!.dayId, "d4")
+  })
+
+  it("gives two periods on one day their own ids", () => {
+    const found = review(
+      [day(3, [])],
+      [note(3, { periods: [goldenWeek, { ...goldenWeek, id: "other", name: "Other" }] })],
+    )
+    assert.equal(new Set(found.map((f) => f.id)).size, 2)
+  })
+
+  it("says nothing without notes, or for a country we know nothing about", () => {
+    const days = [day(3, [place("a", "attraction")])]
+    assert.deepEqual(review(days), [])
+    assert.deepEqual(review(days, [note(3, { unknown: ["Nepal"] })]), [])
   })
 })

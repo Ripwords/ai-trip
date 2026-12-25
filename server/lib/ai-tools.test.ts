@@ -9,6 +9,7 @@
 process.env.DATABASE_URL ??= "postgres://user:pass@localhost:5432/db"
 
 import assert from "node:assert/strict"
+import { dayNotesKey, type TripDayNote } from "#shared/utils/day-notes"
 import { describe, it } from "node:test"
 import { modelMessageSchema } from "ai"
 import type { Proposal } from "./proposals"
@@ -557,6 +558,44 @@ describe("createDiscussTools", () => {
       assert.match(JSON.stringify(details), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
     })
 
+    it("tells the model where holiday hours may differ, and still suggests the place", async () => {
+      const collector: Proposal[] = []
+      const ctx = {
+        ...datedCtx(),
+        dayNotes: [
+          {
+            dayId: OTHER_DAY,
+            dayNumber: 1,
+            date: "2027-05-03",
+            holidays: [
+              {
+                name: "Constitution Day",
+                estimated: false,
+                scope: "national",
+                place: "Japan",
+                activityIds: [],
+              },
+            ],
+            periods: [],
+            unknown: [],
+          },
+        ] satisfies TripDayNote[],
+      }
+      const tools = createDiscussTools(ctx, collector, depsWith(closedMondays))
+      const found = await runToolRaw(tools.searchPlaces, { query: "Teien" })
+      // The venue may be in another country, so the holiday stands apart from it.
+      assert.deepEqual(Object.keys(Object(found)), ["candidates", "holidaysOnThisTrip"])
+      assert.doesNotMatch(JSON.stringify(Object(found).candidates), /Constitution Day/)
+      assert.deepEqual(Object(found).holidaysOnThisTrip.days, ["Day 1: Constitution Day in Japan"])
+      assert.match(Object(found).holidaysOnThisTrip.note, /only .* in the place named/)
+      await runToolRaw(tools.proposeAddActivities, {
+        summary: "x",
+        dayId: OTHER_DAY,
+        activities: [{ ...sampleActivity, placeId: "teien" }],
+      })
+      assert.equal(collector.length, 1)
+    })
+
     it("marks the other results as not checked, so they aren't offered unseen", async () => {
       const deps = {
         ...depsWith(closedMondays),
@@ -817,5 +856,74 @@ describe("createDiscussTools webSearch", () => {
     const next = createDiscussTools(activeCtx(), [], undefined, search)
     await runToolRaw(next.webSearch, { query: "c" })
     assert.equal(calls, 3)
+  })
+})
+
+describe("runReview holidays", () => {
+  const trip = {
+    id: "33333333-3333-4333-8333-333333333333",
+    destination: "Tokyo, Japan",
+    countryCode: null,
+    days: [
+      {
+        id: ACTIVE_DAY,
+        dayNumber: 1,
+        date: "2027-05-03",
+        accommodationName: null,
+        accommodationAddress: null,
+        accommodationLat: null,
+        accommodationLng: null,
+        activities: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "Senso-ji",
+            type: "attraction",
+            lat: null,
+            lng: null,
+            address: null,
+            suggestedTime: "10:00",
+            estimatedDurationMinutes: 60,
+            sortOrder: 0,
+          },
+        ],
+        travelSegments: [],
+      },
+    ],
+  }
+  const dayNotes: TripDayNote[] = [
+    {
+      dayId: ACTIVE_DAY,
+      dayNumber: 1,
+      date: "2027-05-03",
+      holidays: [
+        {
+          name: "Constitution Day",
+          estimated: false,
+          scope: "national",
+          place: "Japan",
+          activityIds: ["11111111-1111-4111-8111-111111111111"],
+        },
+      ],
+      periods: [],
+      unknown: [],
+    },
+  ]
+  async function review(key: string) {
+    const original = db.query.trips.findFirst
+    db.query.trips.findFirst = (async () => trip) as unknown as typeof db.query.trips.findFirst
+    try {
+      const tools = createTripTools({ ...activeCtx(), dayNotes, dayNotesKey: key })
+      return JSON.stringify(await runTool(tools.runReview, { scope: "trip" }))
+    } finally {
+      db.query.trips.findFirst = original
+    }
+  }
+
+  it("uses the notes this chat turn already has", async () => {
+    assert.match(await review(dayNotesKey(trip)), /Constitution Day/)
+  })
+
+  it("works them out again when the trip has changed since", async () => {
+    assert.doesNotMatch(await review("an older trip"), /Constitution Day/)
   })
 })

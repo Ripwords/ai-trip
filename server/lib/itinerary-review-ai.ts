@@ -10,6 +10,7 @@ import {
   type ItineraryReviewSeverity,
   type ReviewableTrip,
 } from "./itinerary-review"
+import { dayNoteTexts } from "./day-notes"
 import { proposalSchema, type Proposal } from "./proposals"
 import { createTripTools } from "./ai-tools"
 import { getModel, AI_PROVIDER_OPTIONS } from "./ai-config"
@@ -218,6 +219,8 @@ export function buildJudgmentPrompt(args: {
       ? trip.days.filter((day) => day.id === options.dayId)
       : trip.days
 
+  const inScope = new Set(days.map((day) => day.id))
+  const seasons = dayNoteTexts((trip.dayNotes ?? []).filter((n) => inScope.has(n.dayId)))
   const schedule = days
     .map((day) => {
       const header = `  Day ${day.dayNumber} [${day.id}] date=${day.date} (${new Date(`${day.date}T00:00:00Z`).toUTCString().slice(0, 3)})`
@@ -235,14 +238,15 @@ export function buildJudgmentPrompt(args: {
               .map(renderActivity)
               .join("\n")
           : "    (no activities)"
-      return [header, stay, activities].join("\n")
+      const note = seasons.get(day.id)
+      return [header, ...(note ? [`    ${note}`] : []), stay, activities].join("\n")
     })
     .join("\n")
 
   return `Review the itinerary for JUDGMENT issues a deterministic checker cannot catch:
 - pace-mismatch: the SCHEDULE itself feels misaligned with the traveler's pace preference (e.g. 8 stops on a "relaxed" trip). Skip if the only evidence is the preference value — needs concrete schedule evidence.
 - backtracking-route: day zig-zags geographically. The coordinates are below — use getDistance to verify before flagging.
-- closed-on-date: a venue is closed on the scheduled day-of-week. Opening hours are below where known; use getPlaceDetails to confirm before flagging.
+- closed-on-date: a venue is closed on the scheduled day-of-week. Opening hours are below where known; use getPlaceDetails to confirm before flagging. A public holiday or a busy period alone is not evidence of closure, and is already flagged.
 - interest-mismatch: stops in the schedule directly conflict with the traveler's stated interests (not the inverse — absence of an interest is not a conflict).
 - energy-imbalance: the schedule has a packed morning + packed evening with no recovery break in between. Look at the actual times and durations below, not the count.
 
@@ -320,6 +324,7 @@ export async function reviewItineraryWithJudgment(
       transportMode: ctx.transportMode,
       currencyCode: ctx.currencyCode,
       userId: ctx.userId,
+      dayNotes: trip.dayNotes,
     })
 
     // Read-only subset on purpose: ai-tools.ts explicitly tells the reviewer not

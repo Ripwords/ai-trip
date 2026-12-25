@@ -1,5 +1,5 @@
 import "zod/compile"
-import { and, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../../../../db"
 import { trips, itineraryDays, tripIdeas } from "../../../../../db/schema"
@@ -9,6 +9,7 @@ import {
   resolveStayContext,
   type FlightPromptInput,
 } from "../../../../../lib/ai"
+import { loadDayNotes } from "../../../../../lib/day-notes"
 import { draftStops } from "../../../../../lib/draft-stops"
 import { draftedStops } from "../../../../../lib/drafted-stops"
 import { getTripFlightsForUser } from "../../../../../lib/trip-flights"
@@ -202,8 +203,19 @@ export default defineEventHandler(async (event) => {
     // Collect activities from OTHER days to avoid cross-day duplicates (especially restaurants)
     const allTripDays = await db.query.itineraryDays.findMany({
       where: eq(itineraryDays.tripId, id),
+      orderBy: asc(itineraryDays.dayNumber),
       with: {
-        activities: { columns: { name: true, type: true, placeId: true } },
+        activities: {
+          columns: {
+            id: true,
+            name: true,
+            type: true,
+            placeId: true,
+            lat: true,
+            lng: true,
+            address: true,
+          },
+        },
       },
     })
     const transportMode = normalizeTransportMode(trip.preferences?.transportMode)
@@ -263,6 +275,8 @@ export default defineEventHandler(async (event) => {
     } catch (e: unknown) {
       console.error("[ai.post] Flight context unavailable, proceeding without:", e)
     }
+
+    const dayNotes = await loadDayNotes({ countryCode: trip.countryCode, days: allTripDays })
 
     // The AI prompt and the web-research query want a CITY or area, never a
     // street address. This used to be `"<full street address> (near <dest>)"`,
@@ -356,6 +370,7 @@ export default defineEventHandler(async (event) => {
           tripNotes: trip.tripNotes,
           savedIdeas: savedIdeasRows,
           flights,
+          dayNote: dayNotes.find((n) => n.dayId === dayId),
           thinking,
         }),
         GENERATION_MODEL_BUDGET_MS,

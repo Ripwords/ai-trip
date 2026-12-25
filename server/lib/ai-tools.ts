@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto"
 import { asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { tool } from "ai"
+import { dayNotesKey, type TripDayNote } from "#shared/utils/day-notes"
 import { db } from "../db"
 import { activities, itineraryDays } from "../db/schema"
 import { searchPlace, getPlaceDetails, getDistanceMatrix } from "./google-maps"
+import { loadDayNotes } from "./day-notes"
 import { reviewItinerary, type ReviewableFlight } from "./itinerary-review"
 import { getTripFlightsForUser } from "./trip-flights"
 import { getTripWithRelations } from "./trips"
@@ -25,7 +27,7 @@ import {
 } from "./web-search"
 import { NOTE_LEFT_OUT } from "./discuss-context"
 import { addTurnCard, CARD_WAITING, type CardResult } from "./turn-cards"
-import { detectInjection } from "../utils/sanitize"
+import { detectInjection, escapeCtx } from "../utils/sanitize"
 import { costAnchorHint } from "./currency-context"
 import { hasNeed, mergeMustRespect } from "../../shared/utils/must-respect"
 import { pinnedMessage, pinnedNames } from "./pins"
@@ -84,6 +86,10 @@ export interface TripToolsContext {
    * without it the review still runs, just without flight bounds.
    */
   userId?: string
+  /** Public holidays on the trip's days, so a search can say hours may differ. */
+  dayNotes?: TripDayNote[]
+  /** dayNotesKey of the trip that `dayNotes` was made from. */
+  dayNotesKey?: string
 }
 
 /** A failed lookup has to reach the traveler as one, never as a guess. */
@@ -111,11 +117,24 @@ export function createTripTools(
 ) {
   const usuallyClosedOn = (openingHours: string[] | null | undefined) =>
     closedDays(ctx.days, openingHours).map((d) => `Day ${d.dayNumber} (${d.weekday})`)
+  const holidays = (ctx.dayNotes ?? []).flatMap((n) =>
+    n.holidays.map(
+      (h) =>
+        `Day ${n.dayNumber}: ${escapeCtx(h.name)} in ${escapeCtx(h.place)}${h.estimated ? " (expected around this day)" : ""}`,
+    ),
+  )
+  // About the trip and not the venue, which may be in another country.
+  const holidaysOnThisTrip = holidays.length > 0 && {
+    holidaysOnThisTrip: {
+      note: "A holiday can only change a venue's hours if the venue is in the place named.",
+      days: holidays,
+    },
+  }
   const openDays = ctx.days.filter((d) => d.id === ctx.activeDayId)
 
   const searchPlaces = tool({
     description:
-      "Search Google Places for a venue by name and city. Returns up to 5 candidates with lat/lng and address. The first one also says which trip days it is usually closed on. Use this to verify a place exists before recommending it. (Use getPlaceDetails afterwards if you need rating, hours, or price level.)",
+      "Search Google Places for a venue by name and city. Returns up to 5 candidates with lat/lng and address. The first one also says which trip days it is usually closed on. Public holidays on the trip are listed apart, with the place each one applies to: a venue there may keep different hours that day (say to check, never say it is closed). Use this to verify a place exists before recommending it. (Use getPlaceDetails afterwards if you need rating, hours, or price level.)",
     inputSchema: z.object({
       query: z.string().describe("Place name plus city, e.g. 'Afuri Ramen Roppongi Tokyo'"),
       near: z
@@ -146,6 +165,7 @@ export function createTripTools(
                 }),
               }),
         })),
+        ...holidaysOnThisTrip,
       }
     },
   })
@@ -157,7 +177,12 @@ export function createTripTools(
     execute: async (input) => {
       const details = await places.getPlaceDetails(input.placeId)
       if (!details) return { found: false }
-      return { found: true, details, usuallyClosedOn: usuallyClosedOn(details.openingHours) }
+      return {
+        found: true,
+        details,
+        usuallyClosedOn: usuallyClosedOn(details.openingHours),
+        ...holidaysOnThisTrip,
+      }
     },
   })
 
@@ -286,8 +311,12 @@ export function createTripTools(
           console.error("[runReview] Flight context unavailable, proceeding without:", e)
         }
       }
+      const dayNotes =
+        ctx.dayNotes && ctx.dayNotesKey === dayNotesKey(trip)
+          ? ctx.dayNotes
+          : await loadDayNotes(trip)
       return reviewItinerary(
-        { ...trip, flights },
+        { ...trip, flights, dayNotes },
         input.scope === "trip"
           ? { scope: input.scope }
           : { scope: input.scope, dayId: ctx.activeDayId },

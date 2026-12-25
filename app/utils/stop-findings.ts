@@ -25,8 +25,12 @@ const BETWEEN_STOPS = new Set([
   "duplicate-place",
 ])
 
-/** The stop's own "Add time" button and edit form already ask for these. */
-const ASKED_ELSEWHERE = new Set(["missing-activity-time", "missing-activity-duration"])
+/** Said elsewhere: the stop's own "Add time" button and edit form, or the note at the top of the day. */
+const ASKED_ELSEWHERE = new Set([
+  "missing-activity-time",
+  "missing-activity-duration",
+  "public-holiday",
+])
 
 export function findingKey(finding: Pick<ReviewFinding, "code" | "dayId">, stopId: string): string {
   return `${finding.dayId}:${finding.code}:${stopId}`

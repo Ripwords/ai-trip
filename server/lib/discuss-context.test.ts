@@ -230,3 +230,34 @@ describe("start-location carry-forward", () => {
     assert.ok(day1Line && !day1Line.includes("starts from"))
   })
 })
+
+describe("buildTripContext holidays", () => {
+  it("puts a day's holiday under that day, with how to speak about it", () => {
+    const ctx = buildTripContext(trip, null, undefined, {
+      dayNotes: [
+        {
+          dayId: trip.days[0]!.id,
+          dayNumber: 1,
+          date: "2027-05-03",
+          holidays: [
+            {
+              name: "Constitution Day",
+              estimated: false,
+              scope: "national",
+              place: "Japan",
+              activityIds: [],
+            },
+          ],
+          periods: [],
+          unknown: [],
+        },
+      ],
+    })
+    assert.match(ctx, /--- Day 1 .*---\n  Public holiday: Constitution Day in Japan\./)
+    assert.match(ctx, /Never say that a place is closed because of a holiday/)
+  })
+
+  it("says nothing about holidays when there are none", () => {
+    assert.doesNotMatch(buildTripContext(trip, null), /holiday/i)
+  })
+})
