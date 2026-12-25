@@ -7,6 +7,7 @@ const sources = [
   ["Rating, hours, price level", "Google Maps, when it has them"],
   ["Description and suggested time", "AI"],
   ["Travel time between stops", "Google Maps"],
+  ["Public holidays", "The date-holidays list (CC BY-SA 4.0)"],
 ]
 const credits = [
   ["Outline for the whole trip", "1"],
@@ -84,7 +85,10 @@ const credits = [
       <ul>
         <li>
           <strong>Holiday hours.</strong> Plantrip warns you when a stop is closed at its planned
-          time, using the regular weekly hours. It does not know about public holidays.
+          time, using the regular weekly hours. It also points out public holidays and well-known
+          busy periods, but it does not know a place's special holiday hours. Some dates, such as
+          Eid, follow the moon and can move by a day or two. A few countries, such as Nepal and
+          Qatar, have no holiday list yet.
         </li>
         <li>
           <strong>Prices.</strong> Costs are estimates. Check the current price before you rely on

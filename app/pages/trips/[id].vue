@@ -547,6 +547,28 @@ const sortedDays = computed(() => {
   return [...trip.value.days].toSorted((a, b) => a.dayNumber - b.dayNumber)
 })
 
+// Holidays depend on where each day is, so only a change of place or date asks again.
+const dayPlaces = computed(() =>
+  JSON.stringify([
+    trip.value?.countryCode,
+    sortedDays.value.map((d) => [
+      d.id,
+      d.date,
+      d.accommodationLat,
+      d.accommodationLng,
+      ...d.activities.map((a) => [a.id, a.lat, a.lng]),
+    ]),
+  ]),
+)
+const { data: dayNotes, refresh: refreshDayNotes } = useLazyFetch(
+  `/api/trips/${tripId}/day-notes`,
+  { server: false },
+)
+watch([dayPlaces, () => sortedDays.value.length > 0], (_now, [, wasLoaded]) => {
+  if (wasLoaded) void refreshDayNotes()
+})
+const activeDayNote = computed(() => dayNotes.value?.find((n) => n.dayId === activeDayId.value))
+
 // The check follows the plan, so a problem shows on its stop without being asked for.
 const tripReview = useTripReview(tripId, () => JSON.stringify(sortedDays.value))
 const {
@@ -2472,6 +2494,8 @@ watch(sheetWanted, (wanted) => {
             :directions-url="activeDayMapsUrl"
             @update:mode="handleTransportModeChange"
           />
+
+          <DayHolidayNote v-if="activeDayNote" :note="activeDayNote" class="mt-3" />
 
           <div class="mt-5 lg:mt-3 lg:flex lg:gap-6">
             <!-- Left: stay, stops, notes, saved ideas -->
