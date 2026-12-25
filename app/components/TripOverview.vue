@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { weatherLocations, weatherText } from "~/utils/trip-weather"
+import { MAX_WEATHER_AREAS, weatherLocations, weatherText } from "~/utils/trip-weather"
 import type { DayWeather } from "#shared/utils/weather"
 import { placeStyle } from "~/utils/place-colors"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
@@ -83,7 +83,7 @@ const { data: weatherData } = useAsyncData(
   () => `trip-weather-${props.tripId}-${JSON.stringify(locations.value)}`,
   async () => {
     const results = await Promise.all(
-      locations.value.map(({ lat, lng, dates }) =>
+      locations.value.requests.map(({ lat, lng, dates }) =>
         $fetch<DayWeather[]>("/api/weather", {
           query: { lat, lng, dates: dates.join(",") },
           retry: 0,
@@ -394,6 +394,9 @@ function formatDayRange(dayNumbers: number[]): string {
                 </div>
               </button>
             </div>
+            <p v-if="locations.capped" class="mt-2 px-1 text-sm text-sand-600">
+              Weather covers the first {{ MAX_WEATHER_AREAS }} areas.
+            </p>
             <a
               v-if="weatherByDate.size"
               href="https://open-meteo.com/"
@@ -549,6 +552,9 @@ function formatDayRange(dayNumbers: number[]): string {
             </div>
           </button>
         </div>
+        <p v-if="locations.capped" class="mt-2 px-1 text-sm text-sand-600">
+          Weather covers the first {{ MAX_WEATHER_AREAS }} areas.
+        </p>
         <a
           v-if="weatherByDate.size"
           href="https://open-meteo.com/"

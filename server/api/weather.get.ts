@@ -1,4 +1,12 @@
-import { destinationDate, locationWeather, weatherQuery, type Daily } from "../lib/weather"
+import {
+  type ArchiveRange,
+  typicalRanges,
+  typicalSummaries,
+  destinationDate,
+  locationWeather,
+  weatherQuery,
+  type Daily,
+} from "../lib/weather"
 
 const temperatures = "temperature_2m_max,temperature_2m_min"
 const forecast = defineCachedFunction(
@@ -23,39 +31,66 @@ const forecast = defineCachedFunction(
   },
 )
 
-function archive(kind: "actual" | "typical", maxAge: number) {
+const archiveUrl = "https://archive-api.open-meteo.com/v1/archive"
+const month = 30 * 86400
+
+function pastWeather(maxAge: number) {
   return defineCachedFunction(
     async (lat: number, lng: number, start: string, end: string) => {
-      const { daily } = await $fetch<{ daily: Daily }>(
-        "https://archive-api.open-meteo.com/v1/archive",
-        {
-          params: {
-            latitude: lat,
-            longitude: lng,
-            timezone: "auto",
-            start_date: start,
-            end_date: end,
-            daily: `${temperatures},${kind === "actual" ? "weather_code" : "precipitation_sum"}`,
-          },
-          retry: 0,
-          timeout: 10000,
+      const { daily } = await $fetch<{ daily: Daily }>(archiveUrl, {
+        params: {
+          latitude: lat,
+          longitude: lng,
+          timezone: "auto",
+          start_date: start,
+          end_date: end,
+          daily: `${temperatures},weather_code`,
         },
-      )
+        retry: 0,
+        timeout: 10000,
+      })
       return daily
     },
-    { name: `weather-${kind}`, maxAge, swr: false },
+    {
+      name: `weather-actual-${maxAge}`,
+      maxAge,
+      swr: false,
+      validate: ({ value }) =>
+        !!value?.temperature_2m_max.some(
+          (high, i) => high != null && value.temperature_2m_min[i] != null,
+        ),
+    },
   )
 }
 
-const actual = archive("actual", 6 * 3600)
-const typical = archive("typical", 30 * 86400)
+const recent = pastWeather(6 * 3600)
+const finished = pastWeather(month)
+const typical = defineCachedFunction(
+  async (lat: number, lng: number, dates: string[], years: ArchiveRange) => {
+    const ranges = typicalRanges(dates, years)
+    const response = await $fetch<{ daily: Daily } | { daily: Daily }[]>(archiveUrl, {
+      params: {
+        latitude: ranges.map(() => lat).join(","),
+        longitude: ranges.map(() => lng).join(","),
+        timezone: "auto",
+        start_date: ranges.map((r) => r.start).join(","),
+        end_date: ranges.map((r) => r.end).join(","),
+        daily: `${temperatures},precipitation_sum`,
+      },
+      retry: 0,
+      timeout: 10000,
+    })
+    return typicalSummaries(dates, response)
+  },
+  { name: "weather-typical", maxAge: month, swr: false, validate: ({ value }) => !!value?.length },
+)
 
 export default defineEventHandler(async (event) => {
   await requireAuth(event)
   const { lat, lng, dates } = await getValidatedQuery(event, weatherQuery.parse)
   return locationWeather(dates, new Date(), {
     forecast: () => forecast(lat, lng),
-    actual: (start, end) => actual(lat, lng, start, end),
-    typical: (start, end) => typical(lat, lng, start, end),
+    actual: (start, end, old) => (old ? finished : recent)(lat, lng, start, end),
+    typical: (dates, years) => typical(lat, lng, dates, years),
   })
 })

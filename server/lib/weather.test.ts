@@ -7,6 +7,8 @@ import {
   destinationDate,
   selectDates,
   typicalWeather,
+  typicalRanges,
+  typicalSummaries,
   weatherQuery,
   type Daily,
 } from "./weather"
@@ -118,7 +120,11 @@ describe("weather summaries", () => {
 it("bounds each single-location request and requires real, ordered dates", () => {
   const query = { lat: "-33.86", lng: "151.2", dates: "2028-02-29,2028-03-01" }
   assert.equal(weatherQuery.safeParse(query).success, true)
+  const rounded = weatherQuery.parse({ ...query, lat: "-33.857", lng: "151.2137" })
+  assert.equal(rounded.lat, -33.86)
+  assert.equal(rounded.lng, 151.21)
   for (const invalid of [
+    { lat: "-90.001" },
     { lat: "-91" },
     { lng: "181" },
     { lat: "" },
@@ -149,13 +155,19 @@ describe("a location request", () => {
           requests.push(start, end)
           return { ...days, time: [start, end] }
         },
-        typical: async (start, end) => {
-          requests.push(start, end)
-          return days
+        typical: async (dates, years) => {
+          requests.push(...dates, years.start, years.end)
+          return typicalSummaries(dates, [{ daily: days }])
         },
       },
     )
-    assert.deepEqual(requests, ["2026-12-19", "2026-12-25", "2021-01-01", "2025-12-31"])
+    assert.deepEqual(requests, [
+      "2026-12-19",
+      "2026-12-25",
+      "2027-01-02",
+      "2021-01-01",
+      "2025-12-31",
+    ])
     assert.deepEqual(
       result.map((d) => d.kind),
       ["actual", "actual", "forecast", "forecast", "typical"],
@@ -180,4 +192,81 @@ describe("a location request", () => {
       ["actual"],
     )
   })
+})
+
+describe("typical archive requests", () => {
+  const years = archiveYears("2026-12-25")
+  it("requests only the seven-day windows, merging overlapping dates", () => {
+    assert.deepEqual(
+      typicalRanges(["2030-01-15", "2030-01-17"], years),
+      [2021, 2022, 2023, 2024, 2025].map((y) => ({ start: `${y}-01-12`, end: `${y}-01-20` })),
+    )
+    assert.equal(typicalRanges(["2030-01-15", "2030-07-01"], years).length, 10)
+  })
+  it("joins December to January without sampling outside the five completed years", () => {
+    assert.deepEqual(typicalRanges(["2029-12-31", "2030-01-01"], years), [
+      { start: "2021-01-01", end: "2021-01-04" },
+      ...[2021, 2022, 2023, 2024].map((y) => ({ start: `${y}-12-28`, end: `${y + 1}-01-04` })),
+      { start: "2025-12-28", end: "2025-12-31" },
+    ])
+    assert.deepEqual(
+      typicalRanges(["2032-02-29"], years),
+      [2021, 2022, 2023, 2024, 2025].map((y) => ({ start: `${y}-02-26`, end: `${y}-03-03` })),
+    )
+  })
+  it("handles a merged single response and bounds fragmented requests", () => {
+    const dates = Array.from({ length: 366 }, (_, i) =>
+      new Date(Date.UTC(2028, 0, i + 1)).toISOString().slice(0, 10),
+    )
+    assert.deepEqual(typicalRanges(dates, years), [years])
+    // Keeping dozens of tiny ranges for frequent returns can cost more than the entire archive.
+    assert.deepEqual(
+      typicalRanges(
+        dates.filter((_, i) => i % 9 === 0),
+        years,
+      ),
+      [years],
+    )
+    const scattered = dates.slice(31, 131).filter((_, i) => i % 9 === 0)
+    assert.deepEqual(
+      typicalRanges(scattered, years),
+      [2021, 2022, 2023, 2024, 2025].map((y) => ({
+        start: `${y}-01-29`,
+        end: `${y}-05-13`,
+      })),
+    )
+    const first = typicalWeather("2030-01-01", days)
+    assert.deepEqual(typicalSummaries(["2030-01-01"], { daily: days }), [first])
+    assert.deepEqual(typicalSummaries(["2030-01-01"], []), [])
+    assert.deepEqual(
+      typicalSummaries(
+        ["2030-01-01"],
+        days.time.map((date, i) => ({
+          daily: {
+            time: [date],
+            temperature_2m_min: [days.temperature_2m_min[i]!],
+            temperature_2m_max: [days.temperature_2m_max[i]!],
+            precipitation_sum: [days.precipitation_sum![i]!],
+          },
+        })),
+      ),
+      [first],
+    )
+  })
+})
+it("reserves long caching for periods ending more than seven days ago", async () => {
+  const ages: boolean[] = []
+  for (const date of ["2026-12-17", "2026-12-18"]) {
+    await locationWeather([date], new Date("2026-12-25T13:15Z"), {
+      forecast: async () => {
+        throw Error()
+      },
+      actual: async (_start, _end, finished) => {
+        ages.push(finished)
+        return days
+      },
+      typical: async () => [],
+    })
+  }
+  assert.deepEqual(ages, [true, false])
 })

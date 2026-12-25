@@ -2,10 +2,16 @@ import { z } from "zod"
 import type { DayWeather } from "#shared/utils/weather"
 import { addCalendarDays } from "./stays"
 
-const coordinate = z.string().trim().min(1).pipe(z.coerce.number())
+const coordinate = (limit: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .pipe(z.coerce.number().min(-limit).max(limit))
+    .transform((value) => Number(value.toFixed(2)))
 export const weatherQuery = z.object({
-  lat: coordinate.pipe(z.number().min(-90).max(90)),
-  lng: coordinate.pipe(z.number().min(-180).max(180)),
+  lat: coordinate(90),
+  lng: coordinate(180),
   dates: z
     .string()
     .max(366 * 11)
@@ -89,6 +95,53 @@ function sampleWindow(year: string, monthDay: string) {
   return window
 }
 
+export type ArchiveRange = ReturnType<typeof archiveYears>
+
+export function typicalRanges(dates: string[], years: ArchiveRange) {
+  const samples = new Set<string>()
+  for (let year = Number(years.start.slice(0, 4)); year <= Number(years.end.slice(0, 4)); year++) {
+    for (const date of dates) {
+      for (const day of sampleWindow(String(year), date.slice(4))) samples.add(`${year}-${day}`)
+    }
+  }
+  const sorted = [...samples].toSorted()
+  const daysBetween = (start: string, end: string) =>
+    (Date.parse(end) - Date.parse(start)) / 86400000
+  function merge(maxGap: number) {
+    const ranges: ArchiveRange[] = []
+    for (const date of sorted) {
+      const last = ranges.at(-1)
+      if (last && daysBetween(last.end, date) <= maxGap) last.end = date
+      else ranges.push({ start: date, end: date })
+    }
+    return ranges
+  }
+
+  const windows = merge(1)
+  // Open-Meteo charges at least one unit per range (14 days × 10 variables, here 3).
+  // For scattered returns, bridge short gaps if the URL or cost would be excessive.
+  const cost = ({ start, end }: ArchiveRange) =>
+    Math.max(1, ((daysBetween(start, end) + 1) * 3) / 140)
+  const total = windows.reduce((sum, window) => sum + cost(window), 0)
+  return windows.length > 30 || total > cost(years) ? merge(60) : windows
+}
+
+export function typicalSummaries(
+  dates: string[],
+  response: { daily: Daily } | { daily: Daily }[],
+): DayWeather[] {
+  const ranges = Array.isArray(response) ? response : [response]
+  const daily: Daily = {
+    time: ranges.flatMap((r) => r.daily.time),
+    temperature_2m_max: ranges.flatMap((r) => r.daily.temperature_2m_max),
+    temperature_2m_min: ranges.flatMap((r) => r.daily.temperature_2m_min),
+    precipitation_sum: ranges.flatMap(
+      (r) => r.daily.precipitation_sum ?? r.daily.time.map(() => null),
+    ),
+  }
+  return dates.flatMap((date) => typicalWeather(date, daily) ?? [])
+}
+
 export function typicalWeather(date: string, data: Daily): DayWeather | undefined {
   let count = 0
   let wet = 0
@@ -125,8 +178,8 @@ export function typicalWeather(date: string, data: Daily): DayWeather | undefine
 
 interface WeatherSources {
   forecast: () => Promise<{ timezone: string; daily: Daily }>
-  actual: (start: string, end: string) => Promise<Daily>
-  typical: (start: string, end: string) => Promise<Daily>
+  actual: (start: string, end: string, finished: boolean) => Promise<Daily>
+  typical: (dates: string[], years: ArchiveRange) => Promise<DayWeather[]>
 }
 
 export async function locationWeather(
@@ -143,20 +196,19 @@ export async function locationWeather(
   const today = forecast ? destinationDate(now, forecast.timezone) : utc
   const safeDates = forecast ? dates : dates.filter((date) => date < earliest || date > latest)
   const groups = selectDates(safeDates, today)
-  const { start, end } = archiveYears(today)
+  const lastActual = groups.actual.at(-1)
   const [actual, typical] = await Promise.all([
-    groups.actual.length
-      ? sources.actual(groups.actual[0]!, groups.actual.at(-1)!).catch(() => null)
+    lastActual
+      ? sources
+          .actual(groups.actual[0]!, lastActual, lastActual < addCalendarDays(today, -7))
+          .catch(() => null)
       : null,
-    groups.typical.length ? sources.typical(start, end).catch(() => null) : null,
+    groups.typical.length
+      ? sources.typical(groups.typical, archiveYears(today)).catch(() => null)
+      : null,
   ])
   const result = actual ? dailyWeather("actual", actual, groups.actual) : []
   if (forecast) result.push(...dailyWeather("forecast", forecast.daily, groups.forecast))
-  if (typical) {
-    for (const date of groups.typical) {
-      const summary = typicalWeather(date, typical)
-      if (summary) result.push(summary)
-    }
-  }
+  if (typical) result.push(...typical)
   return result
 }
