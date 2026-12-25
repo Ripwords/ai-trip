@@ -1,0 +1,203 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+import { SAVED_CACHE } from "../shared/utils/saved-copies"
+import { SavedCopies, FirstLoads } from "./network"
+
+const site = "https://trip.example"
+const bookings = new Request(site + "/api/trips/1/reservations")
+const json = (value: string) =>
+  new Response(value, { headers: { "content-type": "application/json" } })
+
+class FakeCache {
+  entries = new Map<string, Response>()
+  async delete(key: Request) {
+    return this.entries.delete(key.url)
+  }
+  async put(key: Request, value: Response) {
+    this.entries.set(key.url, value)
+  }
+  async keys() {
+    return [...this.entries.keys()].map((url) => new Request(url))
+  }
+  async match(key: Request) {
+    return this.entries.get(key.url)?.clone()
+  }
+}
+
+function setup(network: (request: Request) => Promise<Response>) {
+  let cache = new FakeCache()
+  const storage = {
+    async open() {
+      return cache
+    },
+    async delete(name: string) {
+      assert.equal(name, SAVED_CACHE)
+      cache = new FakeCache()
+      return true
+    },
+  }
+  const work: Promise<unknown>[] = []
+  const copies = new SavedCopies(storage, network, 5)
+  const read = (allowTimeout = true) =>
+    copies.read(bookings, allowTimeout ? () => true : undefined, (task) => work.push(task))
+  return { storage, copies, read, finish: () => Promise.all(work) }
+}
+
+describe("idle copies", () => {
+  it("fills missing HTML and tab data with the same queries Nuxt uses, only once", async () => {
+    const asked: string[] = []
+    const { copies, storage } = setup(async (request) => {
+      asked.push(request.url.slice(site.length))
+      return request.url.includes("/api/")
+        ? json("[]")
+        : new Response("<html>", { headers: { "content-type": "text/html" } })
+    })
+    await (await storage.open()).put(bookings, json("already loaded"))
+    await copies.warm(site, "1", "2026-12-25")
+    await copies.warm(site, "1", "2026-12-25")
+    assert.deepEqual(
+      asked.toSorted(),
+      [
+        "/trips/1",
+        "/api/trips/1",
+        "/api/trips/1/ideas",
+        "/api/trips/1/participants",
+        "/api/trips/1/flights",
+        "/api/trips/1/checklists",
+        "/api/trips/1/members",
+        "/api/trips/1/logs?page=1&limit=5",
+        "/api/trips/1/expenses?category&payerId&from&to&sort=createdAt&order=desc&limit=50",
+        "/api/trips/1/expenses/summary?today=2026-12-25",
+      ].toSorted(),
+    )
+  })
+
+  it("does not bring back parts of a trip refused during the warm-up", async () => {
+    const { copies, storage } = setup(async (request) => {
+      if (request.url === site + "/api/trips/1") return new Response(null, { status: 403 })
+      await Bun.sleep(15)
+      return json("private")
+    })
+    await copies.warm(site, "1", "2026-12-25")
+    assert.equal((await storage.open()).entries.size, 0)
+  })
+
+  it("refreshes yesterday's copies without duplicating an in-flight read", async () => {
+    let count = 0
+    const { copies, storage, read, finish } = setup(async (request) => {
+      if (request.url === bookings.url) count++
+      await Bun.sleep(15)
+      return json("fresh")
+    })
+    const old = json("old")
+    old.headers.set("date", "Thu, 01 Jan 1970 00:00:00 GMT")
+    const cache = await storage.open()
+    await cache.put(bookings, old)
+    await copies.warm(site, "1", "2026-12-25")
+    assert.equal(await (await cache.match(bookings))?.text(), "fresh")
+    await cache.delete(bookings)
+    await Promise.all([read(false), copies.warm(site, "1", "2026-12-25")])
+    await finish()
+    assert.equal(count, 2)
+  })
+
+  it("cannot repopulate the cache after sign-out while fetching bookings", async () => {
+    const delayed = Promise.withResolvers<Response>()
+    const started = Promise.withResolvers<void>()
+    const { copies, storage } = setup(async (request) => {
+      if (request.url !== bookings.url) return json("other")
+      started.resolve()
+      return delayed.promise
+    })
+    const background = copies.warm(site, "1", "2026-12-25")
+    await started.promise
+    await storage.delete(SAVED_CACHE)
+    delayed.resolve(json("private"))
+    await background
+    assert.equal((await storage.open()).entries.size, 0)
+  })
+})
+
+describe("network first", () => {
+  it("uses a copy on a slow first load, then saves the late answer", async () => {
+    const delayed = Promise.withResolvers<Response>()
+    const { storage, read, finish } = setup(() => delayed.promise)
+    const cache = await storage.open()
+    await cache.put(bookings, json("old"))
+    const result = await read()
+    assert.equal(result.saved, true)
+    assert.equal(await result.response.text(), "old")
+    delayed.resolve(json("new"))
+    await finish()
+    assert.equal(await (await cache.match(bookings))?.text(), "new")
+  })
+
+  it("keeps waiting without a copy and on refetch after a write", async () => {
+    for (const allowTimeout of [true, false]) {
+      const { storage, read } = setup(async () => {
+        await Bun.sleep(20)
+        return json("new")
+      })
+      if (!allowTimeout) await (await storage.open()).put(bookings, json("old"))
+      const result = await read(allowTimeout)
+      assert.equal(await result.response.text(), "new")
+      assert.equal(result.saved, false)
+    }
+  })
+
+  it("a write disables an already running timer", async () => {
+    const loads = new FirstLoads()
+    loads.start("tab")
+    const { storage, copies } = setup(async () => {
+      await Bun.sleep(20)
+      return json("live")
+    })
+    await (await storage.open()).put(bookings, json("old"))
+    const reading = copies.read(bookings, loads.first("tab", bookings.url), () => {})
+    loads.wrote("tab")
+    assert.equal((await reading).saved, false)
+  })
+
+  it("a late response cannot overwrite a newer refetch", async () => {
+    const delayed = Promise.withResolvers<Response>()
+    let first = true
+    const { storage, read, finish } = setup(async () => {
+      if (!first) return json("updated")
+      first = false
+      return delayed.promise
+    })
+    const cache = await storage.open()
+    await cache.put(bookings, json("old"))
+    await read()
+    await read(false)
+    delayed.resolve(json("before the write"))
+    await finish()
+    assert.equal(await (await cache.match(bookings))?.text(), "updated")
+  })
+
+  it("a 401 deletes every copy, even with a pending late response", async () => {
+    const delayed = Promise.withResolvers<Response>()
+    let first = true
+    const { storage, read, finish } = setup(async () => {
+      if (!first) return new Response(null, { status: 401 })
+      first = false
+      return delayed.promise
+    })
+    await (await storage.open()).put(bookings, json("old"))
+    await read()
+    assert.equal((await read(false)).response.status, 401)
+    delayed.resolve(json("private"))
+    await finish()
+    assert.equal((await storage.open()).entries.size, 0)
+  })
+
+  it("limits time only on first reads of a new document, never after a write or worker restart", () => {
+    const loads = new FirstLoads()
+    assert.equal(loads.first("tab", bookings.url), undefined)
+    loads.start("tab")
+    assert.equal(loads.first("tab", bookings.url)?.(), true)
+    assert.equal(loads.first("tab", bookings.url), undefined)
+    loads.wrote("tab")
+    assert.equal(loads.first("tab", bookings.url + "/other"), undefined)
+  })
+})

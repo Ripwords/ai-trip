@@ -72,3 +72,38 @@ describe("a refused request", () => {
     assert.ok(cache.entries.has(`${site}/trips/1`))
   })
 })
+
+describe("space for saved trips", () => {
+  it("keeps the essentials of 50 trips through a flood of stops and tab URLs", async () => {
+    const essentials = ["/dashboard", "/api/trips", "/flights", "/api/flights"]
+    for (let id = 1; id <= 50; id++) {
+      essentials.push(`/trips/${id}`)
+      for (const part of [
+        "",
+        "/checklists",
+        "/reservations",
+        "/flights",
+        "/logs?page=1&limit=5",
+        "/expenses?category&payerId&from&to&sort=createdAt&order=desc&limit=50",
+        "/expenses/summary?today=2026-12-25",
+      ])
+        essentials.push(`/api/trips/${id}${part}`)
+    }
+    const cache = cacheWith(...essentials)
+    for (let stop = 1; stop <= 200; stop++) {
+      for (const part of ["comments", "votes"])
+        cache.entries.set(site + `/api/trips/2/activities/${stop}/${part}`, "old")
+      cache.entries.set(site + `/trips/2?tab=map&day=${stop}`, "old")
+    }
+    await keep(cache, new Request(site + "/api/trips/2/activities/201/votes"), new Response("[]"))
+    for (const path of essentials) assert.ok(cache.entries.has(site + path), path)
+    assert.ok(cache.entries.size <= essentials.length + 125)
+  })
+
+  it("bounds even the number of distinct trips", async () => {
+    const cache = cacheWith(...Array.from({ length: 500 }, (_, i) => "/trips/" + i))
+    await keep(cache, new Request(site + "/trips/500"), new Response("new"))
+    assert.ok(cache.entries.size <= 100)
+    assert.ok(cache.entries.has(site + "/trips/500"))
+  })
+})

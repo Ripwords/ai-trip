@@ -2222,10 +2222,27 @@ async function loadPanels() {
   await loadTripPanels()
   panelsLoaded.value = true
 }
+const tabsReady = ref(false)
 onNuxtReady(async () => {
   await loadPanels()
   await loadTripTabs()
+  tabsReady.value = true
 })
+const offline = useOffline()
+watch(
+  () => tabsReady.value && !!trip.value,
+  async () => {
+    if (import.meta.dev || !("serviceWorker" in navigator) || !canWarmTrip(navigator)) return
+    const registration = await navigator.serviceWorker.ready
+    if (!offline.value && canWarmTrip(navigator))
+      registration.active?.postMessage({
+        type: "save-trip",
+        id: tripId,
+        today: todayCalendarDate(),
+      })
+  },
+  { once: true },
+)
 const sheetWanted = () =>
   showSettingsSheet.value ||
   generateSheetOpen.value ||

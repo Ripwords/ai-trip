@@ -7,7 +7,9 @@ export default defineNuxtPlugin(() => {
 
   // The phone can say "online" on a network that reaches nothing, so the worker's word counts too.
   let unreachable = false
-  const update = () => (offline.value = unreachable || !navigator.onLine)
+  // A later network success refreshes storage, but the page still shows the older answer.
+  let savedCopy = false
+  const update = () => (offline.value = savedCopy || unreachable || !navigator.onLine)
   onNuxtReady(update)
   window.addEventListener("online", () => {
     unreachable = false
@@ -29,6 +31,10 @@ export default defineNuxtPlugin(() => {
     if (typeof message !== "object" || message === null || !("type" in message)) return
     if (message.type === "open" && "path" in message && typeof message.path === "string") {
       void open(message.path)
+    }
+    if (message.type === "saved-copy") {
+      savedCopy = true
+      update()
     }
     if (message.type === "reachable" && "yes" in message) {
       unreachable = message.yes === false

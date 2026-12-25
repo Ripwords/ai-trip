@@ -1,13 +1,17 @@
+/* Client.postMessage in a worker has no targetOrigin argument. */
+/* oxlint-disable unicorn/require-post-message-target-origin */
 import { SAVED_CACHE } from "../shared/utils/saved-copies"
 import { offlinePage } from "./offline-page"
 import { notificationFrom, ruleFor, sameOriginPath } from "./rules"
-import { keep, refused } from "./saved"
+import { keep } from "./saved"
+import { FirstLoads, SavedCopies } from "./network"
 
 declare const self: ServiceWorkerGlobalScope
 
 const ASSET_CACHE = "plantrip-assets"
 const MAX_ASSETS = 400
-const MAX_SAVED = 80
+const copies = new SavedCopies(caches, (request) => fetch(request))
+const loads = new FirstLoads()
 
 self.addEventListener("install", () => {
   void self.skipWaiting()
@@ -37,19 +41,6 @@ async function asset(event: FetchEvent): Promise<Response> {
   return response
 }
 
-async function remember(request: Request, response: Response) {
-  // Signed out, or sent to sign in: nothing saved may outlive the session.
-  if (response.status === 401 || response.type === "opaqueredirect") {
-    await caches.delete(SAVED_CACHE)
-    return
-  }
-  const cache = await caches.open(SAVED_CACHE)
-  if (response.status === 403 || response.status === 404) return refused(cache, request)
-  const type = response.headers.get("content-type") ?? ""
-  if (response.status === 200 && /^(text\/html|application\/json)/.test(type))
-    await keep(cache, request, response, MAX_SAVED)
-}
-
 /**
  * The same page saved under another tab. Sent as a redirect, because Vue can
  * only take over HTML at the address it was rendered for.
@@ -72,16 +63,38 @@ async function setReachable(yes: boolean) {
 }
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "reachable?")
-    event.source?.postMessage({ type: "reachable", yes: reachable !== false })
+  if (event.data?.type === "reachable?") {
+    const client = event.source
+    client?.postMessage({ type: "reachable", yes: reachable !== false })
+    if (client && "id" in client && loads.usedCopy(client.id))
+      client.postMessage({ type: "saved-copy" })
+  }
+  if (event.data?.type === "save-trip") {
+    const { id, today } = event.data
+    if (typeof id === "string" && typeof today === "string")
+      event.waitUntil(copies.warm(self.location.origin, id, today))
+  }
 })
 
 async function saved(event: FetchEvent): Promise<Response> {
+  const navigation = event.request.mode === "navigate"
+  const id = navigation ? event.resultingClientId : event.clientId
   try {
-    const response = await fetch(event.request)
-    event.waitUntil(setReachable(true))
-    event.waitUntil(remember(event.request, response.clone()))
-    return response
+    const result = await copies.read(
+      event.request,
+      navigation ? () => true : loads.first(id, event.request.url),
+      (work) => event.waitUntil(work),
+    )
+    if (result.saved) {
+      loads.markSaved(id)
+      if (id && !navigation)
+        event.waitUntil(
+          self.clients.get(id).then((client) => client?.postMessage({ type: "saved-copy" })),
+        )
+    } else {
+      event.waitUntil(setReachable(true))
+    }
+    return result.response
   } catch (error) {
     // Leaving a page cancels its requests, which says nothing about the connection.
     if (!event.request.signal.aborted) event.waitUntil(setReachable(false))
@@ -97,7 +110,19 @@ async function offline(): Promise<Response> {
 }
 
 self.addEventListener("fetch", (event) => {
-  switch (ruleFor(event.request, self.location.origin)) {
+  const { request } = event
+  if (request.mode === "navigate") loads.start(event.resultingClientId)
+  if (request.method !== "GET") {
+    const { origin, pathname } = new URL(request.url)
+    // The automatic itinerary review is a read sent as a POST.
+    if (
+      origin === self.location.origin &&
+      /^\/api\/(trips|flights)(\/|$)/.test(pathname) &&
+      !pathname.endsWith("/review")
+    )
+      loads.wrote(event.clientId)
+  }
+  switch (ruleFor(request, self.location.origin)) {
     case "asset":
       return event.respondWith(asset(event))
     case "saved-page":
