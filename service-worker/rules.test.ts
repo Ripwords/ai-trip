@@ -33,8 +33,40 @@ describe("what the worker does with a request", () => {
     assert.equal(rule("/api/flights/export", { mode: "navigate" }), "none")
   })
 
-  it("never touches a change or another site", () => {
-    assert.equal(rule("/api/trips/123", { method: "PUT" }), "none")
+  it("never answers a chat turn, so Cancel still reaches the server", () => {
+    assert.equal(rule("/api/trips/123/discuss", { method: "POST" }), "stream")
+  })
+
+  it("marks changes, including joining, copying and updating visited countries", () => {
+    for (const path of [
+      "/api/trips/123",
+      "/api/trips/123/days/1/notes",
+      "/api/flights/import",
+      "/api/invites/token",
+      "/api/shared/token/copy",
+      "/api/visited-countries",
+      "/api/visited-countries/PT",
+      "/api/mcp",
+    ])
+      assert.equal(rule(path, { method: "POST" }), "write", path)
+    for (const method of ["PUT", "PATCH", "DELETE"])
+      assert.equal(rule("/api/flights/123", { method }), "write")
+    for (const path of [
+      "/api/trips/123/review",
+      "/api/flights/import/preview",
+      "/api/auth/sign-out",
+    ])
+      assert.equal(rule(path, { method: "POST" }), "none")
+    assert.equal(rule("/api/trips/123", { method: "HEAD" }), "none")
+    assert.equal(rule("/__plantrip-write", { mode: "navigate" }), "page")
+    assert.equal(rule("/__plantrip-write"), "none")
+  })
+
+  it("never touches another site", () => {
+    assert.equal(
+      ruleFor({ method: "PUT", mode: "cors", url: "https://other.example/api/trips/1" }, site),
+      "none",
+    )
     assert.equal(
       ruleFor({ method: "GET", mode: "cors", url: "https://maps.example/_nuxt/a.js" }, site),
       "none",

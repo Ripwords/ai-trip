@@ -4,6 +4,11 @@ const UPDATE_EVERY_MS = 60 * 60 * 1000
 export default defineNuxtPlugin(() => {
   const router = useRouter()
   const offline = useOffline()
+  const savedCopy = useSavedCopy()
+  let savedKey: string | undefined
+  router.afterEach((_to, _from, failure) => {
+    if (!failure) savedCopy.value = null
+  })
 
   // The phone can say "online" on a network that reaches nothing, so the worker's word counts too.
   let unreachable = false
@@ -29,6 +34,18 @@ export default defineNuxtPlugin(() => {
     if (typeof message !== "object" || message === null || !("type" in message)) return
     if (message.type === "open" && "path" in message && typeof message.path === "string") {
       void open(message.path)
+    }
+    if (message.type === "saved-copy") {
+      savedKey = "key" in message && typeof message.key === "string" ? message.key : undefined
+      savedCopy.value = "state" in message && message.state === "ready" ? "ready" : "saved"
+    }
+    if (
+      message.type === "copy-ready" &&
+      savedCopy.value &&
+      "key" in message &&
+      message.key === savedKey
+    ) {
+      savedCopy.value = "ready"
     }
     if (message.type === "reachable" && "yes" in message) {
       unreachable = message.yes === false

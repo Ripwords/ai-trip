@@ -52,11 +52,21 @@ describe("sign-in", () => {
     expect(signIn).not.toContain("Welcome back")
   })
   it("signs in the same way from every page that offers it", () => {
-    for (const path of ["./pages/sign-in.vue", "./pages/index.vue", "./layouts/default.vue"]) {
+    for (const path of [
+      "./pages/sign-in.vue",
+      "./pages/index.vue",
+      "./layouts/default.vue",
+      "./components/PublicGuide.vue",
+    ]) {
       expect(read(path)).toContain("useGoogleSignIn(")
       expect(read(path)).not.toContain("signIn.social")
     }
     expect(read("./composables/useGoogleSignIn.ts")).toContain('"pageshow"')
+  })
+  it("clears the previous account before sending anyone to Google", () => {
+    expect(read("./composables/useGoogleSignIn.ts")).toMatch(
+      /await window\.caches\?\.delete\(SAVED_CACHE\)[\s\S]*authClient\.signIn\.social/,
+    )
   })
   it("keeps the error code inside closed technical details", () => {
     const inView = authError.replace(/<details class[\s\S]*?<\/details>/, "")
