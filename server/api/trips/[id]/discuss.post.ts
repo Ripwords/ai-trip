@@ -31,6 +31,7 @@ import {
 } from "../../../utils/ai-credit-cost"
 import { getTripWithRelations, loadPartySize } from "../../../lib/trips"
 import { buildFindingsCtx, buildTripContext, openDayLine } from "../../../lib/discuss-context"
+import { loadDayNotes } from "../../../lib/day-notes"
 import type { DayRef } from "../../../lib/proposal-targeting"
 import { allFindings } from "../../../lib/itinerary-review"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
@@ -216,6 +217,8 @@ export default defineEventHandler(async (event) => {
       console.error("[discuss.post] Flight context unavailable, proceeding without:", e)
     }
 
+    const dayNotes = tripForCtx ? await loadDayNotes(tripForCtx) : []
+
     // Saved ideas — the traveler's curated wishlist, same context generation gets.
     // Degrades to empty on failure rather than blocking the turn.
     let savedIdeas: { name: string; type: string; description: string | null }[] = []
@@ -269,10 +272,10 @@ export default defineEventHandler(async (event) => {
           tripForCtx,
           dayId,
           flights,
-          { tripNotes: trip.tripNotes, savedIdeas },
+          { tripNotes: trip.tripNotes, savedIdeas, dayNotes },
           spend,
           party,
-        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights }), dayId)}\n${cards}`
+        )}\n${buildFindingsCtx(allFindings({ ...tripForCtx, flights, dayNotes }), dayId)}\n${cards}`
       : ""
     if (tripContext) {
       const lastUserIdx = cleanMessages.findLastIndex((m) => m.role === "user")
@@ -303,6 +306,7 @@ export default defineEventHandler(async (event) => {
           userId: session.user.id,
           destination: trip.destination,
           mustRespect: trip.preferences?.mustRespect,
+          dayNotes,
         },
         proposalCollector,
       ),

@@ -274,6 +274,37 @@ describe("buildJudgmentPrompt", () => {
     })
     assert.match(prompt, /missing-lunch/)
   })
+
+  it("states a holiday on its day without calling anything closed", async () => {
+    const { buildJudgmentPrompt } = await import("./itinerary-review-ai")
+    const prompt = buildJudgmentPrompt({
+      trip: {
+        ...reviewableTrip(),
+        dayNotes: [
+          {
+            dayId: DAY_1,
+            dayNumber: 1,
+            date: "2027-05-03",
+            holidays: [
+              {
+                name: "Constitution Day",
+                estimated: false,
+                scope: "national",
+                place: "Japan",
+                activityIds: [],
+              },
+            ],
+            periods: [],
+            unknown: [],
+          },
+        ],
+      },
+      options: { scope: "trip" },
+      alreadyFlagged: [],
+    })
+    assert.match(prompt, /Day 1 \[.*\n    Public holiday: Constitution Day in Japan\./)
+    assert.match(prompt, /alone is not evidence of closure/)
+  })
 })
 
 // ── Proposals are tolerant, not all-or-nothing (issue #20) ─────────────
