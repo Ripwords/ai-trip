@@ -171,6 +171,38 @@ describe("buildDayNotes", () => {
     }
   })
 
+  for (const ids of [
+    ["a", "b"],
+    ["b", "a"],
+  ] as const) {
+    test(`two states of one country are looked up apart, stop ${ids[0]} in Queensland`, async () => {
+      const QLD = {
+        lat: -28.168,
+        lng: 153.538,
+        address: "1 Marine Pde, Coolangatta QLD 4225, Australia",
+      }
+      const NSW = {
+        lat: -28.178,
+        lng: 153.542,
+        address: "1 Wharf St, Tweed Heads NSW 2485, Australia",
+      }
+      const lookup = async (lat: number): Promise<CountryRegion> => ({
+        countryCode: "AU",
+        countryName: "Australia",
+        region:
+          lat === QLD.lat
+            ? { long: "Queensland", short: "QLD" }
+            : { long: "New South Wales", short: "NSW" },
+      })
+      // The King's Birthday: a holiday in New South Wales, but in October in Queensland.
+      const activities = [stop(ids[0], QLD), stop(ids[1], NSW)]
+      const [note] = await buildDayNotes(trip([day(1, "2027-06-14", { activities })]), lookup)
+      expect(note!.holidays.map((h) => [h.place, h.activityIds])).toEqual([
+        ["New South Wales", [ids[1]]],
+      ])
+    })
+  }
+
   describe("past the lookup limit", () => {
     const far = (i: number, address?: string) => ({ lat: 30 + i, lng: 135, address })
 
@@ -192,6 +224,18 @@ describe("buildDayNotes", () => {
       )
       const notes = await buildDayNotes(trip(days, "JP"), geocoder().lookup)
       expect(notes.map((n) => n.holidays[0]!.name)).toEqual(["Constitution Day"])
+    })
+
+    test("a crowded first day leaves a lookup for the next day", async () => {
+      const activities = Array.from({ length: MAX_PLACE_LOOKUPS + 10 }, (_, i) =>
+        stop(String(i).padStart(2, "0"), far(i)),
+      )
+      const days = [
+        day(1, "2027-03-22", { activities }),
+        day(2, "2027-03-23", { activities: [stop("z", JB)] }),
+      ]
+      const notes = await buildDayNotes(trip(days), geocoder().lookup)
+      expect(notes.flatMap((n) => n.holidays.map((h) => h.place))).toEqual(["Johor"])
     })
 
     test("later stays do not use up the first day's lookup", async () => {
