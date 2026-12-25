@@ -1135,6 +1135,9 @@ async function handleAiSubmit(text: string) {
     ]
   } finally {
     aiChatLoading.value = false
+    // The worker sees a chat turn start but not end, and the turn can change the trip.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    navigator.serviceWorker?.controller?.postMessage({ type: "wrote" })
     await refreshAiUsage()
   }
 }

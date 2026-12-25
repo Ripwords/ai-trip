@@ -68,6 +68,7 @@ self.addEventListener("message", (event) => {
     const state = client && "id" in client && loads.usedCopy(client.id)
     if (state) client.postMessage({ type: "saved-copy", state })
   }
+  if (event.data?.type === "wrote") event.waitUntil(copies.wrote(self.location.origin))
   if (event.data?.type === "save-trip") {
     const { id, today } = event.data
     if (typeof id === "string" && typeof today === "string")
@@ -127,7 +128,10 @@ self.addEventListener("fetch", (event) => {
   switch (ruleFor(request, self.location.origin)) {
     case "write":
       loads.wrote(event.clientId)
-      return event.respondWith(copies.write(request, (task) => event.waitUntil(task)))
+      return event.respondWith(copies.write(request))
+    case "stream":
+      loads.wrote(event.clientId)
+      return event.waitUntil(copies.wrote(request.url))
     case "asset":
       return event.respondWith(asset(event))
     case "saved-page":

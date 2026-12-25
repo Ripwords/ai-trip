@@ -33,6 +33,10 @@ describe("what the worker does with a request", () => {
     assert.equal(rule("/api/flights/export", { mode: "navigate" }), "none")
   })
 
+  it("never answers a chat turn, so Cancel still reaches the server", () => {
+    assert.equal(rule("/api/trips/123/discuss", { method: "POST" }), "stream")
+  })
+
   it("marks changes, including joining, copying and updating visited countries", () => {
     for (const path of [
       "/api/trips/123",

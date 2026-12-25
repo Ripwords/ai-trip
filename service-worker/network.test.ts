@@ -356,3 +356,20 @@ describe("writes on this device", () => {
     assert.equal((await storage.open()).entries.size, 0)
   })
 })
+
+describe("changes noted without their request", () => {
+  it("stops an older copy from standing in for a slow answer", async () => {
+    let slow = false
+    const { copies, read, finish } = setup(async () => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 30))
+      return json(slow ? "after" : "before")
+    })
+    await read()
+    await finish()
+    await copies.wrote(site + "/api/trips/1/discuss")
+    slow = true
+    const result = await read()
+    assert.equal(result.saved, false)
+    assert.equal(await result.response.text(), "after")
+  })
+})

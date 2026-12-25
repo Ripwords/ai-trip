@@ -73,7 +73,20 @@ export class SavedCopies {
     private delay = SAVED_AFTER_MS,
   ) {}
 
-  async write(request: Request, waitUntil?: (task: Promise<void>) => void) {
+  write(request: Request) {
+    return this.change(request.url, async () => {
+      const response = await this.network(request)
+      if (response.status === 401) await this.storage.delete(SAVED_CACHE).catch(() => {})
+      return response
+    })
+  }
+
+  /** Something changed without its request passing through here. */
+  wrote(url: string) {
+    return this.change(url, async () => {})
+  }
+
+  private async change<T>(url: string, work: () => Promise<T>): Promise<T> {
     this.writes++
     const cache = await this.storage.open(SAVED_CACHE).catch(async () => {
       await this.storage.delete(SAVED_CACHE).catch(() => {})
@@ -85,29 +98,18 @@ export class SavedCopies {
       const headers = new Headers()
       if (!this.writes) headers.set(VERSION, crypto.randomUUID())
       try {
-        await cache.put(marker(request.url), new Response(null, { headers }))
+        await cache.put(marker(url), new Response(null, { headers }))
       } catch {
         // Never leave a previous version looking current if recording a change failed.
         await this.storage.delete(SAVED_CACHE).catch(() => {})
       }
     }
     await mark()
-    const finish = () => {
-      this.writes--
-      return mark()
-    }
-    let streaming = false
     try {
-      const response = await this.network(request)
-      if (response.status === 401) await this.storage.delete(SAVED_CACHE).catch(() => {})
-      // A discussion can still write to the trip log after the headers arrive.
-      if (waitUntil && response.headers.get("content-type")?.startsWith("text/event-stream")) {
-        waitUntil(response.clone().arrayBuffer().then(finish, finish))
-        streaming = true
-      }
-      return response
+      return await work()
     } finally {
-      if (!streaming) await finish()
+      this.writes--
+      await mark()
     }
   }
 
