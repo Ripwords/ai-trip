@@ -30,3 +30,32 @@ export interface TripDayNote {
   /** Countries we have no holiday data for: unknown, not "no holidays". */
   unknown: string[]
 }
+
+/** Never says anything is closed: a holiday only means the hours may differ. */
+export function holidayText(h: DayHoliday): string {
+  return h.estimated
+    ? `${h.name} is expected around this day in ${h.place}`
+    : `${h.name}, a public holiday in ${h.place}`
+}
+
+const shortDate = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  })
+
+export function periodText(p: DayPeriod): string {
+  return `${p.name} in ${p.place}, ${p.estimated ? "about " : ""}${shortDate(p.from)} to ${shortDate(p.to)}`
+}
+
+/** What the day view says about a day, one line per thing. */
+export function dayNoteLines(note: TripDayNote): string[] {
+  return [
+    ...note.holidays.map((h) => `${holidayText(h)}. Check opening hours before you go.`),
+    ...note.periods.map((p) => `${periodText(p)}. ${p.effect}`),
+    ...(note.unknown.length
+      ? [`We don't have public holiday dates for ${note.unknown.join(" and ")}.`]
+      : []),
+  ]
+}

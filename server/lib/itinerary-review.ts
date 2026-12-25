@@ -1,3 +1,4 @@
+import { holidayText, periodText, type TripDayNote } from "#shared/utils/day-notes"
 import { farFromAnchor, haversineKm, type LatLng } from "../utils/geo"
 import { parseOpeningWindow } from "../utils/schedule"
 import type { TripPreferences } from "../db/schema/trips"
@@ -65,6 +66,8 @@ export interface ReviewableTrip {
   days: ReviewableDay[]
   /** Optional — callers without user context omit it and skip flight findings. */
   flights?: ReviewableFlight[]
+  /** Public holidays and busy periods. Without them the review says nothing about either. */
+  dayNotes?: TripDayNote[]
 }
 
 export interface ItineraryReviewOptions {
@@ -102,6 +105,8 @@ export interface ItineraryReviewFinding {
     | "closed-on-date"
     | "interest-mismatch"
     | "energy-imbalance"
+    | "public-holiday"
+    | "busy-period"
   severity: ItineraryReviewSeverity
   title: string
   message: string
@@ -216,7 +221,6 @@ const OPENING_GRACE_MINUTES = 5
 const CLOSE_OVERRUN_GRACE_MINUTES = 15
 
 /** Where the traveler sleeps after `day`: the day's own accommodation, or the most recent prior day's. */
-/** Where the traveler sleeps on `day`: its own stay, else the last one set before it. */
 export function effectiveAccommodation(
   day: StayDay,
   allDays: StayDay[],
@@ -392,8 +396,10 @@ export function reviewItinerary(
     })
     addAccommodationDistanceFindings(day, allDays, findings)
     addBacktrackingFinding(day, allDays, findings)
+    addHolidayFinding(day, trip.dayNotes ?? [], findings)
   }
   addDuplicatePlaceFindings(days, allDays, findings)
+  addBusyPeriodFindings(days, trip.dayNotes ?? [], findings)
 
   return {
     scope: options.scope,
@@ -408,6 +414,80 @@ export function reviewItinerary(
       warning: findings.warning.length,
       suggestion: findings.suggestion.length,
     },
+  }
+}
+
+/** Hotels, stations and the like stay open, so a holiday there is no news. */
+function hasHours(activity: ReviewableActivity): boolean {
+  return (
+    activity.type === "attraction" ||
+    activity.type === "restaurant" ||
+    (activity.openingHours?.length ?? 0) > 0
+  )
+}
+
+const MAX_NAMED_STOPS = 3
+
+function addHolidayFinding(
+  day: ReviewableDay,
+  dayNotes: TripDayNote[],
+  findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
+) {
+  const note = dayNotes.find((n) => n.dayId === day.id)
+  if (!note) return
+  const affected = note.holidays.flatMap((holiday) => {
+    const stops = day.activities.filter((a) => holiday.activityIds.includes(a.id) && hasHours(a))
+    return stops.length > 0 ? [{ holiday, stops }] : []
+  })
+  if (affected.length === 0) return
+
+  const stops = day.activities.filter((a) => affected.some((x) => x.stops.includes(a)))
+  const named = stops.slice(0, MAX_NAMED_STOPS).map((a) => a.name)
+  if (stops.length > named.length) named.push(`${stops.length - named.length} more`)
+  const what = affected.map(({ holiday }) =>
+    holiday.estimated
+      ? `${holidayText(holiday)}.`
+      : `Day ${day.dayNumber} is ${holidayText(holiday)}.`,
+  )
+  addFinding(findings, {
+    code: "public-holiday",
+    severity: "warning",
+    title: affected.every((x) => x.holiday.estimated)
+      ? "Around a public holiday"
+      : "Falls on a public holiday",
+    message: `${what.join(" ")} Opening hours may be different for ${new Intl.ListFormat("en", { type: "conjunction" }).format(named)}.`,
+    recommendation: "Check opening hours before you go.",
+    dayId: day.id,
+    dayNumber: day.dayNumber,
+    activityIds: stops.map((a) => a.id),
+  })
+}
+
+/** A week-long period is one thing to know, so it is said once, on its first day in the trip. */
+function addBusyPeriodFindings(
+  days: ReviewableDay[],
+  dayNotes: TripDayNote[],
+  findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
+) {
+  const said = new Set<string>()
+  for (const day of days.toSorted((a, b) => a.dayNumber - b.dayNumber)) {
+    for (const period of dayNotes.find((n) => n.dayId === day.id)?.periods ?? []) {
+      if (said.has(`${period.id}:${period.place}`)) continue
+      said.add(`${period.id}:${period.place}`)
+      addFinding(
+        findings,
+        {
+          code: "busy-period",
+          severity: "suggestion",
+          title: `You're there during ${period.name}`,
+          message: `${periodText(period)}. ${period.effect}`,
+          recommendation: "Keep this in mind when you plan and book.",
+          dayId: day.id,
+          dayNumber: day.dayNumber,
+        },
+        `${period.id}:${period.place}`,
+      )
+    }
   }
 }
 
@@ -925,10 +1005,12 @@ function addLateEndingFinding(
 function addFinding(
   findings: Record<ItineraryReviewSeverity, ItineraryReviewFinding[]>,
   finding: Omit<ItineraryReviewFinding, "id">,
+  /** Tells apart findings of one kind on one day that name no stops. */
+  key = finding.activityIds?.join("-") ?? "day",
 ) {
   findings[finding.severity].push({
     ...finding,
-    id: `${finding.dayId}:${finding.code}:${finding.activityIds?.join("-") ?? "day"}`,
+    id: `${finding.dayId}:${finding.code}:${key}`,
   })
 }
 

@@ -48,6 +48,16 @@ describe("reviewFix for editors", () => {
     })
   })
 
+  it("goes to the day for a holiday, since no single stop is wrong", () => {
+    for (const code of ["public-holiday", "busy-period"]) {
+      assert.deepEqual(reviewFix({ ...base, code, activityIds: ["a1", "a2"] }, true), {
+        kind: "go-to-day",
+        label: "Go to day",
+        dayId: "d2",
+      })
+    }
+  })
+
   it("offers nothing without a day or an activity", () => {
     assert.equal(reviewFix({ dayId: "", code: "pace-mismatch" }, true), null)
   })

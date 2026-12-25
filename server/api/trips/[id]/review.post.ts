@@ -1,5 +1,6 @@
 import "zod/compile"
 import { z } from "zod"
+import { loadDayNotes } from "../../../lib/day-notes"
 import { reviewItinerary, type ReviewableFlight } from "../../../lib/itinerary-review"
 import { reviewItineraryWithJudgment } from "../../../lib/itinerary-review-ai"
 import { getTripFlightsForUser } from "../../../lib/trip-flights"
@@ -52,7 +53,7 @@ export default defineEventHandler(async (event) => {
     console.error("[review.post] Flight context unavailable, proceeding without:", e)
   }
 
-  const reviewable = { ...trip, flights }
+  const reviewable = { ...trip, flights, dayNotes: await loadDayNotes(trip) }
 
   if (!body.judgment) {
     try {

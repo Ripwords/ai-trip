@@ -9,6 +9,7 @@
 process.env.DATABASE_URL ??= "postgres://user:pass@localhost:5432/db"
 
 import assert from "node:assert/strict"
+import type { TripDayNote } from "#shared/utils/day-notes"
 import { describe, it } from "node:test"
 import { modelMessageSchema } from "ai"
 import type { Proposal } from "./proposals"
@@ -555,6 +556,43 @@ describe("createDiscussTools", () => {
       assert.match(JSON.stringify(found), /Closed on the open day/)
       const details = await runToolRaw(tools.getPlaceDetails, { placeId: "teien" })
       assert.match(JSON.stringify(details), /"usuallyClosedOn":\["Day 1 \(Monday\)"\]/)
+    })
+
+    it("tells the model where holiday hours may differ, and still suggests the place", async () => {
+      const collector: Proposal[] = []
+      const ctx = {
+        ...datedCtx(),
+        dayNotes: [
+          {
+            dayId: OTHER_DAY,
+            dayNumber: 1,
+            date: "2027-05-03",
+            holidays: [
+              {
+                name: "Constitution Day",
+                estimated: false,
+                scope: "national",
+                place: "Japan",
+                activityIds: [],
+              },
+            ],
+            periods: [],
+            unknown: [],
+          },
+        ] satisfies TripDayNote[],
+      }
+      const tools = createDiscussTools(ctx, collector, depsWith(closedMondays))
+      const found = await runToolRaw(tools.searchPlaces, { query: "Teien" })
+      assert.match(
+        JSON.stringify(found),
+        /"holidayHoursMayDifferOn":\["Day 1 \(Constitution Day, Japan\)"\]/,
+      )
+      await runToolRaw(tools.proposeAddActivities, {
+        summary: "x",
+        dayId: OTHER_DAY,
+        activities: [{ ...sampleActivity, placeId: "teien" }],
+      })
+      assert.equal(collector.length, 1)
     })
 
     it("marks the other results as not checked, so they aren't offered unseen", async () => {
