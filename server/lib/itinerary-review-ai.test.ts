@@ -275,6 +275,38 @@ describe("buildJudgmentPrompt", () => {
     assert.match(prompt, /missing-lunch/)
   })
 
+  it("explains a busy period on the first day in scope and only names it after", async () => {
+    const { buildJudgmentPrompt } = await import("./itinerary-review-ai")
+    const golden = {
+      id: "golden-week",
+      name: "Golden Week",
+      effect: "Trains fill up early.",
+      estimated: false,
+      from: "2027-04-29",
+      to: "2027-05-05",
+      place: "Japan",
+    }
+    const note = (dayId: string, dayNumber: number) => ({
+      dayId,
+      dayNumber,
+      date: `2027-05-0${dayNumber}`,
+      holidays: [],
+      periods: [golden],
+      unknown: [],
+    })
+    const trip = { ...reviewableTrip(), dayNotes: [note(DAY_1, 1), note(DAY_2, 2)] }
+    const wholeTrip = buildJudgmentPrompt({ trip, options: { scope: "trip" }, alreadyFlagged: [] })
+    assert.equal(wholeTrip.split("Trains fill up early.").length, 2)
+    assert.match(wholeTrip, /Golden Week in Japan \(see Day 1\)/)
+
+    const oneDay = buildJudgmentPrompt({
+      trip,
+      options: { scope: "day", dayId: DAY_2 },
+      alreadyFlagged: [],
+    })
+    assert.match(oneDay, /Trains fill up early\./)
+  })
+
   it("states a holiday on its day without calling anything closed", async () => {
     const { buildJudgmentPrompt } = await import("./itinerary-review-ai")
     const prompt = buildJudgmentPrompt({

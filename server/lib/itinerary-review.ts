@@ -426,6 +426,14 @@ function hasHours(activity: ReviewableActivity): boolean {
   )
 }
 
+/** A stop that is over before a part-day holiday starts. */
+function endsBefore(activity: ReviewableActivity, startsAt: string | undefined): boolean {
+  const from = parseClockTime(startsAt ?? null)
+  const start = parseClockTime(activity.suggestedTime)
+  if (from === null || start === null) return false
+  return start + (activity.estimatedDurationMinutes ?? 0) <= from
+}
+
 const MAX_NAMED_STOPS = 3
 
 function addHolidayFinding(
@@ -436,7 +444,9 @@ function addHolidayFinding(
   const note = dayNotes.find((n) => n.dayId === day.id)
   if (!note) return
   const affected = note.holidays.flatMap((holiday) => {
-    const stops = day.activities.filter((a) => holiday.activityIds.includes(a.id) && hasHours(a))
+    const stops = day.activities.filter(
+      (a) => holiday.activityIds.includes(a.id) && hasHours(a) && !endsBefore(a, holiday.startsAt),
+    )
     return stops.length > 0 ? [{ holiday, stops }] : []
   })
   if (affected.length === 0) return
@@ -479,7 +489,9 @@ function addBusyPeriodFindings(
         {
           code: "busy-period",
           severity: "suggestion",
-          title: `You're there during ${period.name}`,
+          title: period.estimated
+            ? `${period.name}: expected around your dates`
+            : `You're there during ${period.name}`,
           message: `${periodText(period)}. ${period.effect}`,
           recommendation: "Keep this in mind when you plan and book.",
           dayId: day.id,

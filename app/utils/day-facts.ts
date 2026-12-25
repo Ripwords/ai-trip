@@ -1,4 +1,4 @@
-import { formatTime12h } from "../composables/useTimeFormat"
+import { formatTime12h } from "#shared/utils/time-format"
 
 interface TimedStop {
   id: string

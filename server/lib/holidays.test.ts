@@ -235,7 +235,9 @@ describe("matchRegion", () => {
     ["MY", "Penang", "Penang", "07"],
     ["MY", "Pulau Pinang", "Pulau Pinang", "07"],
     ["MY", "Johor", "Johor", "01"],
-    ["MY", "Johor Darul Ta'zim", "Johor", "01"],
+    // What Google really answers for these: the long form in both fields.
+    ["MY", "Johor Darul Ta'zim", "Johor Darul Ta'zim", "01"],
+    ["MY", "Perlis Indera Kayangan", "Perlis Indera Kayangan", "09"],
     ["DE", "Bavaria", "BY", "BY"],
     ["DE", "Hamburg", "HH", "HH"],
     ["US", "California", "CA", "CA"],

@@ -816,7 +816,8 @@ describe("public holidays and busy periods", () => {
     sortOrder: 0,
     openingHours,
   })
-  const day = (n: number, activities: ReturnType<typeof place>[]) => ({
+  type Place = Omit<ReturnType<typeof place>, "suggestedTime"> & { suggestedTime: string | null }
+  const day = (n: number, activities: Place[]) => ({
     ...baseDay,
     id: `d${n}`,
     dayNumber: n,
@@ -885,6 +886,25 @@ describe("public holidays and busy periods", () => {
       }),
     ])
     assert.match(found!.message, /Hari Raya Aidilfitri is expected around this day in Malaysia/)
+  })
+
+  it("leaves out stops that end before a part-day holiday starts", () => {
+    const eve = holiday({ name: "Christmas Eve", startsAt: "18:00" })
+    const late = { ...place("b", "restaurant"), suggestedTime: "17:30" }
+    const open = { ...place("c", "attraction"), suggestedTime: null }
+    const days = [day(3, [place("a", "attraction"), late, open])]
+    const [found] = review(days, [note(3, { holidays: [eve] })])
+    assert.deepEqual(found!.activityIds, ["b", "c"])
+    assert.match(found!.message, /from 6:00 PM/)
+    const early = [day(3, [place("a", "attraction")])]
+    assert.deepEqual(review(early, [note(3, { holidays: [eve] })]), [])
+  })
+
+  it("does not promise a moon-based period on the traveler's dates", () => {
+    const ramadan = { ...goldenWeek, id: "ramadan", name: "Ramadan", estimated: true }
+    const [found] = review([day(3, [])], [note(3, { periods: [ramadan] })])
+    assert.equal(found!.title, "Ramadan: expected around your dates")
+    assert.match(found!.message, /expected around 29 Apr to 5 May/)
   })
 
   it("makes one finding for a day with two holidays, and only for stops in each place", () => {

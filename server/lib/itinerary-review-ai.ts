@@ -10,7 +10,7 @@ import {
   type ItineraryReviewSeverity,
   type ReviewableTrip,
 } from "./itinerary-review"
-import { dayNoteText } from "./day-notes"
+import { dayNoteTexts } from "./day-notes"
 import { proposalSchema, type Proposal } from "./proposals"
 import { createTripTools } from "./ai-tools"
 import { getModel, AI_PROVIDER_OPTIONS } from "./ai-config"
@@ -219,6 +219,8 @@ export function buildJudgmentPrompt(args: {
       ? trip.days.filter((day) => day.id === options.dayId)
       : trip.days
 
+  const inScope = new Set(days.map((day) => day.id))
+  const seasons = dayNoteTexts((trip.dayNotes ?? []).filter((n) => inScope.has(n.dayId)))
   const schedule = days
     .map((day) => {
       const header = `  Day ${day.dayNumber} [${day.id}] date=${day.date} (${new Date(`${day.date}T00:00:00Z`).toUTCString().slice(0, 3)})`
@@ -236,8 +238,8 @@ export function buildJudgmentPrompt(args: {
               .map(renderActivity)
               .join("\n")
           : "    (no activities)"
-      const note = trip.dayNotes?.find((n) => n.dayId === day.id)
-      return [header, ...(note ? [`    ${dayNoteText(note)}`] : []), stay, activities].join("\n")
+      const note = seasons.get(day.id)
+      return [header, ...(note ? [`    ${note}`] : []), stay, activities].join("\n")
     })
     .join("\n")
 

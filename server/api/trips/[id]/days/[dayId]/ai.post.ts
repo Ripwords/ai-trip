@@ -1,5 +1,5 @@
 import "zod/compile"
-import { and, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../../../../db"
 import { trips, itineraryDays, tripIdeas } from "../../../../../db/schema"
@@ -203,9 +203,18 @@ export default defineEventHandler(async (event) => {
     // Collect activities from OTHER days to avoid cross-day duplicates (especially restaurants)
     const allTripDays = await db.query.itineraryDays.findMany({
       where: eq(itineraryDays.tripId, id),
+      orderBy: asc(itineraryDays.dayNumber),
       with: {
         activities: {
-          columns: { id: true, name: true, type: true, placeId: true, lat: true, lng: true },
+          columns: {
+            id: true,
+            name: true,
+            type: true,
+            placeId: true,
+            lat: true,
+            lng: true,
+            address: true,
+          },
         },
       },
     })

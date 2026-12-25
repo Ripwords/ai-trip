@@ -414,9 +414,15 @@ export interface CountryRegion {
 }
 
 const _reverseGeocode = defineCachedFunction(
-  async (_event: unknown, lat: number, lng: number): Promise<CountryRegion | null> => {
+  async (
+    _event: unknown,
+    lat: number,
+    lng: number,
+    _area?: string,
+  ): Promise<CountryRegion | null> => {
     const response = await $fetch<{
       results: Array<{
+        types?: string[]
         address_components: Array<{ long_name: string; short_name: string; types: string[] }>
       }>
       status: string
@@ -441,10 +447,15 @@ const _reverseGeocode = defineCachedFunction(
       throw new Error(`Reverse geocoding failed: ${response.status}`)
     }
 
-    const parts = response.results.flatMap((r) => r.address_components)
-    const country = parts.find((c) => c.types.includes("country"))
+    // Google also lists neighbours, so the country and region must come from one
+    // result. A plus code often leaves the region out, so it is the last choice.
+    const has = (type: string) => (r: (typeof response.results)[number]) =>
+      r.address_components.find((c) => c.types.includes(type))
+    const inCountry = response.results.filter(has("country"))
+    const best = inCountry.find((r) => !r.types?.includes("plus_code")) ?? inCountry[0]
+    const country = best && has("country")(best)
     if (!country) return null
-    const region = parts.find((c) => c.types.includes("administrative_area_level_1"))
+    const region = has("administrative_area_level_1")(best)
     return {
       countryCode: country.short_name.toUpperCase(),
       countryName: country.long_name,
@@ -455,13 +466,25 @@ const _reverseGeocode = defineCachedFunction(
     maxAge: 60 * 60 * 24 * 30, // 30 days — borders don't move
     name: "reverse-geocode",
     group: "maps",
-    getKey: (_event: unknown, lat: number, lng: number) => `${lat.toFixed(2)},${lng.toFixed(2)}`,
+    // Without this the entry never expires in storage, and most points are never asked again.
+    swr: false,
+    // Points about a kilometre apart share an answer, but only when their addresses
+    // agree on the area. Without an address the shared cell is about 100 metres.
+    getKey: (_event: unknown, lat: number, lng: number, area?: string) =>
+      area ? `${lat.toFixed(2)},${lng.toFixed(2)},${area}` : `${lat.toFixed(3)},${lng.toFixed(3)}`,
   },
 )
 
-/** The country and region a point is in. Throws when Google can't be reached. */
-export function reverseGeocode(lat: number, lng: number): Promise<CountryRegion | null> {
-  return _reverseGeocode(null, lat, lng)
+/**
+ * The country and region a point is in. Throws when Google can't be reached.
+ * `area` is what the point's address says, and only decides who shares the answer.
+ */
+export function reverseGeocode(
+  lat: number,
+  lng: number,
+  area?: string,
+): Promise<CountryRegion | null> {
+  return _reverseGeocode(null, lat, lng, area)
 }
 
 // Place Photo (New) — Atmosphere SKU ($7/1K) — temporarily disabled.

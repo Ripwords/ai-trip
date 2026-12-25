@@ -88,7 +88,8 @@ const credits = [
           time, using the regular weekly hours. It also points out public holidays and well-known
           busy periods, but it does not know a place's special holiday hours. Some dates, such as
           Eid, follow the moon and can move by a day or two. A few countries, such as Nepal and
-          Qatar, have no holiday list yet.
+          Qatar, have no holiday list yet, and some lists are incomplete, so check official dates
+          for a trip planned around a holiday.
         </li>
         <li>
           <strong>Prices.</strong> Costs are estimates. Check the current price before you rely on

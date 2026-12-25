@@ -31,6 +31,7 @@ import {
 } from "../../../utils/ai-credit-cost"
 import { getTripWithRelations, loadPartySize } from "../../../lib/trips"
 import { buildFindingsCtx, buildTripContext, openDayLine } from "../../../lib/discuss-context"
+import { dayNotesKey } from "#shared/utils/day-notes"
 import { loadDayNotes } from "../../../lib/day-notes"
 import type { DayRef } from "../../../lib/proposal-targeting"
 import { allFindings } from "../../../lib/itinerary-review"
@@ -307,6 +308,7 @@ export default defineEventHandler(async (event) => {
           destination: trip.destination,
           mustRespect: trip.preferences?.mustRespect,
           dayNotes,
+          dayNotesKey: tripForCtx ? dayNotesKey(tripForCtx) : undefined,
         },
         proposalCollector,
       ),

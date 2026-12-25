@@ -8,7 +8,7 @@
 import { eq } from "drizzle-orm"
 import { db } from "../db"
 import { tripIdeas } from "../db/schema"
-import { dayNoteText, loadDayNotes } from "./day-notes"
+import { dayNoteTexts, loadDayNotes } from "./day-notes"
 import { getTripWithRelations, loadPartySize } from "./trips"
 import { getTripFlightsForUser } from "./trip-flights"
 import { buildTripOutline, type TripOutline, type TripOutlineInput } from "./trip-outline"
@@ -51,7 +51,7 @@ export async function buildOutlineForTrip(
 
   const flights = await getTripFlightsForUser({ tripId: trip.id, userId })
 
-  const dayNotes = new Map((await loadDayNotes(trip)).map((n) => [n.dayId, dayNoteText(n)]))
+  const dayNotes = dayNoteTexts(await loadDayNotes(trip))
 
   const input: TripOutlineInput = {
     destination: trip.destination,

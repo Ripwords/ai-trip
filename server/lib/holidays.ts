@@ -224,9 +224,14 @@ function states(countryCode: string): Record<string, string> {
   return data.getStates(countryCode, "en") ?? {}
 }
 
+/** Google adds a state's title in Malaysia: "Johor Darul Ta'zim" is Johor. */
+export function plainRegionName(name: string): string {
+  return name.replace(/ (Darul|Indera) .*$/i, "")
+}
+
 /** "Canton of Zürich" and "Zurich" both become "zurich". */
 function normalizeRegion(name: string): string {
-  return name
+  return plainRegionName(name)
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()

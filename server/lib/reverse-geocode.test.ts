@@ -57,3 +57,41 @@ test("a network error does not carry the API key into the logs", async () => {
   })
   await expect(reverseGeocode(1, 1)).rejects.toThrow("no answer")
 })
+
+const place = (country: [string, string], region?: [string, string]) => ({
+  types: ["political"],
+  address_components: [
+    ...(region
+      ? [{ long_name: region[0], short_name: region[1], types: ["administrative_area_level_1"] }]
+      : []),
+    { long_name: country[0], short_name: country[1], types: ["country", "political"] },
+  ],
+})
+
+test("the country and region come from one result, never mixed", async () => {
+  answer({
+    status: "OK",
+    results: [place(["Singapore", "SG"]), place(["Malaysia", "MY"], ["Johor", "Johor"])],
+  })
+  expect(await reverseGeocode(1.44, 103.78)).toMatchObject({ countryCode: "SG", region: null })
+
+  answer({
+    status: "OK",
+    results: [
+      place(["United Kingdom", "GB"]),
+      place(["United Kingdom", "GB"], ["Scotland", "Scotland"]),
+    ],
+  })
+  expect(await reverseGeocode(55.8, -2.03)).toMatchObject({ countryCode: "GB", region: null })
+})
+
+test("a plus code without a region does not hide the street address", async () => {
+  answer({
+    status: "OK",
+    results: [
+      { ...place(["Germany", "DE"]), types: ["plus_code"] },
+      place(["Germany", "DE"], ["Bavaria", "BY"]),
+    ],
+  })
+  expect(await reverseGeocode(48.15, 11.59)).toMatchObject({ region: { short: "BY" } })
+})
