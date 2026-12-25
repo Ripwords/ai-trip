@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { weatherLocations, weatherText } from "~/utils/trip-weather"
+import type { DayWeather } from "#shared/utils/weather"
 import { placeStyle } from "~/utils/place-colors"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 
@@ -39,18 +41,6 @@ interface TripData {
   preferences: Record<string, unknown> | null
 }
 
-interface DayForecast {
-  date: string
-  tempMax: number
-  tempMin: number
-  weatherCode: number
-}
-
-interface WeatherResponse {
-  forecasts: DayForecast[]
-  isHistorical: boolean
-}
-
 interface AirportMarker {
   code: string
   name: string | null
@@ -88,47 +78,26 @@ function toggleDaySelection(dayId: string) {
   selectedDayId.value = selectedDayId.value === dayId ? null : dayId
 }
 
-// Representative coordinate for weather fetch
-const representativeCoord = computed(() => {
-  for (const day of props.sortedDays) {
-    for (const a of day.activities) {
-      if (a.lat != null && a.lng != null) return { lat: a.lat, lng: a.lng }
-    }
-    if (day.accommodationLat != null && day.accommodationLng != null) {
-      return { lat: day.accommodationLat, lng: day.accommodationLng }
-    }
-  }
-  return null
-})
+const locations = computed(() => weatherLocations(props.sortedDays))
+const { data: weatherData } = useAsyncData(
+  () => `trip-weather-${props.tripId}-${JSON.stringify(locations.value)}`,
+  async () => {
+    const results = await Promise.all(
+      locations.value.map(({ lat, lng, dates }) =>
+        $fetch<DayWeather[]>("/api/weather", {
+          query: { lat, lng, dates: dates.join(",") },
+          retry: 0,
+        }).catch(() => []),
+      ),
+    )
+    return results.flat()
+  },
+  { lazy: true, server: false },
+)
 
-const weatherQuery = computed(() => {
-  if (!representativeCoord.value) return undefined
-  return {
-    lat: representativeCoord.value.lat,
-    lng: representativeCoord.value.lng,
-    startDate: props.trip.startDate,
-    endDate: props.trip.endDate,
-  }
-})
-
-const { data: weatherData } = useFetch<WeatherResponse>("/api/weather", {
-  query: weatherQuery,
-  lazy: true,
-  server: false,
-  watch: [weatherQuery],
-  immediate: true,
-})
-
-const weatherByDate = computed(() => {
-  const map = new Map<string, DayForecast>()
-  if (!weatherData.value?.forecasts) return map
-  for (const f of weatherData.value.forecasts) {
-    map.set(f.date, f)
-  }
-  return map
-})
-
-const isHistoricalWeather = computed(() => weatherData.value?.isHistorical ?? false)
+const weatherByDate = computed(
+  () => new Map(weatherData.value?.map((day) => [day.date, weatherText(day)])),
+)
 
 // Accommodation grouping
 interface AccommodationGroup {
@@ -380,9 +349,6 @@ function formatDayRange(dayNumbers: number[]): string {
           <div class="ov-card p-3">
             <div class="flex items-center justify-between px-1 pb-2">
               <h3 class="text-sm font-semibold text-sand-900">Itinerary</h3>
-              <span v-if="isHistoricalWeather" class="text-sm text-sand-600">
-                Weather from last year
-              </span>
             </div>
             <div class="space-y-px">
               <button
@@ -419,21 +385,24 @@ function formatDayRange(dayNumbers: number[]): string {
                   <div v-else-if="!day.activities.length" class="text-sm text-sand-600">
                     Nothing planned
                   </div>
-                </div>
-                <div
-                  v-if="weatherByDate.get(day.date)"
-                  class="ov-day-weather flex shrink-0 items-center gap-1"
-                >
-                  <Icon
-                    :name="getWeatherInfo(weatherByDate.get(day.date)!.weatherCode).icon"
-                    class="h-3.5 w-3.5"
-                  />
-                  <span class="text-sm tabular-nums"
-                    >{{ weatherByDate.get(day.date)!.tempMax }}°</span
+                  <div
+                    v-if="weatherByDate.has(day.date)"
+                    class="text-balance text-sm text-sand-700"
                   >
+                    {{ weatherByDate.get(day.date) }}
+                  </div>
                 </div>
               </button>
             </div>
+            <a
+              v-if="weatherByDate.size"
+              href="https://open-meteo.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="focus-ring mt-2 block px-1 text-sm text-sand-600 underline underline-offset-2"
+            >
+              Weather data by Open-Meteo
+            </a>
           </div>
 
           <!-- Accommodations -->
@@ -539,9 +508,6 @@ function formatDayRange(dayNumbers: number[]): string {
             Show all days
           </AppButton>
         </div>
-        <p v-if="isHistoricalWeather" class="px-1 pb-2 text-sm text-sand-600">
-          Weather from last year
-        </p>
         <div class="space-y-px">
           <button
             v-for="day in sortedDays"
@@ -577,19 +543,21 @@ function formatDayRange(dayNumbers: number[]): string {
               <div v-else-if="!day.activities.length" class="text-sm text-sand-600">
                 Nothing planned
               </div>
-            </div>
-            <div
-              v-if="weatherByDate.get(day.date)"
-              class="ov-day-weather flex shrink-0 items-center gap-1"
-            >
-              <Icon
-                :name="getWeatherInfo(weatherByDate.get(day.date)!.weatherCode).icon"
-                class="h-3.5 w-3.5"
-              />
-              <span class="text-sm tabular-nums">{{ weatherByDate.get(day.date)!.tempMax }}°</span>
+              <div v-if="weatherByDate.has(day.date)" class="text-balance text-sm text-sand-700">
+                {{ weatherByDate.get(day.date) }}
+              </div>
             </div>
           </button>
         </div>
+        <a
+          v-if="weatherByDate.size"
+          href="https://open-meteo.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="focus-ring mt-2 block px-1 text-sm text-sand-600 underline underline-offset-2"
+        >
+          Weather data by Open-Meteo
+        </a>
       </div>
 
       <!-- Accommodations -->
@@ -669,9 +637,6 @@ function formatDayRange(dayNumbers: number[]): string {
 }
 .ov-day-date {
   color: var(--color-sand-900);
-}
-.ov-day-weather {
-  color: var(--color-sand-600);
 }
 .ov-day-row:hover {
   background: var(--color-sand-100);
