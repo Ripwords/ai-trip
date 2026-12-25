@@ -2229,20 +2229,33 @@ onNuxtReady(async () => {
   tabsReady.value = true
 })
 const offline = useOffline()
+function saveTrip(worker: ServiceWorker | null, afterWrite = false) {
+  if (offline.value || !canWarmTrip(navigator)) return
+  // A service worker has no targetOrigin argument.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  worker?.postMessage({ type: "save-trip", id: tripId, today: todayCalendarDate(), afterWrite })
+}
 watch(
   () => tabsReady.value && !!trip.value,
   async () => {
     if (import.meta.dev || !("serviceWorker" in navigator) || !canWarmTrip(navigator)) return
-    const registration = await navigator.serviceWorker.ready
-    if (!offline.value && canWarmTrip(navigator))
-      registration.active?.postMessage({
-        type: "save-trip",
-        id: tripId,
-        today: todayCalendarDate(),
-      })
+    saveTrip((await navigator.serviceWorker.ready).active)
   },
   { once: true },
 )
+
+// A refetch updates the data but not the HTML used by an offline reload.
+function saveChanges() {
+  if (!import.meta.dev && trip.value) saveTrip(navigator.serviceWorker?.controller, true)
+}
+function onVisibilityChange() {
+  if (document.hidden) saveChanges()
+}
+onMounted(() => document.addEventListener("visibilitychange", onVisibilityChange))
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", onVisibilityChange)
+  saveChanges()
+})
 const sheetWanted = () =>
   showSettingsSheet.value ||
   generateSheetOpen.value ||

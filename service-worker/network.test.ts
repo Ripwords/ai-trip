@@ -82,7 +82,7 @@ describe("idle copies", () => {
     assert.equal((await storage.open()).entries.size, 0)
   })
 
-  it("refreshes yesterday's copies without duplicating an in-flight read", async () => {
+  it("refreshes 11-minute-old copies without duplicating an in-flight read", async () => {
     let count = 0
     const { copies, storage, read, finish } = setup(async (request) => {
       if (request.url === bookings.url) count++
@@ -90,7 +90,7 @@ describe("idle copies", () => {
       return json("fresh")
     })
     const old = json("old")
-    old.headers.set("date", "Thu, 01 Jan 1970 00:00:00 GMT")
+    old.headers.set("date", new Date(Date.now() - 11 * 60_000).toUTCString())
     const cache = await storage.open()
     await cache.put(bookings, old)
     await copies.warm(site, "1", "2026-12-25")
@@ -199,5 +199,160 @@ describe("network first", () => {
     assert.equal(loads.first("tab", bookings.url), undefined)
     loads.wrote("tab")
     assert.equal(loads.first("tab", bookings.url + "/other"), undefined)
+  })
+})
+
+const edit = new Request(site + "/api/trips/1", { method: "PUT" })
+const page = new Request(site + "/trips/1")
+const slow = async () => {
+  await Bun.sleep(25)
+  return json("live")
+}
+
+async function slowLoad(copies: SavedCopies, request: Request) {
+  const work: Promise<void>[] = []
+  const result = await copies.read(
+    request,
+    () => true,
+    (task) => work.push(task),
+  )
+  await Promise.all(work)
+  return result.saved
+}
+
+describe("writes on this device", () => {
+  it("waits across reloads and worker restarts, but keeps the old page for offline", async () => {
+    const { storage, copies } = setup(async () => json("old"))
+    await copies.warm(site, "1", "2026-12-25")
+    await copies.write(edit)
+    const restarted = new SavedCopies(storage, slow, 5)
+    const cache = await storage.open()
+    assert.equal(await (await cache.match(page))?.text(), "old")
+    for (const request of [page, bookings]) {
+      assert.equal(await slowLoad(restarted, request), false)
+      assert.equal(await slowLoad(restarted, request), true)
+    }
+  })
+
+  it("does not trust a read begun before or during an edit, even if it finishes last", async () => {
+    for (const before of [true, false]) {
+      const writing = Promise.withResolvers<Response>()
+      const reading = Promise.withResolvers<Response>()
+      const started = Promise.withResolvers<void>()
+      const writeStarted = Promise.withResolvers<void>()
+      const { copies, storage, read, finish } = setup(async (request) => {
+        if (request.method === "PUT") {
+          writeStarted.resolve()
+          return writing.promise
+        }
+        started.resolve()
+        return reading.promise
+      })
+      const pending = before ? started.promise.then(() => copies.write(edit)) : copies.write(edit)
+      if (!before) await writeStarted.promise
+      const load = read(false)
+      await Promise.all([started.promise, writeStarted.promise])
+      writing.resolve(json("ok"))
+      await pending
+      reading.resolve(json("stale"))
+      await Promise.all([load, finish()])
+      assert.equal(await slowLoad(new SavedCopies(storage, slow, 5), bookings), false)
+    }
+  })
+
+  it("blocks other tabs throughout overlapping writes and rewarms recent parts afterwards", async () => {
+    const writing = Promise.withResolvers<Response>()
+    const started = Promise.withResolvers<void>()
+    let value = "old"
+    const { copies, storage } = setup(async (request) => {
+      if (request === edit) {
+        started.resolve()
+        return writing.promise
+      }
+      return json(value)
+    })
+    await copies.warm(site, "1", "2026-12-25")
+    const pending = copies.write(edit)
+    await started.promise
+    await copies.write(edit.clone())
+    assert.equal(await slowLoad(new SavedCopies(storage, slow, 5), page), false)
+    writing.resolve(json("ok"))
+    await pending
+    value = "new"
+    await copies.warm(site, "1", "2026-12-25")
+    for (const key of [bookings, page])
+      assert.equal(await (await (await storage.open()).match(key))?.text(), "new")
+  })
+
+  it("updates hidden pages only once per write, including the saved tab", async () => {
+    const asked: string[] = []
+    const { copies, storage } = setup(async (request) => {
+      asked.push(request.url)
+      return json("latest")
+    })
+    const tab = new Request(page.url + "?tab=notes")
+    const cache = await storage.open()
+    await cache.put(tab, json("old"))
+    const hide = () => copies.warm(site, "1", "2026-12-25", true)
+    await hide()
+    assert.equal(asked.length, 0)
+    await copies.write(edit)
+    await hide()
+    await hide()
+    for (const key of [page, tab]) {
+      assert.equal(asked.filter((url) => url === key.url).length, 1)
+      assert.equal(await (await cache.match(key))?.text(), "latest")
+    }
+  })
+
+  it("does not trust a copy if the first marker lookup fails but storage recovers", async () => {
+    const { storage, read } = setup(slow)
+    const cache = await storage.open()
+    await cache.put(bookings, json("old"))
+    const match = cache.match.bind(cache)
+    cache.match = async (key) => {
+      cache.match = match
+      throw new Error("unavailable: " + key.url)
+    }
+    assert.equal((await read()).saved, false)
+  })
+
+  it("does not trust old copies if storage failed to open for the write", async () => {
+    const { storage, copies } = setup(async () => json("ok"))
+    await (await storage.open()).put(page, json("old"))
+    const open = storage.open
+    storage.open = async () => {
+      throw new Error("unavailable")
+    }
+    assert.equal((await copies.write(edit)).status, 200)
+    storage.open = open
+    assert.equal(await slowLoad(new SavedCopies(storage, slow, 5), page), false)
+  })
+
+  it("waits for the network if reading the marker fails", async () => {
+    const { storage, read, finish } = setup(slow)
+    const cache = await storage.open()
+    await cache.put(bookings, json("old"))
+    cache.match = async (key) => {
+      if (key.url !== bookings.url) throw new Error("unavailable")
+      return json("old")
+    }
+    assert.equal((await read()).saved, false)
+    await finish()
+  })
+
+  it("does not put a finishing write marker into a new account's cache", async () => {
+    const writing = Promise.withResolvers<Response>()
+    const started = Promise.withResolvers<void>()
+    const { copies, storage } = setup(async () => {
+      started.resolve()
+      return writing.promise
+    })
+    const pending = copies.write(edit)
+    await started.promise
+    await storage.delete(SAVED_CACHE)
+    writing.resolve(json("ok"))
+    await pending
+    assert.equal((await storage.open()).entries.size, 0)
   })
 })

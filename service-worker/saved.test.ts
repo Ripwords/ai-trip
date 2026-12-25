@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { keep, refused } from "./saved"
+import { keep, oldestAssets, refused } from "./saved"
 
 const site = "https://trip.example"
 
@@ -36,14 +36,15 @@ describe("saving a copy", () => {
         },
       }),
     )
-    await assert.rejects(keep(cache, new Request(`${site}/api/trips/1`), dropped, 5))
+    await assert.rejects(keep(cache, new Request(`${site}/api/trips/1`), dropped))
     assert.equal(cache.entries.get(`${site}/api/trips/1`), "old")
   })
 
   it("moves a refreshed copy to the end and drops the oldest over the limit", async () => {
-    const cache = cacheWith("/a", "/b", "/c")
-    await keep(cache, new Request(`${site}/a`), new Response("new"), 2)
-    assert.deepEqual(paths(cache), ["/c", "/a"])
+    const rest = Array.from({ length: 399 }, (_, i) => "/asset-" + i)
+    const cache = cacheWith("/a", "/b", ...rest)
+    await keep(cache, new Request(`${site}/a`), new Response("new"), oldestAssets)
+    assert.deepEqual(paths(cache), [...rest, "/a"])
     assert.equal(cache.entries.get(`${site}/a`), "new")
   })
 })
@@ -75,7 +76,7 @@ describe("a refused request", () => {
 
 describe("space for saved trips", () => {
   it("keeps the essentials of 50 trips through a flood of stops and tab URLs", async () => {
-    const essentials = ["/dashboard", "/api/trips", "/flights", "/api/flights"]
+    const essentials = ["/__plantrip-write", "/dashboard", "/api/trips", "/flights", "/api/flights"]
     for (let id = 1; id <= 50; id++) {
       essentials.push(`/trips/${id}`)
       for (const part of [

@@ -3,13 +3,12 @@
 import { SAVED_CACHE } from "../shared/utils/saved-copies"
 import { offlinePage } from "./offline-page"
 import { notificationFrom, ruleFor, sameOriginPath } from "./rules"
-import { keep } from "./saved"
+import { keep, oldestAssets } from "./saved"
 import { FirstLoads, SavedCopies } from "./network"
 
 declare const self: ServiceWorkerGlobalScope
 
 const ASSET_CACHE = "plantrip-assets"
-const MAX_ASSETS = 400
 const copies = new SavedCopies(caches, (request) => fetch(request))
 const loads = new FirstLoads()
 
@@ -35,7 +34,7 @@ async function asset(event: FetchEvent): Promise<Response> {
   if (response.status === 200) {
     const copy = response.clone()
     event.waitUntil(
-      caches.open(ASSET_CACHE).then((cache) => keep(cache, event.request, copy, MAX_ASSETS)),
+      caches.open(ASSET_CACHE).then((cache) => keep(cache, event.request, copy, oldestAssets)),
     )
   }
   return response
@@ -66,13 +65,13 @@ self.addEventListener("message", (event) => {
   if (event.data?.type === "reachable?") {
     const client = event.source
     client?.postMessage({ type: "reachable", yes: reachable !== false })
-    if (client && "id" in client && loads.usedCopy(client.id))
-      client.postMessage({ type: "saved-copy" })
+    const state = client && "id" in client && loads.usedCopy(client.id)
+    if (state) client.postMessage({ type: "saved-copy", state })
   }
   if (event.data?.type === "save-trip") {
     const { id, today } = event.data
     if (typeof id === "string" && typeof today === "string")
-      event.waitUntil(copies.warm(self.location.origin, id, today))
+      event.waitUntil(copies.warm(self.location.origin, id, today, event.data.afterWrite === true))
   }
 })
 
@@ -86,11 +85,24 @@ async function saved(event: FetchEvent): Promise<Response> {
       (work) => event.waitUntil(work),
     )
     if (result.saved) {
-      loads.markSaved(id)
-      if (id && !navigation)
-        event.waitUntil(
-          self.clients.get(id).then((client) => client?.postMessage({ type: "saved-copy" })),
-        )
+      // Navigations may finish before the new page has its message listener.
+      if (navigation) loads.markSaved(id, "saved")
+      event.waitUntil(
+        (async () => {
+          const key = event.request.url
+          if (id && !navigation)
+            (await self.clients.get(id))?.postMessage({ type: "saved-copy", state: "saved", key })
+          if (await result.saving) {
+            if (navigation) loads.markSaved(id, "ready")
+            if (id)
+              (await self.clients.get(id))?.postMessage({
+                type: "copy-ready",
+                key: navigation ? undefined : key,
+              })
+            await setReachable(true)
+          }
+        })(),
+      )
     } else {
       event.waitUntil(setReachable(true))
     }
@@ -112,17 +124,10 @@ async function offline(): Promise<Response> {
 self.addEventListener("fetch", (event) => {
   const { request } = event
   if (request.mode === "navigate") loads.start(event.resultingClientId)
-  if (request.method !== "GET") {
-    const { origin, pathname } = new URL(request.url)
-    // The automatic itinerary review is a read sent as a POST.
-    if (
-      origin === self.location.origin &&
-      /^\/api\/(trips|flights)(\/|$)/.test(pathname) &&
-      !pathname.endsWith("/review")
-    )
-      loads.wrote(event.clientId)
-  }
   switch (ruleFor(request, self.location.origin)) {
+    case "write":
+      loads.wrote(event.clientId)
+      return event.respondWith(copies.write(request, (task) => event.waitUntil(task)))
     case "asset":
       return event.respondWith(asset(event))
     case "saved-page":
