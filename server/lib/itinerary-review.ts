@@ -40,6 +40,11 @@ export interface ReviewableDay {
   travelSegments: ReviewableTravelSegment[]
 }
 
+type StayDay = Pick<
+  ReviewableDay,
+  "dayNumber" | "accommodationName" | "accommodationLat" | "accommodationLng"
+>
+
 export interface ReviewableFlight {
   departureAirport: string | null
   arrivalAirport: string | null
@@ -211,9 +216,10 @@ const OPENING_GRACE_MINUTES = 5
 const CLOSE_OVERRUN_GRACE_MINUTES = 15
 
 /** Where the traveler sleeps after `day`: the day's own accommodation, or the most recent prior day's. */
-function effectiveAccommodation(
-  day: ReviewableDay,
-  allDays: ReviewableDay[],
+/** Where the traveler sleeps on `day`: its own stay, else the last one set before it. */
+export function effectiveAccommodation(
+  day: StayDay,
+  allDays: StayDay[],
 ): { name: string | null; lat: number; lng: number } | null {
   if (day.accommodationLat != null && day.accommodationLng != null) {
     return { name: day.accommodationName, lat: day.accommodationLat, lng: day.accommodationLng }

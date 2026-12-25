@@ -403,6 +403,67 @@ export function geocode(
   return _geocode(null, address)
 }
 
+// ── Cached: Reverse Geocoding — Essentials SKU ($5/1K — cache 30d) ──
+
+export interface CountryRegion {
+  /** ISO 3166-1 alpha-2, upper case. */
+  countryCode: string
+  countryName: string
+  /** administrative_area_level_1, when the place has one. */
+  region: { long: string; short: string } | null
+}
+
+const _reverseGeocode = defineCachedFunction(
+  async (_event: unknown, lat: number, lng: number): Promise<CountryRegion | null> => {
+    const response = await $fetch<{
+      results: Array<{
+        address_components: Array<{ long_name: string; short_name: string; types: string[] }>
+      }>
+      status: string
+    }>("https://maps.googleapis.com/maps/api/geocode/json", {
+      params: {
+        latlng: `${lat},${lng}`,
+        language: "en",
+        key: getServerMapsApiKey(),
+      },
+      // The plan check waits for this on every change, so give up early.
+      timeout: 3000,
+      retry: 0,
+    }).catch(() => {
+      // The original error quotes the URL, and the URL holds the API key.
+      throw new Error("Reverse geocoding failed: no answer")
+    })
+
+    // Open sea has no address, and that never changes. Anything else (quota,
+    // a bad minute) throws, because a thrown error is not cached.
+    if (response.status === "ZERO_RESULTS") return null
+    if (response.status !== "OK") {
+      throw new Error(`Reverse geocoding failed: ${response.status}`)
+    }
+
+    const parts = response.results.flatMap((r) => r.address_components)
+    const country = parts.find((c) => c.types.includes("country"))
+    if (!country) return null
+    const region = parts.find((c) => c.types.includes("administrative_area_level_1"))
+    return {
+      countryCode: country.short_name.toUpperCase(),
+      countryName: country.long_name,
+      region: region ? { long: region.long_name, short: region.short_name } : null,
+    }
+  },
+  {
+    maxAge: 60 * 60 * 24 * 30, // 30 days — borders don't move
+    name: "reverse-geocode",
+    group: "maps",
+    getKey: (_event: unknown, lat: number, lng: number) => `${lat.toFixed(2)},${lng.toFixed(2)}`,
+  },
+)
+
+/** The country and region a point is in. Throws when Google can't be reached. */
+export function reverseGeocode(lat: number, lng: number): Promise<CountryRegion | null> {
+  return _reverseGeocode(null, lat, lng)
+}
+
 // Place Photo (New) — Atmosphere SKU ($7/1K) — temporarily disabled.
 // The image rendering paths in the UI have been stripped to eliminate
 // this line item entirely. Restore by re-introducing a getPlacePhoto
