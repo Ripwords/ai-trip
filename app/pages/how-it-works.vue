@@ -87,6 +87,12 @@ const credits = [
           time, using the regular weekly hours. It does not know about public holidays.
         </li>
         <li>
+          <strong>Weather.</strong> Overview shows a forecast for today at your destination and the
+          next six days. For later dates, “Usually” shows recent years’ temperatures and how often
+          it rained or snowed around that date. Weather covers the first 12 areas of your trip.
+          Check the forecast again closer to your trip.
+        </li>
+        <li>
           <strong>Prices.</strong> Costs are estimates. Check the current price before you rely on
           one.
         </li>

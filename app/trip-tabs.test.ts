@@ -106,8 +106,10 @@ describe("the overview", () => {
     expect(overview).not.toContain("~last year")
   })
 
-  it("says the weather is last year's on a phone too", () => {
-    expect(overview.match(/Weather from last year/g)?.length).toBe(2)
+  it("shows the day's weather and credits the source on phone and desktop", () => {
+    expect(overview.match(/weatherByDate\.get\(day\.date\)/g)?.length).toBe(2)
+    expect(overview.match(/Weather data by Open-Meteo/g)?.length).toBe(2)
+    expect(overview).not.toContain("Weather from last year")
   })
 
   it("calls them stops, like the itinerary does", () => {
