@@ -132,7 +132,9 @@ export function buildFeedEvents({
       kind: "allDay",
       title: `Stay: ${stay.name}`,
       start: stay.checkIn,
-      end: stay.checkOut,
+      // iCal's end is exclusive, so the day after check-out makes the bar reach
+      // check-out day: a 4-night stay shows on 5 days, check-in to check-out.
+      end: nextDay(stay.checkOut),
       ...details(stay.address, [tripNames.get(stay.tripId)]),
     })
   }

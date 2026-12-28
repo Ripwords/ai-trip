@@ -85,14 +85,15 @@ describe("buildFeedEvents", () => {
     assert.equal(event?.kind === "timed" && event.end.toISOString(), "2027-01-10T02:30:00.000Z")
   })
 
-  it("turns a stay into one all-day event spanning check-in to check-out", () => {
+  it("turns a stay into one all-day event that covers the check-out day", () => {
     const [event] = build({ stays: [stay] })
     assert.deepEqual(event, {
       uid: "stay-s1@plantrip.my",
       kind: "allDay",
       title: "Stay: Hotel Gion",
       start: "2027-01-10",
-      end: "2027-01-13",
+      // Exclusive end: the day after check-out, so the bar reaches check-out day.
+      end: "2027-01-14",
       location: "1 Gion, Kyoto",
       description: "Kyoto",
     })
@@ -133,7 +134,7 @@ describe("serializeICalendar", () => {
     assert.match(ics, /DTSTART:20270110T013000Z\r\n/)
     assert.match(ics, /DTEND:20270110T040500Z\r\n/)
     assert.match(ics, /DTSTART;VALUE=DATE:20270110\r\n/)
-    assert.match(ics, /DTEND;VALUE=DATE:20270113\r\n/)
+    assert.match(ics, /DTEND;VALUE=DATE:20270114\r\n/)
     assert.match(ics, /DTSTAMP:20261207T100000Z\r\n/)
     assert.match(ics, /UID:stay-s1@plantrip.my\r\n/)
   })
