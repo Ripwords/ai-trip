@@ -63,6 +63,8 @@ export interface FeedInput {
 
 const UID_DOMAIN = "plantrip.my"
 const ONE_HOUR_MS = 60 * 60 * 1000
+/** How far a hand-typed flight time may sit from the tracked departure and still be that flight. */
+const SAME_FLIGHT_MS = 12 * ONE_HOUR_MS
 
 const RESERVATION_LABELS: Record<string, string> = {
   flight: "Flight",
@@ -118,6 +120,31 @@ function flightEvent(flight: FeedFlight, tripNames: Map<string, string>): FeedEv
   }
 }
 
+/**
+ * Flight bookings that repeat a tracked flight. Nothing links the two, so each tracked flight
+ * claims at most one: the closest in its trip. An unmatched booking stays, because a missing
+ * flight is worse than a doubled one.
+ */
+function trackedBookingIds(flights: FeedFlight[], reservations: FeedReservation[]): Set<string> {
+  const claimed = new Set<string>()
+  for (const { tripId, departureTime } of flights) {
+    if (!tripId || !departureTime) continue
+    let closest: string | null = null
+    let closestGap = SAME_FLIGHT_MS
+    for (const r of reservations) {
+      if (r.type !== "flight" || r.status === "cancelled" || r.tripId !== tripId) continue
+      if (!r.startDate || claimed.has(r.id)) continue
+      const gap = Math.abs(r.startDate.getTime() - departureTime.getTime())
+      if (gap <= closestGap) {
+        closest = r.id
+        closestGap = gap
+      }
+    }
+    if (closest) claimed.add(closest)
+  }
+  return claimed
+}
+
 export function buildFeedEvents({
   flights,
   stays,
@@ -139,7 +166,9 @@ export function buildFeedEvents({
     })
   }
 
+  const tracked = trackedBookingIds(flights, reservations)
   for (const r of reservations) {
+    if (tracked.has(r.id)) continue
     // A stay-sourced booking duplicates the stay event above.
     if (r.source === "stay" || r.status === "cancelled" || !r.startDate) continue
     events.push({
