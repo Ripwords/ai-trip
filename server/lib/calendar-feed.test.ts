@@ -116,6 +116,39 @@ describe("buildFeedEvents", () => {
     })
     assert.deepEqual(events, [])
   })
+
+  describe("a flight booking beside a tracked flight", () => {
+    const booking: FeedReservation = {
+      ...reservation,
+      id: "b1",
+      type: "flight",
+      name: "KIX-TPE",
+      // Eight hours before the tracked departure.
+      startDate: new Date("2027-01-09T17:30:00Z"),
+    }
+    const uids = (reservations: FeedReservation[], flights = [flight]) =>
+      build({ flights, reservations }).map((e) => e.uid.split("@")[0])
+
+    it("is left out, since the tracked flight has the airline's times", () => {
+      assert.deepEqual(uids([booking]), ["flight-f1"])
+    })
+
+    it("stays when nothing tracked matches it", () => {
+      assert.deepEqual(uids([booking], []), ["reservation-b1"])
+      assert.deepEqual(uids([{ ...booking, tripId: "t2" }]), ["flight-f1", "reservation-b1"])
+      const home = { ...booking, startDate: new Date("2027-01-13T09:00:00Z") }
+      assert.deepEqual(uids([home]), ["flight-f1", "reservation-b1"])
+    })
+
+    it("hides only the closest booking for each tracked flight", () => {
+      const connection = { ...booking, id: "b2", startDate: new Date("2027-01-10T12:00:00Z") }
+      assert.deepEqual(uids([connection, booking]), ["flight-f1", "reservation-b2"])
+    })
+
+    it("never hides other kinds of booking", () => {
+      assert.deepEqual(uids([{ ...booking, type: "transport" }]), ["flight-f1", "reservation-b1"])
+    })
+  })
 })
 
 describe("serializeICalendar", () => {
