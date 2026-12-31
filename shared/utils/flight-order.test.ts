@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { compareFlightsByDeparture, departureInstant, isUpcomingFlight } from "./flight-order"
+import {
+  compareFlightsByDeparture,
+  departureInstant,
+  findNextFlight,
+  isUpcomingFlight,
+} from "./flight-order"
 
 /**
  * KUL -> DXB -> LHR -> KEF out, KEF -> CDG -> DXB -> KUL back. Every connection
@@ -104,5 +109,42 @@ describe("isUpcomingFlight", () => {
   it("counts yesterday's flight as past", () => {
     const yesterday = { flightDate: "2025-09-13", departureTime: "2025-09-13T22:27:00Z" }
     assert.equal(isUpcomingFlight(yesterday, "2025-09-14"), false)
+  })
+})
+
+describe("findNextFlight", () => {
+  // SIN 00:55 on Dec 31, home again on Jan 4.
+  const outbound = { flightDate: "2026-12-31", departureTime: "2026-12-30T16:55:00Z" }
+  const homeward = { flightDate: "2027-01-04", departureTime: "2027-01-04T05:00:00Z" }
+  const at = (iso: string) => Date.parse(iso)
+
+  it("moves on once today's flight has left", () => {
+    const next = findNextFlight([outbound, homeward], "2026-12-31", at("2026-12-31T00:03:00Z"))
+    assert.equal(next, homeward)
+  })
+
+  it("keeps today's flight until it leaves", () => {
+    const next = findNextFlight([outbound, homeward], "2026-12-31", at("2026-12-30T16:54:00Z"))
+    assert.equal(next, outbound)
+  })
+
+  it("returns null when every flight has left", () => {
+    assert.equal(findNextFlight([outbound], "2026-12-31", at("2026-12-31T00:03:00Z")), null)
+  })
+
+  it("picks the soonest departure whatever order the rows come in", () => {
+    const next = findNextFlight([homeward, outbound], "2026-12-30", at("2026-12-30T10:00:00Z"))
+    assert.equal(next, outbound)
+  })
+
+  it("finds a red-eye filed under yesterday that has not left yet", () => {
+    const redEye = { flightDate: "2026-12-30", departureTime: "2026-12-31T00:30:00Z" }
+    assert.equal(findNextFlight([redEye], "2026-12-31", at("2026-12-31T00:10:00Z")), redEye)
+  })
+
+  it("keeps a flight with no known time through its own day, then drops it", () => {
+    const untimed = { flightDate: "2026-12-31", departureTime: null }
+    assert.equal(findNextFlight([untimed], "2026-12-31", at("2026-12-31T12:00:00Z")), untimed)
+    assert.equal(findNextFlight([untimed], "2027-01-01", at("2027-01-01T01:00:00Z")), null)
   })
 })

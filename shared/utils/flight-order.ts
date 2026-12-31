@@ -30,14 +30,13 @@ const MIDNIGHT_UTC_SUFFIX = "T00:00:00Z"
  * instead of at the end of the list.
  */
 export function departureInstant(flight: OrderableFlight): number {
-  if (flight.departureTime) {
-    const parsed =
-      flight.departureTime instanceof Date
-        ? flight.departureTime.getTime()
-        : Date.parse(flight.departureTime)
-    if (!Number.isNaN(parsed)) return parsed
-  }
-  return Date.parse(flight.flightDate + MIDNIGHT_UTC_SUFFIX)
+  return knownDeparture(flight) ?? Date.parse(flight.flightDate + MIDNIGHT_UTC_SUFFIX)
+}
+
+function knownDeparture({ departureTime }: OrderableFlight): number | null {
+  if (!departureTime) return null
+  const parsed = departureTime instanceof Date ? departureTime.getTime() : Date.parse(departureTime)
+  return Number.isNaN(parsed) ? null : parsed
 }
 
 /** Ascending by departure instant. Negate the result for newest-first. */
@@ -54,4 +53,23 @@ export function compareFlightsByDeparture(a: OrderableFlight, b: OrderableFlight
  */
 export function isUpcomingFlight(flight: OrderableFlight, todayIso: string): boolean {
   return departureInstant(flight) >= Date.parse(todayIso + MIDNIGHT_UTC_SUFFIX)
+}
+
+/**
+ * The soonest flight that has not left as of the instant `now`.
+ *
+ * Unlike `isUpcomingFlight`, a flight that left earlier today is out. A row
+ * with no departure time can't be checked against the clock, so it counts until
+ * its `flightDate` is before `todayIso`, the viewer's calendar day.
+ */
+export function findNextFlight<T extends OrderableFlight>(
+  flights: readonly T[],
+  todayIso: string,
+  now: number,
+): T | null {
+  const ahead = flights.filter((flight) => {
+    const departure = knownDeparture(flight)
+    return departure === null ? flight.flightDate >= todayIso : departure > now
+  })
+  return ahead.toSorted(compareFlightsByDeparture)[0] ?? null
 }
