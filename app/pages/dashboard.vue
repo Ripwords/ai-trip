@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { findNextFlight } from "#shared/utils/flight-order"
 import { recapSeasonYear } from "#shared/utils/recap"
 import { buildPassportHistory } from "#shared/utils/passport-history"
 import type {
@@ -57,8 +58,11 @@ const todayDate = computed(() => new Date(`${today.value}T00:00:00`))
 
 // Zero until mounted: the server can't know the viewer's clock, and both renders must match.
 const nowMinutes = ref(0)
+// An instant is the same in every zone, so hydration can reuse the server's.
+const nowInstant = useState("dashboard-now", () => Date.now())
 function readClock() {
   const now = new Date()
+  nowInstant.value = now.getTime()
   nowMinutes.value = now.getHours() * 60 + now.getMinutes()
 }
 onMounted(readClock)
@@ -160,8 +164,8 @@ const hasStats = computed(() => {
   return history.totalFlights > 0 || history.countries.length > 0
 })
 
-const nextFlight = computed(
-  () => flights.value?.find((flight) => flight.flightDate >= today.value) ?? null,
+const nextFlight = computed(() =>
+  findNextFlight(flights.value ?? [], today.value, nowInstant.value),
 )
 const nextFlightRoute = computed(() =>
   [nextFlight.value?.departureAirport, nextFlight.value?.arrivalAirport]
@@ -239,8 +243,10 @@ const briefing = computed(() =>
     >
       <TravelScene band :kind="nextTrip ? sceneForCountry(nextTrip.countryCode) : 'sky'" />
       <div class="relative grid gap-3" :class="nextFlight && nextTrip ? 'sm:grid-cols-2' : ''">
+        <!-- Keyed: NuxtTime keeps the server's date if the flight changes while hydrating. -->
         <NuxtLink
           v-if="nextFlight"
+          :key="nextFlight.id"
           to="/flights"
           class="flex items-center gap-3 rounded-2xl border border-sand-200 bg-white p-4 transition hover:border-sand-300 focus-ring"
         >
@@ -261,8 +267,10 @@ const briefing = computed(() =>
           <span class="shrink-0 text-right text-sm text-sand-600">
             <NuxtTime
               class="block"
-              :datetime="nextFlight.flightDate + 'T00:00:00Z'"
-              time-zone="UTC"
+              :datetime="nextFlight.departureTime ?? nextFlight.flightDate + 'T00:00:00Z'"
+              :time-zone="
+                nextFlight.departureTime ? (nextFlight.departureTimeZone ?? undefined) : 'UTC'
+              "
               locale="en-US"
               weekday="short"
               month="short"
