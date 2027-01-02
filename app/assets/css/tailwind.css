@@ -367,6 +367,24 @@
   }
 }
 
+/* iOS only. Its native date and time fields size themselves, ignoring `width`, so
+   they spill over the next column and sit taller than the fields beside them. */
+@supports (-webkit-touch-callout: none) {
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+  }
+  input::-webkit-date-and-time-value {
+    margin: 0;
+    min-height: 1.5em;
+    text-align: start;
+  }
+}
+
 /* Smooth transition when toggling dark mode */
 html.transitioning,
 html.transitioning * {
