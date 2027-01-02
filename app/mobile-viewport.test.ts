@@ -552,3 +552,17 @@ describe("other bottom sheets and overlays", () => {
     assert.deepEqual(offenders, [], "use dvh (or svh/lvh where deliberate), never vh")
   })
 })
+
+describe("iOS date and time fields", () => {
+  it("drops the native control, whose own width ignores the column it sits in", () => {
+    const css = code(read("./assets/css/tailwind.css"))
+    const start = css.indexOf("@supports (-webkit-touch-callout: none)")
+    assert.ok(start > -1, "the iOS-only block is missing")
+    const block = css.slice(start, css.indexOf("\n}\n", start))
+    for (const type of ["date", "time", "datetime-local"]) {
+      assert.ok(block.includes(`input[type="${type}"]`), `${type} fields are not covered`)
+    }
+    assert.match(block, /-webkit-appearance: none/)
+    assert.match(block, /min-width: 0/)
+  })
+})
