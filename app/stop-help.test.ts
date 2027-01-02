@@ -13,7 +13,7 @@ describe("help on the stop", () => {
     expect(line).toContain("Hide")
     expect(line).toMatch(/v-if="canSuggestFix"/)
     expect(line).not.toContain("text-xs")
-    expect(page).toContain(':can-suggest-fix="!isViewer"')
+    expect(page).toContain(':can-suggest-fix="canManage"')
   })
 })
 

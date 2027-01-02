@@ -1,3 +1,5 @@
+import type { GuestLevel } from "#shared/utils/guest-access"
+
 export interface TripActivity {
   id: string
   name: string
@@ -76,4 +78,6 @@ export interface TripResponse {
   } | null
   days: TripDay[]
   _role: string
+  /** What a guest may do here. Null for members. */
+  _guest: GuestLevel | null
 }

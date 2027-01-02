@@ -13,7 +13,7 @@ const querySchema = z.object({
 
 /** What removing these stops would take with them that Undo cannot bring back. */
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "edit")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
   const { ids } = await getValidatedQuery(event, querySchema.parse)
 

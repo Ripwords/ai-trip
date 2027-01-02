@@ -2,7 +2,7 @@ import { uuidParamsSchema } from "../../utils/schemas"
 import { getTripWithRelations } from "../../lib/trips"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
 
   const access = await requireTripAccess(id, session.user.id)
@@ -26,6 +26,7 @@ export default defineEventHandler(async (event) => {
   return {
     ...rest,
     _role: access.role,
+    _guest: session.guest,
     shareToken: access.role === "owner" ? trip.shareToken : null,
     copiedFromShared: copiedFromTripId !== null,
   }

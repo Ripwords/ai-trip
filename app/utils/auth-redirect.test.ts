@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   AUTH_ERROR_ROUTE,
   hasAuthErrorCode,
+  isJoinedTrip,
   resolveAuthRedirect,
   resolveSignInTarget,
   sanitizeReturnPath,
@@ -428,5 +429,22 @@ describe("resolveSignInTarget", () => {
     ]) {
       assert.equal(resolveSignInTarget(selfTarget), "/dashboard", `${selfTarget} is a dead end`)
     }
+  })
+})
+
+describe("a trip joined with a code", () => {
+  const joined = { abc: "token" }
+  it("opens for the trip that was joined", () => {
+    assert.equal(isJoinedTrip("/trips/abc", joined), true)
+  })
+  it("opens nothing else", () => {
+    for (const path of [
+      "/trips/other",
+      "/trips",
+      "/trips/abc/more",
+      "/dashboard",
+      "/trips/toString",
+    ])
+      assert.equal(isJoinedTrip(path, joined), false, path)
   })
 })

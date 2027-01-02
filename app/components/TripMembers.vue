@@ -8,6 +8,7 @@ interface Member {
   status: string
   invitedEmail?: string | null
   expiresAt?: string | null
+  isGuest: boolean
   user: { id: string; name: string; email: string; image: string | null } | null
   createdAt: string
 }
@@ -15,6 +16,8 @@ interface Member {
 const props = defineProps<{
   tripId: string
   currentRole: string
+  /** A guest sees who is going, and nothing to manage. */
+  guest?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -106,8 +109,15 @@ async function handleRemove(member: Member) {
     message:
       member.status === "pending"
         ? `The link sent to ${name} will stop working.`
-        : "They won't be able to open this trip any more. What they added stays.",
-    confirmText: member.status === "pending" ? "Revoke invite" : "Remove member",
+        : member.isGuest
+          ? "They won't be able to open this trip any more, and the code changes so they can't rejoin. What they added stays."
+          : "They won't be able to open this trip any more. What they added stays.",
+    confirmText:
+      member.status === "pending"
+        ? "Revoke invite"
+        : member.isGuest
+          ? "Remove guest"
+          : "Remove member",
     destructive: true,
   })
   if (!ok) return
@@ -116,6 +126,9 @@ async function handleRemove(member: Member) {
     await $fetch(`/api/trips/${props.tripId}/members/${member.id}`, {
       method: "DELETE",
     })
+    if (member.isGuest) {
+      toast.success(`Removed ${name}. Use Share to send the new code to anyone still to join.`)
+    }
     await refresh()
     emit("changed")
   } catch (e: unknown) {
@@ -183,7 +196,7 @@ const roleBadgeClass: Record<string, string> = {
     <div class="flex items-center justify-between gap-3">
       <h3 class="text-base font-semibold text-sand-900">Trip members</h3>
       <AppButton
-        v-if="(currentRole === 'owner' || currentRole === 'editor') && !showInvite"
+        v-if="(currentRole === 'owner' || currentRole === 'editor') && !guest && !showInvite"
         ref="inviteButton"
         look="primary"
         icon="lucide:user-plus"
@@ -298,7 +311,12 @@ const roleBadgeClass: Record<string, string> = {
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <select
-            v-if="currentRole === 'owner' && member.role !== 'owner' && member.status === 'active'"
+            v-if="
+              currentRole === 'owner' &&
+              member.role !== 'owner' &&
+              member.status === 'active' &&
+              !member.isGuest
+            "
             :value="member.role"
             :aria-label="`Role for ${member.user?.name || 'this member'}`"
             class="min-h-11 rounded-lg border border-sand-300 px-2 text-sm text-sand-700 input-focus"
@@ -310,9 +328,9 @@ const roleBadgeClass: Record<string, string> = {
           <span
             v-else
             class="rounded-full px-2.5 py-0.5 text-sm font-medium"
-            :class="roleBadgeClass[member.role] || 'bg-sand-100 text-sand-700'"
+            :class="(!member.isGuest && roleBadgeClass[member.role]) || 'bg-sand-100 text-sand-700'"
           >
-            {{ formatType(member.role) }}
+            {{ member.isGuest ? "Guest" : formatType(member.role) }}
           </span>
           <AppButton
             v-if="currentRole === 'owner' && member.role !== 'owner'"
@@ -365,7 +383,7 @@ const roleBadgeClass: Record<string, string> = {
     </div>
 
     <!-- Leave trip (non-owners only) -->
-    <div v-if="currentRole !== 'owner'" class="mt-4 border-t border-sand-100 pt-4">
+    <div v-if="currentRole !== 'owner' && !guest" class="mt-4 border-t border-sand-100 pt-4">
       <AppButton look="quiet-danger" icon="lucide:log-out" @click="handleLeave">
         Leave trip
       </AppButton>

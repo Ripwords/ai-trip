@@ -17,7 +17,7 @@ import { getReceiptStorage } from "../../../../../../lib/receipt-storage"
  * forwardable, and a receipt carries card digits, addresses and names.
  */
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id, expenseId, attachmentId } = await getValidatedRouterParams(
     event,
     expenseAttachmentParamsSchema.parse,

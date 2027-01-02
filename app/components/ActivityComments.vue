@@ -9,6 +9,7 @@ interface ActivityComment {
 const props = defineProps<{
   tripId: string
   activityId: string
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -82,7 +83,7 @@ async function post() {
     </ul>
     <p v-else class="text-sm text-sand-600">No comments yet.</p>
 
-    <form class="mt-2 flex items-end gap-2" @submit.prevent="post">
+    <form v-if="!readonly" class="mt-2 flex items-end gap-2" @submit.prevent="post">
       <label :for="inputId" class="sr-only">Add a comment</label>
       <input
         :id="inputId"

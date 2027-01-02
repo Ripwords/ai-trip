@@ -27,6 +27,8 @@ interface SharedDay {
 }
 
 interface SharedTrip {
+  needsCode: boolean
+  openTripId: string | null
   destination: string
   startDate: string
   endDate: string
@@ -44,7 +46,13 @@ const {
   status: loadStatus,
   refresh,
 } = useLazyFetch<SharedTrip>(`/api/shared/${token}`)
+const codeNeeded = computed(() => error.value?.statusCode === 401)
 const linkIsDead = computed(() => [400, 404, 410].includes(error.value?.statusCode ?? 0))
+
+async function handleJoined(openTripId: string | null) {
+  if (openTripId) await navigateTo(`/trips/${openTripId}`)
+  else await refresh()
+}
 
 // Copying needs an account. Signed-out visitors sign in and come back with
 // ?copy=1, which reopens the dialog so they land where they left off.
@@ -156,7 +164,10 @@ function mapsLinkFor(activity: SharedActivity): string {
 
 <template>
   <div class="mx-auto max-w-6xl px-4 py-8">
-    <div v-if="error" role="alert" class="mx-auto max-w-md py-12 text-center">
+    <div v-if="codeNeeded" class="py-8">
+      <GuestJoinForm :token="token" @joined="handleJoined" />
+    </div>
+    <div v-else-if="error" role="alert" class="mx-auto max-w-md py-12 text-center">
       <template v-if="linkIsDead">
         <h1 class="font-display text-2xl text-sand-900">This link doesn't work any more</h1>
         <p class="mt-2 text-sand-600">
@@ -229,9 +240,17 @@ function mapsLinkFor(activity: SharedActivity): string {
         >
           {{ getTripStatus(trip.startDate, trip.endDate, trip.status).label }}
         </span>
-        <div class="mt-4 flex justify-center">
+        <div v-if="trip.openTripId || !trip.needsCode" class="mt-4 flex justify-center">
           <AppButton
-            v-if="signedIn"
+            v-if="trip.openTripId"
+            look="primary"
+            icon="lucide:arrow-right"
+            :to="`/trips/${trip.openTripId}`"
+          >
+            Open the full trip
+          </AppButton>
+          <AppButton
+            v-else-if="signedIn"
             look="primary"
             icon="lucide:copy-plus"
             @click="copyOpen = true"
@@ -243,6 +262,7 @@ function mapsLinkFor(activity: SharedActivity): string {
           </AppButton>
         </div>
         <CopyTripModal
+          v-if="!trip.needsCode"
           :open="copyOpen"
           :token="token"
           :day-count="sortedDays.length"

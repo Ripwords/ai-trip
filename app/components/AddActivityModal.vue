@@ -10,6 +10,8 @@ const props = defineProps<{
   /** The day the sheet opens on. The traveler can change it. */
   dayId: string
   days: TripDay[]
+  /** Guests add stops, but the saved ideas belong to the members. */
+  guest?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -40,8 +42,9 @@ const BLANK: StopForm = {
 }
 
 const toDayId = ref(props.dayId)
-const { query, results, status, retry } = usePlaceSearch(() =>
-  searchNear(props.days, toDayId.value),
+const { query, results, status, retry } = usePlaceSearch(
+  () => searchNear(props.days, toDayId.value),
+  props.tripId,
 )
 const rows = ref<Record<string, RowState>>({})
 const rowBusy = computed(() => Object.values(rows.value).some((row) => row.step !== "failed"))
@@ -329,6 +332,7 @@ const labelClass = "block text-sm font-medium text-sand-700"
                       Add
                     </AppButton>
                     <AppButton
+                      v-if="!guest"
                       look="quiet"
                       :aria-label="`Save ${place.name} for later`"
                       :disabled="rowBusy"

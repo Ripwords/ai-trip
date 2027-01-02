@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm"
 import { createError } from "h3"
 import { db } from "../db"
-import { activities, itineraryDays, travelSegments, trips } from "../db/schema"
+import { activities, itineraryDays, travelSegments, tripGuestAccess, trips } from "../db/schema"
 import { enumerateDates } from "./dates"
 
 /**
@@ -143,6 +143,8 @@ export async function copySharedTrip(
   if (source.shareExpiresAt && source.shareExpiresAt < new Date()) {
     throw createError({ statusCode: 410, message: "This shared link has expired" })
   }
+  const needsCode = await db.$count(tripGuestAccess, eq(tripGuestAccess.tripId, source.id))
+  if (needsCode) throw createError({ statusCode: 403, message: "This trip can't be copied" })
 
   const plan = planTripCopy(source.days, startDate)
 

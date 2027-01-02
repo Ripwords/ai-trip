@@ -3,6 +3,12 @@ import { SAVED_CACHE, SAVED_FOR } from "#shared/utils/saved-copies"
 import { authClient } from "../lib/auth-client"
 
 const route = useRoute()
+/** Joined one trip with a code: none of the account pages are theirs. */
+const asGuest = computed(() => route.meta.asGuest === true)
+const signInHere = computed(() => ({
+  path: SIGN_IN_ROUTE,
+  query: { [RETURN_TO_PARAM]: route.path },
+}))
 const { data: session, error: sessionError } = await authClient.useSession(useFetch)
 
 // A check that fails must not turn the person into "?".
@@ -88,11 +94,12 @@ onUnmounted(() => {
       <nav
         class="mx-auto flex max-w-7xl items-center justify-between py-3.5 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))]"
       >
-        <NuxtLink to="/dashboard" class="flex min-h-11 items-center gap-2">
+        <NuxtLink :to="asGuest ? '/' : '/dashboard'" class="flex min-h-11 items-center gap-2">
           <NuxtImg src="/image.png" alt="Plantrip" class="h-8 w-8 rounded-lg" loading="eager" />
           <span class="font-display text-lg text-sand-900">Plantrip</span>
         </NuxtLink>
-        <div class="flex items-center gap-2">
+        <AppButton v-if="asGuest" :to="signInHere">Sign in</AppButton>
+        <div v-else class="flex items-center gap-2">
           <NuxtLink
             v-for="tab in NAV_TABS"
             :key="tab.to"
@@ -205,7 +212,7 @@ onUnmounted(() => {
     >
       <slot />
     </main>
-    <NavMobile />
+    <NavMobile v-if="!asGuest" />
   </div>
 </template>
 

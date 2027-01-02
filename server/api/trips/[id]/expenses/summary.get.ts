@@ -42,7 +42,7 @@ const summaryQuerySchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
   const query = await getValidatedQuery(event, summaryQuerySchema.parse)
 

@@ -5,7 +5,7 @@ import { uuidParamsSchema } from "../../../../utils/schemas"
 import { missingBookingFields } from "../../../../lib/booking-sync"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
 
   const access = await requireTripAccess(id, session.user.id)
@@ -16,8 +16,8 @@ export default defineEventHandler(async (event) => {
   })
 
   // confirmationNumber is encryptedText (booking confirmations — sufficient on
-  // many providers to modify/cancel). Only editors/owners need to see it.
-  if (access.role === "viewer") {
+  // many providers to modify/cancel). Only editors/owners need to see it, never a guest.
+  if (access.role === "viewer" || session.guest) {
     for (const r of rows) {
       r.confirmationNumber = null
     }

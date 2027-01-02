@@ -182,6 +182,8 @@ export const dayIdParamsSchema = z.object({
 export const placeSearchSchema = z
   .object({
     query: z.string().min(1),
+    /** The trip being edited. A guest is only known by the trip they joined. */
+    tripId: z.string().uuid().optional(),
     lat: z.coerce.number().min(-90).max(90).optional(),
     lng: z.coerce.number().min(-180).max(180).optional(),
   })

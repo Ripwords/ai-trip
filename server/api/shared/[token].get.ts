@@ -2,7 +2,8 @@ import "zod/compile"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "../../db"
-import { trips } from "../../db/schema"
+import { tripGuestAccess, trips } from "../../db/schema"
+import { findTripPerson } from "../../utils/guest-visitor"
 
 const paramsSchema = z.object({
   token: z.string().uuid(),
@@ -43,6 +44,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 410, message: "This shared link has expired" })
   }
 
+  const access = await db.query.tripGuestAccess.findFirst({
+    where: eq(tripGuestAccess.tripId, trip.id),
+    columns: { level: true },
+  })
+  let openTripId: string | null = null
+  if (access) {
+    // What this answers depends on who is asking, so nothing in between may keep it.
+    setResponseHeader(event, "Cache-Control", "private, no-store")
+    const person = await findTripPerson(event, trip.id)
+    if (!person) throw createError({ statusCode: 401, message: "This trip needs a code" })
+    if ("member" in person || person.guest.level !== "plan") openTripId = trip.id
+  }
+
   // Return only public-safe fields — no preferences, notes, costs, or accommodation.
   // Accommodation is intentionally omitted: revealing where the owner sleeps is a
   // physical-safety leak for anyone the share link is forwarded to.
@@ -54,6 +68,10 @@ export default defineEventHandler(async (event) => {
   // chosen recipient, whereas a share link has no audience control.
   // Photos are temporarily disabled to eliminate Places Photo API spend.
   return {
+    /** People with the code only, so there is no copying it. */
+    needsCode: !!access,
+    /** Set when this person can open the trip itself, which shows more than this. */
+    openTripId,
     destination: trip.destination,
     startDate: trip.startDate,
     endDate: trip.endDate,

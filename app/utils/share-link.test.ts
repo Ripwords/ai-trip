@@ -43,6 +43,10 @@ describe("trip page share control (B17)", () => {
   })
 
   it("tells the owner when the link expires", () => {
-    assert.ok(/Link expires/.test(page), "share menu does not show the expiry")
+    const sheet = readFileSync(
+      fileURLToPath(new URL("../components/ShareTripSheet.vue", import.meta.url)),
+      "utf8",
+    )
+    assert.ok(/Link expires/.test(sheet), "share menu does not show the expiry")
   })
 })

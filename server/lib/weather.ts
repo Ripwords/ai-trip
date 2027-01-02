@@ -12,6 +12,8 @@ const coordinate = (limit: number) =>
 export const weatherQuery = z.object({
   lat: coordinate(90),
   lng: coordinate(180),
+  /** The trip on screen. A guest is only known by the trip they joined. */
+  tripId: z.string().uuid().optional(),
   dates: z
     .string()
     .max(366 * 11)

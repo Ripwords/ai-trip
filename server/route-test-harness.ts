@@ -93,6 +93,10 @@ export function installNitroGlobals(): void {
     if (!userId) throw httpError(401, "Unauthorized")
     return { user: { id: userId, name: "Test User", email: `${userId}@example.com` } }
   }
+  g.requireTripVisitor = async (event: FakeEvent) =>
+    Object.assign(await (g.requireAuth as (e: FakeEvent) => Promise<object>)(event), {
+      guest: null,
+    })
   g.requireTripAccess = requireTripAccessStub
   g.logTripAction = async (entry: LoggedAction) => {
     harness.log.push(entry)

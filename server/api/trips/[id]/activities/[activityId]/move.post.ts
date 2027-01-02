@@ -6,7 +6,7 @@ import { computeAndSaveSegments } from "../../../../../lib/segments"
 import { activityIdParamsSchema, moveActivitySchema } from "../../../../../utils/schemas"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "edit")
   const { id, activityId } = await getValidatedRouterParams(event, activityIdParamsSchema.parse)
   const body = await readValidatedBody(event, moveActivitySchema.parse)
 

@@ -31,7 +31,7 @@ describe("whole-trip generation is named for what it does (U1)", () => {
 
   it("offers it beside adding a place yourself, which leads, while no day has activities", () => {
     const block = page.match(
-      /<template v-if="!hasActivities && !isViewer" #empty>[\s\S]*?<\/section>/,
+      /<template v-if="!hasActivities && canManage" #empty>[\s\S]*?<\/section>/,
     )
     assert.ok(block, "no empty-itinerary state on the page")
     const [first, second] = block[0].match(/<AppButton[\s\S]*?<\/AppButton>/g) ?? []
@@ -68,7 +68,8 @@ describe("the trip header's menus", () => {
   })
 
   it("keep one share button whether or not the trip is shared, so focus survives the change", () => {
-    assert.equal(page.match(/<PopoverButton/g)?.length, 2)
+    assert.equal(page.match(/showShareSheet = true/g)?.length, 1)
+    assert.match(page, /:label="shareActive \? 'Share options' : 'Share a link'"/)
   })
 
   it("call the list of trips by its name", () => {

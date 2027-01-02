@@ -4,7 +4,7 @@ import { uuidParamsSchema } from "../../../utils/schemas"
 
 /** Public holidays and busy periods on the trip's days. */
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
 
   await requireTripAccess(id, session.user.id)
