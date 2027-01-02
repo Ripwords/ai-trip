@@ -87,7 +87,7 @@ const { data: weatherData } = useAsyncData(
     const results = await Promise.all(
       locations.value.requests.map(({ lat, lng, dates }) =>
         $fetch<DayWeather[]>("/api/weather", {
-          query: { lat, lng, dates: dates.join(",") },
+          query: { lat, lng, dates: dates.join(","), tripId: props.tripId },
           retry: 0,
         }).catch(() => []),
       ),

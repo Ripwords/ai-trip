@@ -97,6 +97,12 @@ export function signedOutDestination(path: string): SignedOutDestination | null 
   return null
 }
 
+/** A trip this browser joined with a code, without an account. */
+export function isJoinedTrip(path: string, joined: Readonly<Record<string, string>>): boolean {
+  const id = /^\/trips\/([^/]+)\/?$/.exec(path)?.[1]
+  return id !== undefined && Object.hasOwn(joined, id)
+}
+
 export function isGuestOnlyPath(path: string): boolean {
   return GUEST_ONLY_ROUTES.has(path)
 }

@@ -4,7 +4,7 @@ import { activities, activityComments } from "../../../../../db/schema"
 import { activityIdParamsSchema } from "../../../../../utils/schemas"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id, activityId } = await getValidatedRouterParams(event, activityIdParamsSchema.parse)
 
   await requireTripAccess(id, session.user.id)

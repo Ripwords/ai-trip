@@ -5,7 +5,7 @@ import { activityIdParamsSchema } from "~~/server/utils/schemas"
 import { computeAndSaveSegments } from "~~/server/lib/segments"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "edit")
   const { id, activityId } = await getValidatedRouterParams(event, activityIdParamsSchema.parse)
 
   await requireTripAccess(id, session.user.id, ["owner", "editor"])

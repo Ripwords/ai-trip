@@ -25,7 +25,7 @@ export function ruleFor(request: Pick<Request, "method" | "mode" | "url">, origi
     if (/^\/api\/trips\/[^/]+\/review$/.test(path) || path === "/api/flights/import/preview")
       return "none"
     if (/^\/api\/trips\/[^/]+\/discuss$/.test(path)) return "stream"
-    return /^\/api\/(trips|flights|visited-countries|invites|shared\/[^/]+\/copy|mcp)(\/|$)/.test(
+    return /^\/api\/(trips|flights|visited-countries|invites|shared\/[^/]+\/(copy|join)|mcp)(\/|$)/.test(
       path,
     )
       ? "write"

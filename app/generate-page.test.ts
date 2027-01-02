@@ -15,8 +15,8 @@ const tag = (name: string) => page.match(new RegExp(`<${name}\\b[\\s\\S]*?/>`))?
 
 describe("Generate on the trip page", () => {
   it("keeps the sheet and the bar from viewers", () => {
-    expect(/v-if="[^"]*!isViewer/.test(tag("LazyGenerateSheet"))).toBe(true)
-    expect(/v-if="[^"]*!isViewer/.test(tag("GenerateBar"))).toBe(true)
+    expect(/v-if="[^"]*canManage/.test(tag("LazyGenerateSheet"))).toBe(true)
+    expect(/v-if="[^"]*canManage/.test(tag("GenerateBar"))).toBe(true)
   })
 
   it("leaves the plan editable while days are drafted", () => {

@@ -6,6 +6,7 @@ export function loadTripPanels() {
     import("../components/GenerateSheet.vue"),
     import("../components/EditActivityModal.vue"),
     import("../components/AddActivityModal.vue"),
+    import("../components/ShareTripSheet.vue"),
   ])
 }
 

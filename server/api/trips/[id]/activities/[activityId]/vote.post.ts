@@ -10,7 +10,7 @@ const voteBodySchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "edit")
   const { id, activityId } = await getValidatedRouterParams(event, activityIdParamsSchema.parse)
   const body = await readValidatedBody(event, voteBodySchema.parse)
 

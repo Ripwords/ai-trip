@@ -1,6 +1,8 @@
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   modelValue: string
+  /** Guests have no flights or AI review here. */
+  guest?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -14,12 +16,16 @@ const primaryTabs = [
   { value: "expenses", label: "Expenses" },
   { value: "reservations", label: "Bookings" },
 ] as const
+const shownTabs = computed(() => primaryTabs.filter((t) => !props.guest || t.value !== "review"))
 
 const overflowTabs = [
   { value: "notes", label: "Notes" },
   { value: "team", label: "Team" },
   { value: "flights", label: "Flights" },
 ] as const
+const shownOverflow = computed(() =>
+  overflowTabs.filter((t) => !props.guest || t.value !== "flights"),
+)
 
 const overflowOpen = ref(false)
 
@@ -56,7 +62,7 @@ onUnmounted(() => {
     <div class="tab-scroller min-w-0 flex-1 overflow-x-auto scrollbar-hide">
       <div class="flex items-end gap-x-4 pb-px sm:gap-x-6">
         <button
-          v-for="tab in primaryTabs"
+          v-for="tab in shownTabs"
           :key="tab.value"
           type="button"
           role="tab"
@@ -115,7 +121,7 @@ onUnmounted(() => {
           class="absolute right-0 top-full z-30 mt-1 w-40 rounded-xl border border-sand-200 bg-white py-1 shadow-lg"
         >
           <button
-            v-for="tab in overflowTabs"
+            v-for="tab in shownOverflow"
             :key="tab.value"
             type="button"
             role="tab"

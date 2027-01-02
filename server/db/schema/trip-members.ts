@@ -18,6 +18,8 @@ export const tripMembers = pgTable(
     invitedEmail: text("invited_email"), // email used for invite (before user joins)
     status: text("status").notNull().default("pending"), // "pending" | "active" | "expired" | "removed"
     inviteToken: text("invite_token"),
+    /** SHA-256 of a guest's cookie. Set only for guests, whose `role` is not used. */
+    guestTokenHash: text("guest_token_hash"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -26,6 +28,7 @@ export const tripMembers = pgTable(
     index("idx_trip_members_user_id").on(table.userId),
     index("idx_trip_members_invited_email").on(table.invitedEmail),
     index("idx_trip_members_invite_token").on(table.inviteToken),
+    uniqueIndex("idx_trip_members_guest_token").on(table.guestTokenHash),
   ],
 )
 

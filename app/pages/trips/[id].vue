@@ -24,6 +24,7 @@ import type {
 } from "~/composables/useGenerateFullItinerary"
 import type { TripExpenseSummary } from "#shared/utils/expense-summary"
 import type { ExpenseListParams } from "#shared/utils/expense-list"
+import { GUEST_TRIPS_COOKIE, readGuestTrips } from "#shared/utils/guest-access"
 
 definePageMeta({ layout: "app", compactHeader: true })
 
@@ -40,6 +41,23 @@ useKeepLastLoaded(loadedTrip, loadError, () =>
   toastError("Couldn't get the latest version of this trip. Reload the page to try again."),
 )
 const tripGone = computed(() => [403, 404].includes(loadError.value?.statusCode ?? 0))
+
+/** The link this browser joined the trip with as a guest, if it did. */
+const guestLink = readGuestTrips(useCookie(GUEST_TRIPS_COOKIE, { readonly: true }).value)[tripId]
+const isGuest = computed(() => !!trip.value?._guest)
+/** For what only members may ask for. Someone who may be a guest waits for the trip to say. */
+function whenMember(run: () => unknown) {
+  if (!guestLink) return void run()
+  const stop = watch(
+    trip,
+    (loaded) => {
+      if (!loaded) return
+      if (!loaded._guest) void run()
+      void nextTick(() => stop())
+    },
+    { immediate: true },
+  )
+}
 
 const {
   heldIds,
@@ -196,7 +214,7 @@ const {
   data: tripFlights,
   error: flightsError,
   refresh: refreshFlights,
-} = useLazyFetch(`/api/trips/${tripId}/flights`)
+} = useLazyFetch(`/api/trips/${tripId}/flights`, { immediate: !guestLink })
 useKeepLastLoaded(tripFlights, flightsError, () =>
   toastError("Couldn't refresh the flights. Reload the page to try again."),
 )
@@ -365,7 +383,7 @@ const stayEditorOpen = ref(false)
 const accommodationSectionRef = ref<{ openEditor: () => void } | null>(null)
 
 async function handleReviewFix(finding: ReviewFinding) {
-  const fix = reviewFix(finding, !isViewer.value)
+  const fix = reviewFix(finding, canManage.value)
   if (!fix) return
   if (fix.kind === "add-activity") {
     handleAddActivity(fix.dayId)
@@ -549,8 +567,10 @@ const sortedDays = computed(() => {
 })
 
 // The check follows the plan, so a problem shows on its stop without being asked for.
-const tripReview = useTripReview(tripId, () =>
-  JSON.stringify([trip.value?.countryCode, sortedDays.value]),
+const tripReview = useTripReview(
+  tripId,
+  () => JSON.stringify([trip.value?.countryCode, sortedDays.value]),
+  { enabled: () => !trip.value?._guest },
 )
 const {
   hidden: hiddenFindings,
@@ -559,7 +579,7 @@ const {
 } = useHiddenFindings(tripId, sortedDays)
 onMounted(() => {
   loadHiddenFindings()
-  void tripReview.check()
+  whenMember(tripReview.check)
 })
 // The server still has a stop whose delete is being held for Undo.
 const reviewFindings = computed(() =>
@@ -799,7 +819,7 @@ const enrichAttemptedDays = new Set<string>()
 watch(
   sortedDays,
   (days) => {
-    if (!import.meta.client || !trip.value) return
+    if (!import.meta.client || !trip.value || trip.value._guest) return
 
     for (const day of days) {
       if (enrichAttemptedDays.has(day.id)) continue
@@ -841,8 +861,11 @@ const { enabled: thinkingEnabled, toggle: toggleThinking } = useThinkingMode()
 // comes from the route handler via Nuxt's typed `$fetch`; it is not restated.
 const { data: chatHistory, refresh: refreshChatHistory } = useLazyFetch(
   `/api/trips/${tripId}/chat`,
-  { server: false },
+  { server: false, immediate: !guestLink },
 )
+if (guestLink) {
+  onMounted(() => whenMember(() => Promise.all([refreshFlights(), refreshChatHistory()])))
+}
 
 /** Applied moves, by card. Undone by moving back, which keeps comments and votes. */
 const appliedMoves = sessionMap<MovedStop>(`plantrip:undo-moves:${tripId}`)
@@ -942,7 +965,7 @@ async function refreshAiUsage() {
 // object, the control was hidden until AFTER the user had already sent the
 // message they would have wanted it for. The usage counter has the same
 // problem, just less visibly — it renders blank instead of disappearing.
-onMounted(refreshAiUsage)
+onMounted(() => whenMember(refreshAiUsage))
 
 const aiStarters = useDiscussionStarters(
   trip as unknown as Ref<{
@@ -1841,6 +1864,8 @@ async function handleUpdateDayNotes(dayId: string, notes: string | null) {
 
 const tripRole = computed(() => trip.value?._role ?? "owner")
 const isViewer = computed(() => tripRole.value === "viewer")
+/** Guests who edit change stops only. The rest of the trip is for its members. */
+const canManage = computed(() => !isViewer.value && !isGuest.value)
 
 const activeDayHasActivities = computed(() => (activeDay.value?.activities.length ?? 0) > 0)
 
@@ -2125,14 +2150,14 @@ async function undoAdd(activity: TripActivity) {
 }
 
 const showMoreMenu = ref(false)
-const showShareMenu = ref(false)
+const showShareSheet = ref(false)
 
 function handleTripUpdated(updated: unknown) {
   if (!updated) return
   // Server returns the same shape as GET /api/trips/[id] minus the _role field.
   // Preserve the current _role from the existing trip.value.
   const role = trip.value?._role
-  trip.value = { ...(updated as TripResponse), _role: role ?? "owner" }
+  trip.value = { ...(updated as TripResponse), _role: role ?? "owner", _guest: null }
 }
 
 function exportTrip(run: () => unknown) {
@@ -2140,81 +2165,10 @@ function exportTrip(run: () => unknown) {
   void run()
 }
 
-const shareLoading = ref(false)
-const shareCopied = ref(false)
-
-const dayjs = useDayjs()
-/** An expired link no longer opens, so the owner sees "not shared" and can mint a new one. */
+/** An expired link no longer opens, so the owner sees "not shared" and can make a new one. */
 const shareActive = computed(() =>
   isShareActive(trip.value?.shareToken, trip.value?.shareExpiresAt),
 )
-const shareExpiryLabel = computed(() => {
-  const expiresAt = trip.value?.shareExpiresAt
-  if (!shareActive.value) return ""
-  return expiresAt
-    ? `Link expires ${dayjs(expiresAt).format("MMM D, YYYY")}`
-    : "Link works until you revoke it"
-})
-
-const shareUrl = computed(() =>
-  import.meta.client && shareActive.value && trip.value?.shareToken
-    ? `${window.location.origin}/shared/${trip.value.shareToken}`
-    : "",
-)
-/** Set when the browser refuses to copy, so the menu shows the link itself. */
-const shareCopyBlocked = ref("")
-watch(showShareMenu, (open) => {
-  if (!open) shareCopyBlocked.value = ""
-})
-
-async function handleToggleShare(expiry: "30d" | "never" = "30d") {
-  shareLoading.value = true
-  showShareMenu.value = false
-  const wasActive = shareActive.value
-  let createdToken: string | null = null
-  try {
-    let result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
-    // The endpoint toggles on the stored token. If that token had expired, the
-    // first call only cleared it; the owner asked for a working link, so ask again.
-    if (!wasActive && !result.shared) {
-      result = await $fetch(`/api/trips/${tripId}/share`, { method: "POST", body: { expiry } })
-    }
-    if (result.shared) createdToken = result.shareToken ?? null
-    await refresh()
-  } catch (e: unknown) {
-    console.error("Failed to toggle share:", e)
-    toastError("Could not update the share link. Please try again.")
-    return
-  } finally {
-    shareLoading.value = false
-  }
-  if (createdToken) {
-    await sendShareLink("Link created, but your browser blocked copying. Copy it here:")
-  }
-}
-
-const canShare = import.meta.client && deviceShare() !== undefined
-
-async function sendShareLink(blockedMessage: string) {
-  if (!shareUrl.value) return
-  const link = { title: tripDisplayName.value, url: shareUrl.value }
-  const sent = await sendLink(link, { share: deviceShare(), copy: copyText })
-  if (sent === "shared" || sent === "cancelled") {
-    showShareMenu.value = false
-    return
-  }
-  if (sent === "blocked") {
-    shareCopyBlocked.value = blockedMessage
-    showShareMenu.value = true
-    return
-  }
-  showShareMenu.value = false
-  toastSuccess("Link copied.")
-  shareCopied.value = true
-  setTimeout(() => {
-    shareCopied.value = false
-  }, 2000)
-}
 
 async function handleIdeasRefresh() {
   await refreshIdeas()
@@ -2244,7 +2198,8 @@ onNuxtReady(async () => {
 })
 const offline = useOffline()
 function saveTrip(worker: ServiceWorker | null, afterWrite = false) {
-  if (offline.value || !canWarmTrip(navigator)) return
+  // Saving ahead reads pages only members have.
+  if (isGuest.value || offline.value || !canWarmTrip(navigator)) return
   // A service worker has no targetOrigin argument.
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
   worker?.postMessage({ type: "save-trip", id: tripId, today: todayCalendarDate(), afterWrite })
@@ -2271,6 +2226,7 @@ onBeforeUnmount(() => {
   saveChanges()
 })
 const sheetWanted = () =>
+  showShareSheet.value ||
   showSettingsSheet.value ||
   generateSheetOpen.value ||
   editModalOpen.value ||
@@ -2285,6 +2241,19 @@ watch(sheetWanted, (wanted) => {
     <!-- First load only. Swapping the page out on a refresh would drop half-typed
          text and the result of any save still running in it. -->
     <SkeletonTripDetail v-if="!trip && status === 'pending'" />
+
+    <div
+      v-else-if="!trip && tripGone && guestLink"
+      role="alert"
+      class="mx-auto max-w-md py-24 text-center"
+    >
+      <h1 class="font-display text-2xl text-sand-900">Your guest access has changed</h1>
+      <p class="mt-2 text-sand-700">
+        Open the link again to see what you can still do. If it asks for a code, get the new one
+        from the person who shared the trip.
+      </p>
+      <AppButton look="primary" :to="`/shared/${guestLink}`" class="mt-4">Open the link</AppButton>
+    </div>
 
     <div v-else-if="!trip" role="alert" class="py-24 text-center">
       <p class="text-sand-700">
@@ -2314,6 +2283,7 @@ watch(sheetWanted, (wanted) => {
       <div class="flex items-center justify-between gap-1 sm:gap-3">
         <div class="flex min-w-0 flex-1 items-center gap-1">
           <AppButton
+            v-if="!isGuest"
             to="/dashboard"
             look="quiet"
             icon="lucide:arrow-left"
@@ -2324,6 +2294,13 @@ watch(sheetWanted, (wanted) => {
             <h1 class="truncate font-display text-2xl text-sand-900 sm:text-3xl">
               {{ tripDisplayName }}
             </h1>
+            <p v-if="isGuest" class="text-sm text-sand-600">
+              {{
+                isViewer
+                  ? "You're a guest. You can look around."
+                  : "You're a guest. You can change the stops."
+              }}
+            </p>
             <p v-if="trip?.copiedFromShared" class="text-sm text-sand-500">
               Copied from a shared trip
             </p>
@@ -2332,82 +2309,20 @@ watch(sheetWanted, (wanted) => {
 
         <div class="flex shrink-0 items-center gap-0.5">
           <AppButton
-            v-if="!isViewer"
+            v-if="canManage"
             look="quiet"
             icon="lucide:sliders-horizontal"
             label="Trip settings"
             @click="showSettingsSheet ? (showSettingsSheet = false) : openSettings()"
           />
 
-          <PopoverButton
+          <AppButton
             v-if="tripRole === 'owner'"
-            v-model:open="showShareMenu"
-            :icon="shareCopied ? 'lucide:check' : shareActive ? 'lucide:link' : 'lucide:share-2'"
-            :label="
-              shareCopied ? 'Share link copied' : shareActive ? 'Share options' : 'Share a link'
-            "
-            :loading="shareLoading"
-          >
-            <template v-if="!shareActive">
-              <p class="px-3 pb-2 pt-1.5 text-sm text-sand-600">
-                Anyone with the link can view and copy this trip. Notes, costs, hotels and bookings
-                stay private.
-              </p>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
-                @click="handleToggleShare('30d')"
-              >
-                <Icon name="lucide:clock" class="h-4 w-4 text-sand-500" />
-                Share for 30 days
-              </button>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
-                @click="handleToggleShare('never')"
-              >
-                <Icon name="lucide:infinity" class="h-4 w-4 text-sand-500" />
-                Share until I revoke it
-              </button>
-            </template>
-            <template v-else>
-              <p v-if="shareExpiryLabel" class="px-3 pb-2 pt-1.5 text-sm text-sand-600">
-                {{ shareExpiryLabel }}
-              </p>
-              <div v-if="shareCopyBlocked" class="px-3 pb-2">
-                <label for="share-link" class="block text-sm text-sand-700">
-                  {{ shareCopyBlocked }}
-                </label>
-                <input
-                  id="share-link"
-                  type="text"
-                  readonly
-                  :value="shareUrl"
-                  class="mt-2 min-h-11 w-full rounded-lg border border-sand-200 bg-sand-50 px-3 text-base text-sand-900 focus-ring"
-                  @focus="($event.target as HTMLInputElement).select()"
-                />
-              </div>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-sand-700 hover:bg-sand-50"
-                @click="sendShareLink('Your browser blocked copying. Copy it here:')"
-              >
-                <Icon
-                  :name="canShare ? 'lucide:send' : 'lucide:copy'"
-                  class="h-4 w-4 text-sand-500"
-                />
-                {{ canShare ? "Send link" : "Copy link" }}
-              </button>
-              <button
-                type="button"
-                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm focus-ring text-red-700 hover:bg-red-50"
-                @click="handleToggleShare()"
-              >
-                <Icon name="lucide:link-2-off" class="h-4 w-4" />
-                Revoke link
-              </button>
-            </template>
-          </PopoverButton>
+            look="quiet"
+            :icon="shareActive ? 'lucide:link' : 'lucide:share-2'"
+            :label="shareActive ? 'Share options' : 'Share a link'"
+            @click="showShareSheet = true"
+          />
 
           <PopoverButton
             v-model:open="showMoreMenu"
@@ -2435,7 +2350,7 @@ watch(sheetWanted, (wanted) => {
       </div>
 
       <AppButton
-        v-if="!trip.countryCode && !isViewer"
+        v-if="!trip.countryCode && canManage"
         icon="lucide:map-pin"
         class="mt-2"
         @click="openSettings('country')"
@@ -2444,11 +2359,11 @@ watch(sheetWanted, (wanted) => {
       </AppButton>
 
       <div class="mt-1 sm:mt-6">
-        <TripDetailTabs v-model="activeTab" />
+        <TripDetailTabs v-model="activeTab" :guest="isGuest" />
       </div>
 
       <GenerateBar
-        v-if="showGenerateBar && !isViewer"
+        v-if="showGenerateBar && canManage"
         class="mt-3"
         :drafting="draftingDays"
         :day-number="draftTargets[draftIndex]?.dayNumber ?? 1"
@@ -2486,7 +2401,7 @@ watch(sheetWanted, (wanted) => {
           :currency-code="trip.currencyCode ?? 'USD'"
           :airports="tripAirports"
           :day-notes="dayNotes"
-          :readonly="isViewer"
+          :readonly="!canManage"
           @navigate-to-day="handleNavigateToDay"
           @refreshed="refresh"
         />
@@ -2513,7 +2428,7 @@ watch(sheetWanted, (wanted) => {
             :day="activeDay"
             :mode="activeTransportMode"
             :saving-mode="transportUpdating"
-            :readonly="isViewer"
+            :readonly="!canManage"
             :directions-url="activeDayMapsUrl"
             @update:mode="handleTransportModeChange"
           />
@@ -2530,7 +2445,7 @@ watch(sheetWanted, (wanted) => {
             <!-- Left: stay, stops, notes, saved ideas -->
             <div class="min-w-0 flex-1 space-y-4 lg:block" :class="{ hidden: dayView === 'map' }">
               <DayDraft
-                v-if="activeDraft && !isViewer"
+                v-if="activeDraft && canManage"
                 :key="activeDraft.proposal.id"
                 :proposal="activeDraft.proposal"
                 :day="activeDay"
@@ -2543,9 +2458,10 @@ watch(sheetWanted, (wanted) => {
                 @tick="proposalTicks = { ...proposalTicks, [activeDraft.proposal.id]: $event }"
               />
 
-              <!-- Accommodation (hidden for viewers) -->
+              <!-- Accommodation (hidden for viewers; guests only look) -->
               <AccommodationSection
-                v-if="!isViewer"
+                v-if="canManage || isGuest"
+                :readonly="isGuest"
                 ref="accommodationSectionRef"
                 :trip-id="tripId"
                 :day-id="activeDay.id"
@@ -2590,7 +2506,8 @@ watch(sheetWanted, (wanted) => {
                     :days="sortedDays"
                     :findings="reviewFindings"
                     :hidden-findings="hiddenFindings"
-                    :can-suggest-fix="!isViewer"
+                    :can-suggest-fix="canManage"
+                    :guest="isGuest"
                     @suggest-fix="handleSuggestFix"
                     @hide-finding="handleHideFinding"
                     @edit-activity="handleEditActivity($event)"
@@ -2607,7 +2524,7 @@ watch(sheetWanted, (wanted) => {
                     @update-notes="handleUpdateDayNotes"
                     @toggle-participant="handleToggleParticipant"
                   >
-                    <template v-if="!hasActivities && !isViewer" #empty>
+                    <template v-if="!hasActivities && canManage" #empty>
                       <section class="rounded-2xl border border-sand-200 bg-white p-5">
                         <h3 class="text-base font-semibold text-sand-900">Start with one place</h3>
                         <p class="mt-1 text-sm text-sand-600">
@@ -2639,7 +2556,7 @@ watch(sheetWanted, (wanted) => {
 
               <!-- Ideas bucket (hidden for viewers) -->
               <IdeasBucket
-                v-if="!isViewer"
+                v-if="canManage"
                 :trip-id="tripId"
                 :ideas="ideas ?? []"
                 :days="sortedDays"
@@ -2702,7 +2619,7 @@ watch(sheetWanted, (wanted) => {
           :deeper-is-old="tripReview.deeperIsOld.value"
           :deeper-loading="tripReview.deeperLoading.value"
           :deeper-error="tripReview.deeperError.value"
-          :can-edit="!isViewer"
+          :can-edit="canManage"
           @fix="handleReviewFix"
           @check="tripReview.check()"
           @ask-deeper="tripReview.askDeeper()"
@@ -2714,10 +2631,10 @@ watch(sheetWanted, (wanted) => {
         <LazyTripNotesPanel
           :trip-id="tripId"
           :notes="trip.tripNotes ?? null"
-          :readonly="isViewer"
+          :readonly="!canManage"
           @saved="(notes) => editTrip({ tripNotes: notes })"
         />
-        <LazyChecklistPanel :trip-id="tripId" :readonly="isViewer" />
+        <LazyChecklistPanel :trip-id="tripId" :readonly="!canManage" />
       </div>
 
       <!-- Expenses tab -->
@@ -2748,7 +2665,7 @@ watch(sheetWanted, (wanted) => {
           :filtered-total="expensePage?.filteredTotal ?? 0"
           :has-more="expenseCursor !== null"
           :loading-more="loadingMoreExpenses"
-          :readonly="isViewer"
+          :readonly="!canManage"
           @budget-updated="refresh"
           @expenses-changed="refreshExpenses"
           @update:filters="expenseQuery = $event"
@@ -2762,7 +2679,7 @@ watch(sheetWanted, (wanted) => {
         <LazyReservationTracker
           :trip-id="tripId"
           :currency-code="trip.currencyCode ?? 'USD'"
-          :readonly="isViewer"
+          :readonly="!canManage"
           @edit-in-itinerary="handleEditBookingInItinerary"
           @changed="refreshExpenseSummary"
         />
@@ -2773,9 +2690,10 @@ watch(sheetWanted, (wanted) => {
         <LazyTripMembers
           :trip-id="tripId"
           :current-role="trip?._role ?? 'owner'"
+          :guest="isGuest"
           @changed="logRefreshKey++"
         />
-        <LazyTripActivityLog :key="logRefreshKey" :trip-id="tripId" />
+        <LazyTripActivityLog v-if="!isGuest" :key="logRefreshKey" :trip-id="tripId" />
       </div>
 
       <!-- Flights tab -->
@@ -2816,9 +2734,18 @@ watch(sheetWanted, (wanted) => {
       </div>
     </div>
 
+    <LazyShareTripSheet
+      v-if="panelsLoaded && trip && tripRole === 'owner'"
+      :open="showShareSheet"
+      :trip-id="tripId"
+      :trip-name="tripDisplayName"
+      @close="showShareSheet = false"
+      @changed="refresh"
+    />
+
     <!-- Trip settings sheet -->
     <LazyTripSettingsSheet
-      v-if="panelsLoaded && trip && !isViewer"
+      v-if="panelsLoaded && trip && canManage"
       :open="showSettingsSheet"
       :trip-id="tripId"
       :trip="trip"
@@ -2832,7 +2759,7 @@ watch(sheetWanted, (wanted) => {
 
     <!-- AI dock -->
     <LazyAiDock
-      v-if="panelsLoaded && trip && activeTab === 'itinerary' && activeDay && !isViewer"
+      v-if="panelsLoaded && trip && activeTab === 'itinerary' && activeDay && canManage"
       ref="aiDockRef"
       v-model:input="aiInput"
       :messages="aiMessages"
@@ -2867,7 +2794,7 @@ watch(sheetWanted, (wanted) => {
     />
 
     <LazyGenerateSheet
-      v-if="panelsLoaded && trip && !isViewer"
+      v-if="panelsLoaded && trip && canManage"
       v-model:rows="outlineRows"
       :open="generateSheetOpen"
       :phase="generatePhase"
@@ -2903,6 +2830,7 @@ watch(sheetWanted, (wanted) => {
       :trip-id="tripId"
       :day-id="addActivityModal.dayId"
       :days="sortedDays"
+      :guest="isGuest"
       @added="handleActivityAdded"
       @saved="refreshIdeas()"
       @close="addActivityModal.open = false"

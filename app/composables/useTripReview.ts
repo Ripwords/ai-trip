@@ -16,7 +16,7 @@ interface ReviewResponse {
 export function useTripReview(
   tripId: string,
   plan: () => string,
-  options: { delayMs?: number } = {},
+  options: { delayMs?: number; enabled?: () => boolean } = {},
 ) {
   const findings = shallowRef<ReviewFinding[]>([])
   const checked = ref(false)
@@ -39,6 +39,7 @@ export function useTripReview(
   }
 
   async function check() {
+    if (options.enabled?.() === false) return
     const mine = ++latest
     checking.value = true
     try {

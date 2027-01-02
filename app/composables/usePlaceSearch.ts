@@ -20,7 +20,7 @@ const MIN_QUERY = 3
 export const SEARCH_PAUSE_MS = 600
 
 /** `near` ranks matches close to the trip first; places elsewhere are still found. */
-export function usePlaceSearch(near?: () => { lat: number; lng: number } | null) {
+export function usePlaceSearch(near?: () => { lat: number; lng: number } | null, tripId?: string) {
   const query = ref("")
   const results = ref<PlaceResult[]>([])
   const status = ref<PlaceSearchStatus>("idle")
@@ -33,7 +33,7 @@ export function usePlaceSearch(near?: () => { lat: number; lng: number } | null)
     status.value = "searching"
     try {
       const found = await $fetch<PlaceResult[]>("/api/places/search", {
-        query: { query: text, ...near?.() },
+        query: { query: text, tripId, ...near?.() },
       })
       if (mine !== latest) return
       results.value = found

@@ -86,7 +86,7 @@ describe("softRemoveTripMember", () => {
       },
     )
 
-    assert.deepEqual(result, { success: true })
+    assert.deepEqual(result, { success: true, codeChanged: false })
     const updates = calls.filter((c) => c.method === "update")
     const deletes = calls.filter((c) => c.method === "delete")
     assert.equal(deletes.length, 0, "should not hard-delete")

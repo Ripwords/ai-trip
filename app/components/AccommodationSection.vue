@@ -12,6 +12,7 @@ const props = defineProps<{
   previousStayName?: string | null
   arrivalFlight?: FlightInfo | null
   departureFlight?: FlightInfo | null
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -293,7 +294,13 @@ defineExpose({ openEditor })
             <template v-else>No stay set for tonight</template>
           </p>
         </div>
-        <AppButton ref="opener" look="quiet" class="-mr-4 shrink-0" @click="openEditor">
+        <AppButton
+          v-if="!readonly"
+          ref="opener"
+          look="quiet"
+          class="-mr-4 shrink-0"
+          @click="openEditor"
+        >
           {{ stay ? "Edit" : "Set stay" }}
           <span class="sr-only">{{ stay ? "stay" : "" }}</span>
         </AppButton>

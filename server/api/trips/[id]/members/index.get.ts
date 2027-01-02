@@ -4,7 +4,7 @@ import { tripMembers, trips } from "../../../../db/schema"
 import { uuidParamsSchema } from "../../../../utils/schemas"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
 
   const access = await requireTripAccess(id, session.user.id)
@@ -34,6 +34,7 @@ export default defineEventHandler(async (event) => {
     invitedEmail: null as string | null,
     expiresAt: null as string | null,
     user: trip!.user,
+    isGuest: false,
     createdAt: trip!.createdAt,
   }
 
@@ -47,6 +48,7 @@ export default defineEventHandler(async (event) => {
       invitedEmail: isOwner ? m.invitedEmail : null,
       expiresAt: m.expiresAt?.toISOString() ?? null,
       user: m.user,
+      isGuest: m.guestTokenHash !== null,
       createdAt: m.createdAt,
     }))
 

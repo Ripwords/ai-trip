@@ -41,7 +41,7 @@ describe("viewers get read-only trip panels (B18)", () => {
     it(`the page passes the viewer role to ${name}`, () => {
       const tag = page.match(new RegExp(`<Lazy${name}[\\s\\S]*?/>`))
       assert.ok(tag, `${name} is not rendered on the trip page`)
-      assert.ok(tag[0].includes(':readonly="isViewer"'), `${name} is editable for viewers`)
+      assert.ok(tag[0].includes(':readonly="!canManage"'), `${name} is editable for viewers`)
     })
 
     it(`${name} reports every failed write with a toast`, () => {
@@ -51,4 +51,8 @@ describe("viewers get read-only trip panels (B18)", () => {
       assert.deepEqual(silent, [], `${name} has catch blocks that only log`)
     })
   }
+
+  it("counts neither viewers nor guests as people who manage the trip", () => {
+    assert.match(page, /canManage = computed\(\(\) => !isViewer\.value && !isGuest\.value\)/)
+  })
 })

@@ -33,6 +33,13 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: "Cannot change your own role" })
   }
 
+  if (member.guestTokenHash) {
+    throw createError({
+      statusCode: 400,
+      message: "Guests all have the access you chose for the share link",
+    })
+  }
+
   if (member.status !== "active") {
     throw createError({ statusCode: 400, message: "Can only change role of active members" })
   }

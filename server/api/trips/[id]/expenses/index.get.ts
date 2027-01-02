@@ -27,7 +27,7 @@ import {
  * would be wrong, not merely narrower.
  */
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id } = await getValidatedRouterParams(event, uuidParamsSchema.parse)
   const query = await getValidatedQuery(event, expenseListQuerySchema.parse)
 

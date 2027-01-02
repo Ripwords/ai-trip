@@ -2,6 +2,7 @@ import { and, eq, ne } from "drizzle-orm"
 import { createError } from "h3"
 import { db as defaultDb } from "../db"
 import { tripMembers } from "../db/schema"
+import { renewGuestCode } from "./guest-access"
 import { logTripAction as defaultLogTripAction } from "../utils/trip-access"
 
 type DbHandle = typeof defaultDb
@@ -12,12 +13,14 @@ type LogTripAction = typeof defaultLogTripAction
  * stale invite link stops working. The row is preserved as an audit trail
  * alongside the activity_log entry.
  *
+ * A removed guest also changes the code, or they could walk straight back in.
+ *
  * Throws a 404-shaped error if no member row matches (tripMemberId, tripId).
  */
 export async function softRemoveTripMember(
   args: { tripId: string; tripMemberId: string; removerUserId: string },
   deps: { db?: DbHandle; logTripAction?: LogTripAction } = {},
-): Promise<{ success: true }> {
+): Promise<{ success: true; codeChanged: boolean }> {
   const db = deps.db ?? defaultDb
   const logTripAction = deps.logTripAction ?? defaultLogTripAction
 
@@ -30,10 +33,20 @@ export async function softRemoveTripMember(
     throw createError({ statusCode: 404, message: "Member not found" })
   }
 
-  await db
-    .update(tripMembers)
-    .set({ status: "removed", inviteToken: null })
-    .where(eq(tripMembers.id, args.tripMemberId))
+  const isGuest = !!member.guestTokenHash
+  const remove = (on: Pick<DbHandle, "update">) =>
+    on
+      .update(tripMembers)
+      .set({ status: "removed", inviteToken: null })
+      .where(eq(tripMembers.id, args.tripMemberId))
+  if (isGuest) {
+    await db.transaction(async (tx) => {
+      await renewGuestCode(args.tripId, tx)
+      await remove(tx)
+    })
+  } else {
+    await remove(db)
+  }
 
   const memberWithUser = member as typeof member & {
     user?: { name?: string | null } | null
@@ -48,7 +61,7 @@ export async function softRemoveTripMember(
     metadata: { removedUserId: memberWithUser.userId ?? null },
   })
 
-  return { success: true }
+  return { success: true, codeChanged: isGuest }
 }
 
 /**

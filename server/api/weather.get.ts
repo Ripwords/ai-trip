@@ -86,8 +86,8 @@ const typical = defineCachedFunction(
 )
 
 export default defineEventHandler(async (event) => {
-  await requireAuth(event)
-  const { lat, lng, dates } = await getValidatedQuery(event, weatherQuery.parse)
+  const { lat, lng, dates, tripId } = await getValidatedQuery(event, weatherQuery.parse)
+  await requireTripVisitor(event, "view", tripId)
   return locationWeather(dates, new Date(), {
     forecast: () => forecast(lat, lng),
     actual: (start, end, old) => (old ? finished : recent)(lat, lng, start, end),

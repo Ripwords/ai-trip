@@ -438,6 +438,12 @@ export default defineNuxtConfig({
     },
     // Each copy writes a whole trip (days, activities, segments); nobody copies
     // ten trips a minute by hand.
+    // Wrong codes are counted in the database; this only keeps a flood off it.
+    "/api/shared/*/join": {
+      security: {
+        rateLimiter: { tokensPerInterval: 30, interval: 60000 },
+      },
+    },
     "/api/shared/*/copy": {
       security: {
         rateLimiter: { tokensPerInterval: 10, interval: 60000 },

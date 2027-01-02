@@ -46,6 +46,8 @@ const props = defineProps<{
   findings?: ReviewFinding[]
   hiddenFindings?: ReadonlySet<string>
   canSuggestFix?: boolean
+  /** A guest may change stops, but not notes or who is going. */
+  guest?: boolean
 }>()
 
 function problemAt(stopId: string) {
@@ -227,6 +229,7 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
               :is-last="index === localActivities.length - 1"
               :finding="problemAt(activity.id)"
               :can-suggest-fix="canSuggestFix"
+              :guest="guest"
               @suggest-fix="emit('suggestFix', $event)"
               @hide-finding="emit('hideFinding', $event, activity.id)"
               @vote="handleVote"
@@ -248,6 +251,7 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
               :id="`activity-comments-${activity.id}`"
               :trip-id="tripId"
               :activity-id="activity.id"
+              :readonly="guest && readonly"
               @count="setCommentCount"
             />
           </div>
@@ -287,7 +291,7 @@ function getPairMapsUrl(from: Activity, to: Activity | undefined): string | null
     <DayNotes
       class="mt-4"
       :notes="day.notes"
-      :readonly="readonly"
+      :readonly="readonly || guest"
       @save="emit('updateNotes', day.id, $event)"
     />
   </div>

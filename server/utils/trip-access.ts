@@ -1,6 +1,7 @@
 import { eq, and } from "drizzle-orm"
 import { db } from "../db"
 import { trips, tripMembers, activityLog } from "../db/schema"
+import { guestLevelFor } from "../lib/guest-access"
 
 type TripRole = "owner" | "editor" | "viewer"
 
@@ -58,7 +59,15 @@ export async function requireTripAccess(
       throw createError({ statusCode: 404, message: "Trip not found" })
     }
 
-    role = member.role as TripRole
+    if (member.guestTokenHash) {
+      const level = await guestLevelFor(tripId)
+      if (level !== "view" && level !== "edit") {
+        throw createError({ statusCode: 404, message: "Trip not found" })
+      }
+      role = level === "edit" ? "editor" : "viewer"
+    } else {
+      role = member.role as TripRole
+    }
   }
 
   // Check required role

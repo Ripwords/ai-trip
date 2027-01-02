@@ -4,7 +4,7 @@ import { itineraryDays, travelSegments } from "../../../../../db/schema"
 import { dayIdParamsSchema } from "../../../../../utils/schemas"
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id, dayId } = await getValidatedRouterParams(event, dayIdParamsSchema.parse)
 
   await requireTripAccess(id, session.user.id)

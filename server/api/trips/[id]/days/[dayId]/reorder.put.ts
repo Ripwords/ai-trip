@@ -18,7 +18,7 @@ const reorderSchema = z.object({
 })
 
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "edit")
   const { id, dayId } = await getValidatedRouterParams(event, dayIdParamsSchema.parse)
   const body = await readValidatedBody(event, reorderSchema.parse)
 

@@ -16,7 +16,7 @@ import {
  * that trip's receipts.
  */
 export default defineEventHandler(async (event) => {
-  const session = await requireAuth(event)
+  const session = await requireTripVisitor(event, "view")
   const { id, expenseId } = await getValidatedRouterParams(event, expenseIdParamsSchema.parse)
 
   await requireTripAccess(id, session.user.id)

@@ -1,7 +1,9 @@
+import { GUEST_TRIPS_COOKIE, readGuestTrips } from "#shared/utils/guest-access"
 import type { AuthState } from "../utils/auth-redirect"
 import {
   isAuthErrorPath,
   isGuestOnlyPath,
+  isJoinedTrip,
   isProtectedPath,
   resolveAuthRedirect,
 } from "../utils/auth-redirect"
@@ -122,6 +124,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (guestOnly && import.meta.server) return
 
   const isAuthenticated = import.meta.server ? authStateFromRequest() : await authStateFromClient()
+
+  // Someone who joined this trip with a code has no account to check. The page's
+  // own requests carry the pass, so this only decides what is drawn around it.
+  if (isAuthenticated !== true) {
+    const joined = readGuestTrips(useCookie(GUEST_TRIPS_COOKIE, { readonly: true }).value)
+    if (isJoinedTrip(to.path, joined)) {
+      to.meta.asGuest = true
+      return
+    }
+  }
 
   return redirect(
     resolveAuthRedirect({

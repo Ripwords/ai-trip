@@ -23,7 +23,7 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   "components/TripDetailTabs.vue": { count: 3, why: "the tabs and their overflow menu" },
   "components/TripMap.vue": { count: 3, why: "map style, filter and category controls" },
   "pages/trips/new.vue": { count: 2, why: "opens the preferences, and the travel style chips" },
-  "pages/trips/[id].vue": { count: 6, why: "rows in the share and more menus" },
+  "pages/trips/[id].vue": { count: 2, why: "rows in the more menu" },
   "components/AiDock.vue": { count: 3, why: "starter, think harder and quick action chips" },
   "components/AccommodationSection.vue": { count: 1, why: "a stay that shows itself on the map" },
   "components/EditActivityModal.vue": { count: 1, why: "opens and closes the details" },

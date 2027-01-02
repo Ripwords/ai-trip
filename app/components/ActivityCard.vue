@@ -51,6 +51,7 @@ const props = defineProps<{
   /** The worst problem the check found here, and how to say it in a few words. */
   finding?: { problem: ReviewFinding; line: string } | null
   canSuggestFix?: boolean
+  guest?: boolean
 }>()
 
 const { format: formatCurrency } = useCurrencyFormat(() => props.currencyCode)
@@ -73,7 +74,9 @@ const emit = defineEmits<{
 const showParticipantPicker = ref(false)
 
 const tags = computed(() => visibleTags(props.activity.tags))
-const canAssign = computed(() => (props.members?.length ?? 0) > 1)
+const canAssign = computed(() => (props.members?.length ?? 0) > 1 && !props.guest)
+/** A guest who may only look sees the votes there are. */
+const lookOnly = computed(() => props.guest && props.readonly)
 
 // ── Overflow menu: edit / assign / delete ────────────────────────────
 // One trigger instead of three always-visible buttons. Keyboard: Enter/Space
@@ -631,7 +634,9 @@ function formatDuration(minutes: number): string {
         @keydown.stop
       >
         <button
+          v-if="!lookOnly || votes?.upVotes"
           type="button"
+          :disabled="lookOnly"
           class="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-sm transition hover:text-forest-600 focus-ring"
           :class="votes?.myVote === 'up' ? 'font-medium text-forest-600' : 'text-sand-500'"
           :aria-pressed="votes?.myVote === 'up'"
@@ -642,7 +647,9 @@ function formatDuration(minutes: number): string {
           <span v-if="votes?.upVotes" class="tabular-nums">{{ votes.upVotes }}</span>
         </button>
         <button
+          v-if="!lookOnly || votes?.downVotes"
           type="button"
+          :disabled="lookOnly"
           class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-sm transition hover:text-red-600 focus-ring"
           :class="votes?.myVote === 'down' ? 'font-medium text-red-600' : 'text-sand-500'"
           :aria-pressed="votes?.myVote === 'down'"
